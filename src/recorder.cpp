@@ -999,6 +999,17 @@ cpp11::writable::list cpp_record_status() {
 #endif
 }
 
+// Milliseconds since boot (32-bit, wraps every ~49.7 days): the clock the
+// low-level hook timestamps use, so R can align them with wall-clock time.
+[[cpp11::register]]
+double cpp_tick_count() {
+#ifdef _WIN32
+  return static_cast<double>(GetTickCount());
+#else
+  return 0.0;
+#endif
+}
+
 [[cpp11::register]]
 cpp11::writable::list cpp_record_system_metrics() {
 #ifdef _WIN32

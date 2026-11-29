@@ -116,6 +116,7 @@ validate_flow <- function(flow) {
     row.names = if (n > 0L) seq_len(n) else integer()
   )
   attr(res, "engine") <- engine_hint %||% character()
+  attr(res, "web_launch") <- attr(flow, "web_launch")
   res
 }
 
@@ -377,6 +378,77 @@ flow_from_web_steps <- function(steps, caused_navs, redact_passwords) {
   new_flow(rows, engine = "web")
 }
 
+# ---- hybrid (desktop + web) recordings --------------------------------------
+
+# Interleave two flows by timestamp (both must use the same clock). Ties keep
+# the first flow's order. Each step's `wait` becomes the pause since the
+# previous step of either flow, and secret keys are renumbered so a desktop
+# and a browser password never share one variable.
+flow_merge <- function(a, b) {
+  a <- rpa_flow(a)
+  b <- rpa_flow(b)
+  cols <- c("engine", "action", "target", "value", "param", "secret_key", "wait", "ts", "opts")
+  all <- stats::setNames(lapply(cols, function(k) c(a[[k]], b[[k]])), cols)
+  n <- length(all$engine)
+  ord <- order(all$ts, seq_len(n), na.last = TRUE)
+  all <- lapply(all, function(col) col[ord])
+
+  ts <- all$ts
+  wait <- all$wait
+  if (n >= 2L) {
+    for (i in 2:n) {
+      if (is.na(ts[i]) || is.na(ts[i - 1L])) {
+        next
+      }
+      # A window row and its first step share a timestamp; both keep the pause.
+      wait[i] <- if (ts[i] == ts[i - 1L]) wait[i - 1L] else max(0, (ts[i] - ts[i - 1L]) / 1000)
+    }
+  }
+  all$wait <- wait
+
+  namer <- new_secret_namer()
+  for (i in which(!is.na(all$secret_key) & nzchar(all$secret_key))) {
+    ctx <- as.character(all$opts[[i]]$secret_context %||% all$secret_key[i])
+    all$secret_key[i] <- namer$name(paste(all$engine[i], ctx))
+  }
+
+  res <- structure(
+    lapply(all, unname),
+    class = c("winrpa_flow", "data.frame"),
+    row.names = if (n > 0L) seq_len(n) else integer()
+  )
+  attr(res, "engine") <- unique(c(attr(a, "engine"), attr(b, "engine"), all$engine))
+  attr(res, "web_launch") <- attr(b, "web_launch") %||% attr(a, "web_launch")
+  validate_flow(res)
+}
+
+# Combine a desktop recording and a browser recording made at the same time
+# into one. `anchor` holds the boot tick count (`tick0`) and wall-clock epoch
+# ms (`epoch0`) read together when recording started.
+hybrid_recording <- function(desktop_rec, web_rec, anchor, session = NULL, wait_threshold_ms = 800) {
+  d <- rpa_flow(desktop_rec$flow)
+  w <- rpa_flow(web_rec$flow)
+  tick0 <- as.numeric(anchor$tick0 %||% NA_real_)
+  epoch0 <- as.numeric(anchor$epoch0 %||% NA_real_)
+  if (nrow(d) > 0L && !is.na(tick0) && !is.na(epoch0)) {
+    # GetTickCount() wraps every 2^32 ms; the modulo keeps elapsed time right.
+    d$ts <- epoch0 + ((d$ts - tick0) %% 2^32)
+  }
+  if (nrow(w) > 0L && !is.na(epoch0)) {
+    # The page open when recording started has no real timestamp.
+    w$ts[!is.na(w$ts) & w$ts <= 0] <- epoch0
+  }
+  merged <- flow_merge(d, w)
+  attr(merged, "web_launch") <- if (!is.null(session)) web_launch_line(session) else attr(w, "web_launch")
+
+  rec <- desktop_rec
+  rec$flow <- merged
+  rec$script <- rpa_flow_emit(merged, wait_threshold_ms = wait_threshold_ms, generalize_titles = FALSE)
+  rec$mode <- "hybrid"
+  rec$web_events <- web_rec$events
+  rec
+}
+
 # ---- parameters --------------------------------------------------------------
 
 flow_param_name_from_target <- function(engine, target) {
@@ -587,10 +659,13 @@ flow_engines <- function(flow) {
   e[e %in% names(flow_actions)]
 }
 
-flow_setup_lines <- function(engines) {
+flow_setup_lines <- function(engines, web_launch = NULL) {
+  if (!is.character(web_launch) || length(web_launch) != 1L || is.na(web_launch)) {
+    web_launch <- web_launch_line()
+  }
   c(
     if ("desktop" %in% engines) c("rpa_try_enable_dpi_awareness()", "rpa_enable_killswitch()"),
-    if ("web" %in% engines) "sess <- rpa_web_launch(browser = \"auto\", headless = FALSE)"
+    if ("web" %in% engines) web_launch
   )
 }
 
@@ -628,6 +703,18 @@ flow_body_lines <- function(flow, wait_threshold_ms, generalize, secret_mode, fr
   el_counter <- 0L
   win_info <- FALSE
   win_pending <- isTRUE(fresh)
+  # The last desktop window, re-found and re-focused when desktop steps
+  # resume after browser steps (the browser may now be in front).
+  last_win <- NULL
+  prev_engine <- NA_character_
+  emit_window <- function(wargs, focus) {
+    emit(sprintf("win <- rpa_wait_window(%s)", format_named_call_args(wargs)))
+    if (!identical(focus, FALSE)) emit("rpa_window_focus(win)")
+    el_key <<- NULL
+    el_var <<- NULL
+    win_info <<- FALSE
+    win_pending <<- TRUE
+  }
 
   ensure_win_info <- function() {
     if (!win_info) {
@@ -653,6 +740,8 @@ flow_body_lines <- function(flow, wait_threshold_ms, generalize, secret_mode, fr
       wait_ms <- 0
     }
     val_expr <- flow_value_expr(flow$value[i], flow$param[i])
+    after_web <- identical(prev_engine, "web")
+    prev_engine <- engine
 
     if (identical(engine, "web")) {
       sel <- format_named_call_args(tg)
@@ -691,14 +780,17 @@ flow_body_lines <- function(flow, wait_threshold_ms, generalize, secret_mode, fr
         }
       }
       if (length(wargs) > 0L) {
-        emit(sprintf("win <- rpa_wait_window(%s)", format_named_call_args(wargs)))
-        if (!identical(op$focus, FALSE)) emit("rpa_window_focus(win)")
+        emit_window(wargs, op$focus)
+        last_win <- list(args = wargs, focus = op$focus)
       }
       el_key <- NULL
       el_var <- NULL
       win_info <- FALSE
       win_pending <- TRUE
       next
+    }
+    if (after_web && !is.null(last_win)) {
+      emit_window(last_win$args, last_win$focus)
     }
 
     use_wait <- win_pending || wait_ms > wait_threshold_ms
@@ -875,7 +967,11 @@ rpa_flow_emit <- function(flow,
   }
 
   params <- unique(flow$param[!is.na(flow$param)])
-  header <- c("library(winrpa)", flow_secrets_header(flow, secrets), flow_setup_lines(flow_engines(flow)))
+  header <- c(
+    "library(winrpa)",
+    flow_secrets_header(flow, secrets),
+    flow_setup_lines(flow_engines(flow), attr(flow, "web_launch"))
+  )
 
   if (is.null(data)) {
     body <- flow_body_lines(flow, wait_threshold_ms, generalize_titles, secrets)

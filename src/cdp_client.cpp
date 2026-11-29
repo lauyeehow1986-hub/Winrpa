@@ -1188,11 +1188,18 @@ cpp11::writable::list cpp_cdp_launch(
     int port,
     cpp11::strings extra_args,
     int timeout_ms,
-    std::string profile_dir) {
+    std::string profile_dir,
+    bool electron) {
 #ifdef _WIN32
   std::string exe_path = browser;
   std::error_code ec;
-  if (exe_path.empty() || exe_path == "auto" || exe_path == "edge" || exe_path == "chrome") {
+  if (electron) {
+    if (!std::filesystem::is_regular_file(
+            std::filesystem::path(winrpa::utf8_to_wide(exe_path)), ec)) {
+      cpp11::stop("Electron executable does not exist: '%s'.", exe_path.c_str());
+    }
+    headless = false;
+  } else if (exe_path.empty() || exe_path == "auto" || exe_path == "edge" || exe_path == "chrome") {
     exe_path = winrpa::find_browser_executable(exe_path);
   } else if (!std::filesystem::is_regular_file(
                  std::filesystem::path(winrpa::utf8_to_wide(exe_path)), ec)) {
@@ -1205,20 +1212,27 @@ cpp11::writable::list cpp_cdp_launch(
   const int dbg_port = port > 0 ? port : winrpa::pick_free_debug_port();
   // A caller-supplied profile persists logins between runs and is never
   // deleted; otherwise a throwaway temp profile is created and removed on close.
+  // Electron apps keep their own profile unless one is given, so no temp
+  // profile is made for them.
   const bool persistent_profile = !profile_dir.empty();
   if (persistent_profile) {
     std::filesystem::create_directories(
         std::filesystem::path(winrpa::utf8_to_wide(profile_dir)), ec);
   }
   const std::string prof_dir =
-      persistent_profile ? profile_dir : winrpa::build_temp_profile_dir();
+      persistent_profile ? profile_dir
+                         : (electron ? std::string() : winrpa::build_temp_profile_dir());
 
   std::wstring cmdline = winrpa::quote_cmd_arg(winrpa::utf8_to_wide(exe_path));
   cmdline += L" --remote-debugging-port=" + std::to_wstring(dbg_port);
-  cmdline += L" --user-data-dir=" + winrpa::quote_cmd_arg(winrpa::utf8_to_wide(prof_dir));
+  if (!prof_dir.empty()) {
+    cmdline += L" --user-data-dir=" + winrpa::quote_cmd_arg(winrpa::utf8_to_wide(prof_dir));
+  }
   cmdline += L" --remote-allow-origins=*";
-  cmdline += L" --no-first-run --no-default-browser-check";
-  cmdline += L" --disable-background-networking --disable-sync";
+  if (!electron) {
+    cmdline += L" --no-first-run --no-default-browser-check";
+    cmdline += L" --disable-background-networking --disable-sync";
+  }
   if (headless) {
     cmdline += L" --headless=new --disable-gpu";
   }
@@ -1228,8 +1242,12 @@ cpp11::writable::list cpp_cdp_launch(
       cmdline += L" " + winrpa::quote_cmd_arg(winrpa::utf8_to_wide(a));
     }
   }
-  const std::string start_url = url.empty() ? "about:blank" : url;
-  cmdline += L" " + winrpa::quote_cmd_arg(winrpa::utf8_to_wide(start_url));
+  // An Electron app reads a positional argument as a file or URL to open, so
+  // one is passed only when the caller asked for it.
+  const std::string start_url = (url.empty() && !electron) ? "about:blank" : url;
+  if (!start_url.empty()) {
+    cmdline += L" " + winrpa::quote_cmd_arg(winrpa::utf8_to_wide(start_url));
+  }
 
   std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
   cmd_buf.push_back(L'\0');
@@ -1247,7 +1265,7 @@ cpp11::writable::list cpp_cdp_launch(
           nullptr, cmd_buf.data(), nullptr, nullptr, FALSE, flags,
           nullptr, nullptr, &si, &pi)) {
     const DWORD err = GetLastError();
-    if (!persistent_profile) {
+    if (!persistent_profile && !prof_dir.empty()) {
       std::filesystem::remove_all(std::filesystem::path(winrpa::utf8_to_wide(prof_dir)), ec);
     }
     cpp11::stop("CreateProcessW failed launching browser (Win32 error %lu).", err);
@@ -1265,7 +1283,8 @@ cpp11::writable::list cpp_cdp_launch(
   std::string last_err = "Timed out waiting for browser CDP endpoint.";
   while (std::chrono::steady_clock::now() < deadline) {
     winrpa::check_abort_or_interrupt();
-    ws_url = winrpa::find_page_ws_url("127.0.0.1", dbg_port, 1, true, last_err);
+    // An Electron app opens its own window; never add a blank page to it.
+    ws_url = winrpa::find_page_ws_url("127.0.0.1", dbg_port, 1, !electron, last_err);
     if (!ws_url.empty()) {
       break;
     }
@@ -1282,7 +1301,7 @@ cpp11::writable::list cpp_cdp_launch(
   }
 
   const int child_pid = static_cast<int>(pi.dwProcessId);
-  const std::string tag = winrpa::infer_browser_tag(exe_path);
+  const std::string tag = electron ? std::string("electron") : winrpa::infer_browser_tag(exe_path);
   winrpa::CdpSessionXPtr xptr(sess.release());
 
   using namespace cpp11::literals;
@@ -1306,6 +1325,7 @@ cpp11::writable::list cpp_cdp_launch(
   (void)extra_args;
   (void)timeout_ms;
   (void)profile_dir;
+  (void)electron;
   winrpa::require_windows_or_stop("cpp_cdp_launch()");
   return cpp11::writable::list();
 #endif

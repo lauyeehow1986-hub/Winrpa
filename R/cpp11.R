@@ -40,8 +40,8 @@ cpp_cdp_find_browser <- function(preference) {
   .Call(`_winrpa_cpp_cdp_find_browser`, preference)
 }
 
-cpp_cdp_launch <- function(browser, headless, url, port, extra_args, timeout_ms, profile_dir) {
-  .Call(`_winrpa_cpp_cdp_launch`, browser, headless, url, port, extra_args, timeout_ms, profile_dir)
+cpp_cdp_launch <- function(browser, headless, url, port, extra_args, timeout_ms, profile_dir, electron) {
+  .Call(`_winrpa_cpp_cdp_launch`, browser, headless, url, port, extra_args, timeout_ms, profile_dir, electron)
 }
 
 cpp_cdp_connect <- function(host, port, target_index, timeout_ms) {
@@ -214,6 +214,10 @@ cpp_record_stop <- function() {
 
 cpp_record_status <- function() {
   .Call(`_winrpa_cpp_record_status`)
+}
+
+cpp_tick_count <- function() {
+  .Call(`_winrpa_cpp_tick_count`)
 }
 
 cpp_record_system_metrics <- function() {

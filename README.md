@@ -42,6 +42,22 @@ rpa_web_screenshot(sess, path = "page.png", full_page = TRUE)
 rpa_web_close(sess)
 ```
 
+### One recording across browser and desktop apps
+
+```r
+sess <- rpa_web_launch(headless = FALSE)
+rpa_record_start(web = sess)   # DOM steps in the browser + UIA steps everywhere else
+# ... log in, download a report, open it in Excel, then press Ctrl+Shift+F9 ...
+rec <- rpa_record_stop()       # one time-ordered flow, mode = "hybrid"
+rpa_web_close(sess)
+
+f <- rpa_flow_parameterize(rec$flow, rpa_flow_suggest_params(rec$flow))
+rpa_flow_emit(f, data = "input.csv", on_error = "skip", file = "run.R")
+```
+
+Electron apps (VS Code, Obsidian, many in-house tools) are driven over the same CDP engine:
+`app <- rpa_electron_launch("C:/path/App.exe")`, then any `rpa_web_*()` call.
+
 For advanced browser-only instrumentation you can also combine or swap in [chromote](https://rstudio.github.io/chromote/) / [selenider](https://ashbythorpe.github.io/selenider/), while keeping `winrpa` for native OS dialogs and Win32/WPF desktop workflows.
 
 ## Installation

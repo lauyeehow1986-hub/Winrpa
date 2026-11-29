@@ -610,6 +610,13 @@ print.winrpa_recording <- function(x, ...) {
 #'   `NULL` to disable.
 #' @param ignore_pids Optional integer vector of extra process IDs to exclude
 #'   when emitting scripts.
+#' @param web Optional `"winrpa_web_session"` (from [rpa_web_launch()] or
+#'   [rpa_electron_launch()]) to record at the same time. Its DOM steps are
+#'   recorded with [rpa_web_record_start()], desktop clicks and keys inside
+#'   that browser window are dropped in their favour, and `rpa_record_stop()`
+#'   merges both into one time-ordered flow (`mode = "hybrid"`), so a flow
+#'   such as "download a report in the browser, then open it in Excel" is one
+#'   recording and one script.
 #' @param file Optional output `.R` script path written by [rpa_record_stop()]
 #'   or [rpa_record_save()].
 #' @param coalesce_typing Logical scalar; merge contiguous printable keystrokes
@@ -630,18 +637,28 @@ print.winrpa_recording <- function(x, ...) {
 #'   * `rpa_record_stop()` and `rpa_record_emit()` return an object of class
 #'     `"winrpa_recording"` with elements `script`, `events`, `mode`, `dropped`,
 #'     `elapsed_sec` and `flow` (a [rpa_flow()] step table to parameterise and
-#'     re-emit with [rpa_flow_emit()], e.g. as a CSV loop).
+#'     re-emit with [rpa_flow_emit()], e.g. as a CSV loop). A hybrid recording
+#'     (`web =`) also has `web_events`, the browser's raw events.
 #'   * `rpa_record_save()` invisibly returns the normalized output file path.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' rpa_record_start()
 #' rpa_record_status()
 #' rec <- rpa_record_stop()
+#'
+#' # One recording across the browser and desktop apps
+#' sess <- rpa_web_launch(headless = FALSE)
+#' rpa_record_start(web = sess)
+#' # ... use the browser, then Notepad/Excel, then press Ctrl+Shift+F9 ...
+#' rec <- rpa_record_stop()
+#' rec$flow
+#' rpa_web_close(sess)
 rpa_record_start <- function(ignore_self = TRUE,
                              redact_passwords = TRUE,
                              include_wheel = TRUE,
                              stop_hotkey = c("ctrl", "shift", "f9"),
-                             ignore_pids = integer()) {
+                             ignore_pids = integer(),
+                             web = NULL) {
   if (!is.logical(ignore_self) || length(ignore_self) != 1L || is.na(ignore_self)) {
     rlang::abort("'ignore_self' must be a single non-NA logical value.")
   }
@@ -654,19 +671,33 @@ rpa_record_start <- function(ignore_self = TRUE,
   if (!is.numeric(ignore_pids) || anyNA(ignore_pids)) {
     rlang::abort("'ignore_pids' must be a numeric/integer vector with no NA values.")
   }
+  if (!is.null(web)) {
+    assert_web_session(web)
+  }
 
   hk <- parse_stop_hotkey_spec(stop_hotkey)
   rpa_session_check(require_interactive = TRUE)
   try(rpa_try_enable_dpi_awareness(), silent = TRUE)
 
+  if (!is.null(web)) {
+    rpa_web_record_start(web, redact_passwords = redact_passwords)
+  }
+
+  # Hook timestamps count ms since boot; the web recorder uses wall-clock
+  # epoch ms. One anchor taken here converts the first to the second.
   .winrpa_env$desktop_recorder_opts <- list(
     ignore_self = isTRUE(ignore_self),
     redact_passwords = isTRUE(redact_passwords),
     include_wheel = isTRUE(include_wheel),
     ignore_pids = as.integer(ignore_pids),
-    stop_hotkey = stop_hotkey
+    stop_hotkey = stop_hotkey,
+    web = web,
+    tick0 = cpp_tick_count(),
+    epoch0 = as.numeric(Sys.time()) * 1000
   )
 
+  started <- FALSE
+  on.exit(if (!started && !is.null(web)) try(rpa_web_record_stop(web), silent = TRUE), add = TRUE)
   cpp_record_start(
     isTRUE(include_wheel),
     isTRUE(redact_passwords),
@@ -674,6 +705,7 @@ rpa_record_start <- function(ignore_self = TRUE,
     as.integer(hk$mods),
     as.integer(hk$vk)
   )
+  started <- TRUE
   invisible(TRUE)
 }
 
@@ -710,6 +742,26 @@ rpa_record_stop <- function(file = NULL,
   use_wheel <- if (is.null(include_wheel)) isTRUE(opts$include_wheel) else isTRUE(include_wheel)
 
   raw <- cpp_record_stop()
+  web <- opts$web
+  .winrpa_env$desktop_recorder_opts$web <- NULL
+  web_rec <- NULL
+  if (!is.null(web)) {
+    web_rec <- tryCatch(
+      rpa_web_record_stop(
+        web,
+        coalesce_typing = coalesce_typing,
+        wait_threshold_ms = wait_threshold_ms,
+        redact_passwords = use_redact
+      ),
+      error = function(e) {
+        rlang::warn(paste0(
+          "The browser recording could not be collected (", conditionMessage(e),
+          "); returning the desktop steps only."
+        ))
+        NULL
+      }
+    )
+  }
   rec <- rpa_record_emit(
     recording = raw$events,
     coalesce_typing = coalesce_typing,
@@ -717,8 +769,12 @@ rpa_record_stop <- function(file = NULL,
     redact_passwords = use_redact,
     include_wheel = use_wheel,
     ignore_self = use_ignore_self,
-    ignore_pids = opts$ignore_pids %||% integer()
+    # The browser's own window is recorded through the DOM instead.
+    ignore_pids = c(opts$ignore_pids %||% integer(), if (!is.null(web)) as.integer(web$pid %||% 0L))
   )
+  if (!is.null(web_rec)) {
+    rec <- hybrid_recording(rec, web_rec, opts, web, wait_threshold_ms)
+  }
   rec$dropped <- as.integer(raw$dropped %||% 0L)
   rec$elapsed_sec <- as.numeric(raw$elapsed_sec %||% 0)
   rec$stopped_by_hotkey <- isTRUE(raw$stopped_by_hotkey)

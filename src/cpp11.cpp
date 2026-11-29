@@ -76,10 +76,10 @@ extern "C" SEXP _winrpa_cpp_cdp_find_browser(SEXP preference) {
   END_CPP11
 }
 // cdp_client.cpp
-cpp11::writable::list cpp_cdp_launch(std::string browser, bool headless, std::string url, int port, cpp11::strings extra_args, int timeout_ms, std::string profile_dir);
-extern "C" SEXP _winrpa_cpp_cdp_launch(SEXP browser, SEXP headless, SEXP url, SEXP port, SEXP extra_args, SEXP timeout_ms, SEXP profile_dir) {
+cpp11::writable::list cpp_cdp_launch(std::string browser, bool headless, std::string url, int port, cpp11::strings extra_args, int timeout_ms, std::string profile_dir, bool electron);
+extern "C" SEXP _winrpa_cpp_cdp_launch(SEXP browser, SEXP headless, SEXP url, SEXP port, SEXP extra_args, SEXP timeout_ms, SEXP profile_dir, SEXP electron) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_cdp_launch(cpp11::as_cpp<cpp11::decay_t<std::string>>(browser), cpp11::as_cpp<cpp11::decay_t<bool>>(headless), cpp11::as_cpp<cpp11::decay_t<std::string>>(url), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_args), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms), cpp11::as_cpp<cpp11::decay_t<std::string>>(profile_dir)));
+    return cpp11::as_sexp(cpp_cdp_launch(cpp11::as_cpp<cpp11::decay_t<std::string>>(browser), cpp11::as_cpp<cpp11::decay_t<bool>>(headless), cpp11::as_cpp<cpp11::decay_t<std::string>>(url), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_args), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms), cpp11::as_cpp<cpp11::decay_t<std::string>>(profile_dir), cpp11::as_cpp<cpp11::decay_t<bool>>(electron)));
   END_CPP11
 }
 // cdp_client.cpp
@@ -401,6 +401,13 @@ extern "C" SEXP _winrpa_cpp_record_status() {
   END_CPP11
 }
 // recorder.cpp
+double cpp_tick_count();
+extern "C" SEXP _winrpa_cpp_tick_count() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_tick_count());
+  END_CPP11
+}
+// recorder.cpp
 cpp11::writable::list cpp_record_system_metrics();
 extern "C" SEXP _winrpa_cpp_record_system_metrics() {
   BEGIN_CPP11
@@ -579,7 +586,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_cdp_find_browser",              (DL_FUNC) &_winrpa_cpp_cdp_find_browser,              1},
     {"_winrpa_cpp_cdp_http_get",                  (DL_FUNC) &_winrpa_cpp_cdp_http_get,                  4},
     {"_winrpa_cpp_cdp_json_selftest",             (DL_FUNC) &_winrpa_cpp_cdp_json_selftest,             0},
-    {"_winrpa_cpp_cdp_launch",                    (DL_FUNC) &_winrpa_cpp_cdp_launch,                    7},
+    {"_winrpa_cpp_cdp_launch",                    (DL_FUNC) &_winrpa_cpp_cdp_launch,                    8},
     {"_winrpa_cpp_cdp_network_filter_selftest",   (DL_FUNC) &_winrpa_cpp_cdp_network_filter_selftest,   0},
     {"_winrpa_cpp_cdp_parse_json",                (DL_FUNC) &_winrpa_cpp_cdp_parse_json,                1},
     {"_winrpa_cpp_cdp_record_drain",              (DL_FUNC) &_winrpa_cpp_cdp_record_drain,              1},
@@ -622,6 +629,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_ring_buffer_selftest",          (DL_FUNC) &_winrpa_cpp_ring_buffer_selftest,          1},
     {"_winrpa_cpp_shutdown_runtime",              (DL_FUNC) &_winrpa_cpp_shutdown_runtime,              0},
     {"_winrpa_cpp_test_modifier_guard_lifecycle", (DL_FUNC) &_winrpa_cpp_test_modifier_guard_lifecycle, 2},
+    {"_winrpa_cpp_tick_count",                    (DL_FUNC) &_winrpa_cpp_tick_count,                    0},
     {"_winrpa_cpp_trigger_abort",                 (DL_FUNC) &_winrpa_cpp_trigger_abort,                 0},
     {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    0},
     {"_winrpa_cpp_type_text",                     (DL_FUNC) &_winrpa_cpp_type_text,                     3},

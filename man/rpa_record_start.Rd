@@ -13,7 +13,8 @@ rpa_record_start(
   redact_passwords = TRUE,
   include_wheel = TRUE,
   stop_hotkey = c("ctrl", "shift", "f9"),
-  ignore_pids = integer()
+  ignore_pids = integer(),
+  web = NULL
 )
 
 rpa_record_status()
@@ -60,6 +61,14 @@ recording from any application (default \code{c("ctrl", "shift", "f9")}), or
 \item{ignore_pids}{Optional integer vector of extra process IDs to exclude
 when emitting scripts.}
 
+\item{web}{Optional \code{"winrpa_web_session"} (from \code{\link[=rpa_web_launch]{rpa_web_launch()}} or
+\code{\link[=rpa_electron_launch]{rpa_electron_launch()}}) to record at the same time. Its DOM steps are
+recorded with \code{\link[=rpa_web_record_start]{rpa_web_record_start()}}, desktop clicks and keys inside
+that browser window are dropped in their favour, and \code{rpa_record_stop()}
+merges both into one time-ordered flow (\code{mode = "hybrid"}), so a flow
+such as "download a report in the browser, then open it in Excel" is one
+recording and one script.}
+
 \item{file}{Optional output \code{.R} script path written by \code{\link[=rpa_record_stop]{rpa_record_stop()}}
 or \code{\link[=rpa_record_save]{rpa_record_save()}}.}
 
@@ -86,7 +95,8 @@ click (\code{NULL} uses Windows \code{SM_CXDRAG} / \code{SM_CYDRAG}).}
 \item \code{rpa_record_stop()} and \code{rpa_record_emit()} return an object of class
 \code{"winrpa_recording"} with elements \code{script}, \code{events}, \code{mode}, \code{dropped},
 \code{elapsed_sec} and \code{flow} (a \code{\link[=rpa_flow]{rpa_flow()}} step table to parameterise and
-re-emit with \code{\link[=rpa_flow_emit]{rpa_flow_emit()}}, e.g. as a CSV loop).
+re-emit with \code{\link[=rpa_flow_emit]{rpa_flow_emit()}}, e.g. as a CSV loop). A hybrid recording
+(\verb{web =}) also has \code{web_events}, the browser's raw events.
 \item \code{rpa_record_save()} invisibly returns the normalized output file path.
 }
 }
@@ -102,5 +112,13 @@ controls before emitting normalized R calls (\code{rpa_wait_window()},
 rpa_record_start()
 rpa_record_status()
 rec <- rpa_record_stop()
+
+# One recording across the browser and desktop apps
+sess <- rpa_web_launch(headless = FALSE)
+rpa_record_start(web = sess)
+# ... use the browser, then Notepad/Excel, then press Ctrl+Shift+F9 ...
+rec <- rpa_record_stop()
+rec$flow
+rpa_web_close(sess)
 \dontshow{\}) # examplesIf}
 }

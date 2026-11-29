@@ -170,7 +170,7 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
   then drops its separate `wait_selector` lines.
 - `rpa_pause_for_user(msg)` for the MFA/CAPTCHA handoff.
 
-### Phase C: flow model, parameters and CSV loops (the core RPA value)
+### Phase C: flow model, parameters and CSV loops (the core RPA value) (done)
 
 > **Status:** done. Headless tests cover it, and a live run in headless Edge used a 3-row CSV.
 >
@@ -231,7 +231,41 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 - `rpa_secret(name)`: Windows Credential Manager read (`CredReadW`, new C++ in
   `input_dpi.cpp` or a new `secrets.cpp`), falling back to env var.
 
-### Phase D: unify the engines
+### Phase D: unify the engines (core done; stretch items open)
+
+> **Status:** the hybrid recorder and Electron launch are done. The stretch items are not started.
+> Headless tests cover the merge (`tests/testthat/test-hybrid.R`). Two live checks passed:
+> - a hybrid recording in headless Edge (login with a redacted password, typing, select);
+> - Obsidian driven over CDP with a throwaway profile, and closed again.
+>
+> - **Hybrid recorder:** `rpa_record_start(web = sess)` starts the DOM recorder on `sess` as well.
+>   - **Clock:** hook timestamps are `GetTickCount()` ms since boot, and the DOM recorder uses
+>     epoch ms. One anchor is read at start (new `cpp_tick_count()` plus `Sys.time()`), and the
+>     conversion handles the 49.7-day tick wrap.
+>   - **Browser window:** desktop events in the browser's own process (`sess$pid`) are dropped in
+>     favour of the DOM steps.
+>   - **Merge:** `rpa_record_stop()` merges the two flows by time (`mode = "hybrid"`, raw DOM
+>     events in `$web_events`). Pauses are recomputed across both engines, and secret keys are
+>     renumbered so a desktop and a web password never share a variable.
+>   - **Failure:** if the browser half cannot be collected, the desktop steps are returned with a
+>     warning.
+> - **Mixed-engine emission:** after browser steps, the emitter re-finds and re-focuses the last
+>   desktop window before the next desktop step. The element lookup then waits again. This works
+>   for hand-written flows too.
+> - **`rpa_electron_launch(exe, args, url, port, timeout, profile, dialogs)`:**
+>   - `cpp_cdp_launch()` gained an `electron` flag: no `--headless`, `--no-first-run`, background
+>     or sync switches, and no temp profile (the app keeps its own unless `profile =` is given).
+>   - No `about:blank` argument is passed, and no blank page is opened in the app; it attaches to
+>     the app's first window.
+>   - The session has `browser = "electron"`. Recording it emits `sess <- rpa_electron_launch(...)`
+>     and skips the `goto` to the app's own bundle.
+> - **Limitations:**
+>   - Injected input is ignored by the desktop hooks, so the desktop half of a hybrid recording can
+>     only be checked with real hands; it is covered headlessly with mock events.
+>   - An Electron app that is already running usually hands the launch to the existing instance.
+>   - Some apps refuse or strip the debugging switch.
+> - **Still open:** image-template fallback, `rpa_schedule()`, RStudio addin recorder panel.
+
 - Hybrid recorder: `rpa_record_start(web = sess)` also starts the DOM recorder on `sess`. When
   merging, desktop events whose `win_pid` equals `sess$pid` are dropped in favour of DOM events,
   and the result is time-ordered into one flow.

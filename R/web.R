@@ -283,7 +283,8 @@ rpa_web_launch <- function(browser = c("auto", "edge", "chrome"),
     if (is.null(port)) 0L else as.integer(port),
     args,
     as.integer(timeout * 1000),
-    profile_dir
+    profile_dir,
+    FALSE
   )
   sess <- structure(res, class = "winrpa_web_session")
   if (!identical(dialogs, "auto")) {

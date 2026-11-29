@@ -444,7 +444,9 @@ rpa_web_record_start <- function(session, redact_passwords = TRUE) {
   .winrpa_env$web_recorders[[skey]] <- list(
     script_id = add_res$identifier %||% "",
     redact_passwords = isTRUE(redact_passwords),
-    start_url = as.character(start_url %||% ""),
+    # An Electron app's start page is its own bundle, which a replay must not
+    # navigate to: the launch line already opens it.
+    start_url = if (identical(session$browser, "electron")) "" else as.character(start_url %||% ""),
     start_ts = proc.time()[["elapsed"]],
     browser = as.character(session$browser %||% "auto"),
     headless = isTRUE(session$headless)
@@ -517,6 +519,10 @@ rpa_web_record_stop <- function(session,
     wait_threshold_ms = wait_threshold_ms,
     redact_passwords = use_redact
   )
+  if (identical(session$browser, "electron")) {
+    attr(rec$flow, "web_launch") <- web_launch_line(session)
+    rec$script <- rpa_flow_emit(rec$flow, wait_threshold_ms = wait_threshold_ms)
+  }
   rec$dropped <- as.integer(drained$dropped %||% 0L)
   rec$elapsed_sec <- if (!is.null(meta) && is.numeric(meta$start_ts)) {
     max(0, proc.time()[["elapsed"]] - meta$start_ts)
