@@ -394,6 +394,50 @@ rpa_mouse_click <- function(x = NULL,
   invisible(NULL)
 }
 
+#' Drag the mouse from one point to another
+#'
+#' Presses `button` at `(x1, y1)`, moves to `(x2, y2)` in `steps`
+#' interpolated moves, then releases. Use it for sliders, drag-and-drop,
+#' window resizing and text selection, which a move plus a click cannot
+#' reproduce. The button is always released, even if the kill-switch
+#' (`Ctrl+Alt+F12`) or an interrupt stops the drag midway.
+#'
+#' @param x1,y1 Start point in screen pixels (VirtualDesk coordinates).
+#' @param x2,y2 End point in screen pixels.
+#' @param button Mouse button (`"left"`, `"right"`, or `"middle"`).
+#' @param steps Number of intermediate moves (at least 1).
+#' @param step_ms Pause in milliseconds between moves.
+#'
+#' @return Invisibly `NULL`.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' rpa_mouse_drag(400, 300, 600, 300)
+rpa_mouse_drag <- function(x1, y1, x2, y2,
+                           button = c("left", "right", "middle"),
+                           steps = 20L,
+                           step_ms = 10L) {
+  button <- match.arg(button)
+  coords <- list(x1 = x1, y1 = y1, x2 = x2, y2 = y2)
+  for (nm in names(coords)) {
+    v <- coords[[nm]]
+    if (!is.numeric(v) || length(v) != 1L || is.na(v)) {
+      rlang::abort(sprintf("'%s' must be a single numeric coordinate.", nm))
+    }
+  }
+  if (!is.numeric(steps) || length(steps) != 1L || is.na(steps) || steps < 1) {
+    rlang::abort("'steps' must be a positive integer.")
+  }
+  if (!is.numeric(step_ms) || length(step_ms) != 1L || is.na(step_ms) || step_ms < 0) {
+    rlang::abort("'step_ms' must be a non-negative number.")
+  }
+  rpa_session_check()
+  cpp_mouse_drag(
+    as.integer(x1), as.integer(y1), as.integer(x2), as.integer(y2),
+    button, as.integer(steps), as.integer(step_ms)
+  )
+  invisible(NULL)
+}
+
 #' @rdname rpa_mouse_move
 #' @export
 rpa_mouse_scroll <- function(delta = -120L, horizontal = FALSE) {

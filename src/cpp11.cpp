@@ -171,6 +171,14 @@ extern "C" SEXP _winrpa_cpp_mouse_click(SEXP x, SEXP y, SEXP button, SEXP clicks
   END_CPP11
 }
 // input_dpi.cpp
+void cpp_mouse_drag(int x1, int y1, int x2, int y2, std::string button, int steps, int step_ms);
+extern "C" SEXP _winrpa_cpp_mouse_drag(SEXP x1, SEXP y1, SEXP x2, SEXP y2, SEXP button, SEXP steps, SEXP step_ms) {
+  BEGIN_CPP11
+    cpp_mouse_drag(cpp11::as_cpp<cpp11::decay_t<int>>(x1), cpp11::as_cpp<cpp11::decay_t<int>>(y1), cpp11::as_cpp<cpp11::decay_t<int>>(x2), cpp11::as_cpp<cpp11::decay_t<int>>(y2), cpp11::as_cpp<cpp11::decay_t<std::string>>(button), cpp11::as_cpp<cpp11::decay_t<int>>(steps), cpp11::as_cpp<cpp11::decay_t<int>>(step_ms));
+    return R_NilValue;
+  END_CPP11
+}
+// input_dpi.cpp
 void cpp_mouse_scroll(int delta, bool horizontal);
 extern "C" SEXP _winrpa_cpp_mouse_scroll(SEXP delta, SEXP horizontal) {
   BEGIN_CPP11
@@ -498,6 +506,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_is_interactive_desktop",        (DL_FUNC) &_winrpa_cpp_is_interactive_desktop,        0},
     {"_winrpa_cpp_key_chord",                     (DL_FUNC) &_winrpa_cpp_key_chord,                     2},
     {"_winrpa_cpp_mouse_click",                   (DL_FUNC) &_winrpa_cpp_mouse_click,                   5},
+    {"_winrpa_cpp_mouse_drag",                    (DL_FUNC) &_winrpa_cpp_mouse_drag,                    7},
     {"_winrpa_cpp_mouse_move",                    (DL_FUNC) &_winrpa_cpp_mouse_move,                    2},
     {"_winrpa_cpp_mouse_position",                (DL_FUNC) &_winrpa_cpp_mouse_position,                0},
     {"_winrpa_cpp_mouse_scroll",                  (DL_FUNC) &_winrpa_cpp_mouse_scroll,                  2},

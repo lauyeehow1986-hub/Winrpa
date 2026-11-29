@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -546,6 +547,75 @@ void cpp_mouse_click(int x, int y, std::string button, int clicks, bool move_fir
   (void)clicks;
   (void)move_first;
   winrpa::require_windows_or_stop("cpp_mouse_click()");
+#endif
+}
+
+[[cpp11::register]]
+void cpp_mouse_drag(int x1, int y1, int x2, int y2, std::string button, int steps, int step_ms) {
+#ifdef _WIN32
+  winrpa::check_abort_or_interrupt();
+  DWORD down_flag = MOUSEEVENTF_LEFTDOWN;
+  DWORD up_flag = MOUSEEVENTF_LEFTUP;
+  if (button == "right") {
+    down_flag = MOUSEEVENTF_RIGHTDOWN;
+    up_flag = MOUSEEVENTF_RIGHTUP;
+  } else if (button == "middle") {
+    down_flag = MOUSEEVENTF_MIDDLEDOWN;
+    up_flag = MOUSEEVENTF_MIDDLEUP;
+  } else if (button != "left") {
+    cpp11::stop("Unsupported mouse button: '%s'.", button.c_str());
+  }
+  if (steps < 1) {
+    steps = 1;
+  }
+  if (step_ms < 0) {
+    step_ms = 0;
+  }
+
+  winrpa::send_mouse_abs_move(x1, y1);
+  Sleep(30U);
+  INPUT down{};
+  down.type = INPUT_MOUSE;
+  down.mi.dwFlags = down_flag;
+  winrpa::send_single_input_or_stop(down);
+
+  // Always release the button, even if the kill-switch / interrupt fires
+  // mid-drag, so the user's mouse is never left stuck "held down".
+  auto release = [up_flag]() {
+    INPUT up{};
+    up.type = INPUT_MOUSE;
+    up.mi.dwFlags = up_flag;
+    SendInput(1U, &up, sizeof(INPUT));
+  };
+  try {
+    // Many drag targets (sliders, DnD, selection) need a short hold and
+    // intermediate moves before they recognise a drag gesture.
+    Sleep(60U);
+    for (int i = 1; i <= steps; ++i) {
+      winrpa::check_abort_or_interrupt();
+      const double t = static_cast<double>(i) / static_cast<double>(steps);
+      const int x = x1 + static_cast<int>(std::lround(t * (x2 - x1)));
+      const int y = y1 + static_cast<int>(std::lround(t * (y2 - y1)));
+      winrpa::send_mouse_abs_move(x, y);
+      if (step_ms > 0) {
+        Sleep(static_cast<DWORD>(step_ms));
+      }
+    }
+    Sleep(40U);
+  } catch (...) {
+    release();
+    throw;
+  }
+  release();
+#else
+  (void)x1;
+  (void)y1;
+  (void)x2;
+  (void)y2;
+  (void)button;
+  (void)steps;
+  (void)step_ms;
+  winrpa::require_windows_or_stop("cpp_mouse_drag()");
 #endif
 }
 

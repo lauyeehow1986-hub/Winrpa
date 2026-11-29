@@ -92,6 +92,10 @@ cpp_mouse_click <- function(x, y, button, clicks, move_first) {
   invisible(.Call(`_winrpa_cpp_mouse_click`, x, y, button, clicks, move_first))
 }
 
+cpp_mouse_drag <- function(x1, y1, x2, y2, button, steps, step_ms) {
+  invisible(.Call(`_winrpa_cpp_mouse_drag`, x1, y1, x2, y2, button, steps, step_ms))
+}
+
 cpp_mouse_scroll <- function(delta, horizontal) {
   invisible(.Call(`_winrpa_cpp_mouse_scroll`, delta, horizontal))
 }

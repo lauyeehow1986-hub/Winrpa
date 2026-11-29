@@ -195,6 +195,43 @@ el_key_for_step <- function(step, win_key) {
   )
 }
 
+# Allocates one environment variable per distinct secret context (web origin
+# host or desktop window), so a flow that logs into two systems needs two
+# secrets. The first context keeps the historical `WINRPA_SECRET` name.
+new_secret_namer <- function() {
+  keys <- character()
+  list(
+    name = function(context) {
+      ctx <- as.character(context %||% "")
+      idx <- match(ctx, keys)
+      if (is.na(idx)) {
+        keys <<- c(keys, ctx)
+        idx <- length(keys)
+      }
+      if (idx == 1L) "WINRPA_SECRET" else sprintf("WINRPA_SECRET_%d", idx)
+    },
+    header = function() {
+      if (length(keys) == 0L) {
+        return(character())
+      }
+      vars <- ifelse(seq_along(keys) == 1L, "WINRPA_SECRET", sprintf("WINRPA_SECRET_%d", seq_along(keys)))
+      ctx <- gsub("[\r\n]+", " ", keys)
+      ctx[!nzchar(ctx)] <- "(unnamed)"
+      c(
+        "# Secrets: set these environment variables (never hard-code passwords) before running:",
+        sprintf("#   %s  <- password field(s) in %s", vars, ctx)
+      )
+    }
+  )
+}
+
+insert_after_first <- function(lines, extra) {
+  if (length(extra) == 0L) {
+    return(lines)
+  }
+  c(lines[1L], extra, lines[-1L])
+}
+
 ensure_df_col <- function(df, name, default) {
   if (name %in% names(df)) df[[name]] else rep(default, nrow(df))
 }
@@ -783,6 +820,7 @@ rpa_record_emit <- function(recording,
     "rpa_enable_killswitch()"
   )
 
+  secrets <- new_secret_namer()
   current_win_key <- NULL
   current_el_key <- NULL
   current_el_var <- NULL
@@ -892,14 +930,19 @@ rpa_record_emit <- function(recording,
             "# Drag %s from (win_info$left + %dL, win_info$top + %dL) to (win_info$left + %dL, win_info$top + %dL)",
             st$button, st$rel_x, st$rel_y, st$to_rel_x, st$to_rel_y
           ),
-          sprintf("rpa_mouse_move(win_info$left + %dL, win_info$top + %dL)", st$rel_x, st$rel_y),
-          sprintf("rpa_mouse_click(win_info$left + %dL, win_info$top + %dL, button = %s)", st$to_rel_x, st$to_rel_y, r_quote_str(st$button))
+          sprintf(
+            "rpa_mouse_drag(win_info$left + %dL, win_info$top + %dL, win_info$left + %dL, win_info$top + %dL, button = %s)",
+            st$rel_x, st$rel_y, st$to_rel_x, st$to_rel_y, r_quote_str(st$button)
+          )
         )
       } else {
         lines <- c(
           lines,
-          sprintf("rpa_mouse_move(%dL, %dL)", st$x, st$y),
-          sprintf("rpa_mouse_click(%dL, %dL, button = %s)", st$to_x, st$to_y, r_quote_str(st$button))
+          sprintf("# Drag %s from (%dL, %dL) to (%dL, %dL)", st$button, st$x, st$y, st$to_x, st$to_y),
+          sprintf(
+            "rpa_mouse_drag(%dL, %dL, %dL, %dL, button = %s)",
+            st$x, st$y, st$to_x, st$to_y, r_quote_str(st$button)
+          )
         )
       }
       prev_ts <- st$timestamp_ms
@@ -972,13 +1015,20 @@ rpa_record_emit <- function(recording,
         }
       }
     } else if (identical(st$type, "type_secret")) {
-      lines <- c(lines, sprintf("rpa_type(%s, Sys.getenv(\"WINRPA_SECRET\"), secret = TRUE)", current_el_var))
+      win_ctx <- clean_window_title(st$win_title)
+      if (!nzchar(win_ctx)) {
+        win_ctx <- as.character(st$win_class %||% "")
+      }
+      env_name <- secrets$name(win_ctx)
+      lines <- c(lines, sprintf("rpa_type(%s, Sys.getenv(%s), secret = TRUE)", current_el_var, r_quote_str(env_name)))
     } else if (identical(st$type, "type")) {
       lines <- c(lines, sprintf("rpa_type(%s, %s)", current_el_var, r_quote_str(st$text)))
     }
 
     prev_ts <- st$timestamp_ms
   }
+
+  lines <- insert_after_first(lines, secrets$header())
 
   structure(
     list(

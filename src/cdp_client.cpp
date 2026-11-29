@@ -39,6 +39,12 @@ std::int64_t steady_now_ms() noexcept {
       .count();
 }
 
+std::int64_t epoch_now_ms() noexcept {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
 struct WinHttpHandle {
   HINTERNET h = nullptr;
   WinHttpHandle() noexcept = default;
@@ -735,7 +741,9 @@ class CdpSession {
               const std::string nav_payload = cdp::dump_json(cdp::JsonValue::make_object({
                   {"kind", cdp::JsonValue::make_string("navigate")},
                   {"url", cdp::JsonValue::make_string(nav_url)},
-                  {"ts", cdp::JsonValue::make_int(steady_now_ms())}
+                  // Wall-clock epoch ms so navigations are comparable with the
+                  // JS recorder's Date.now() timestamps (cause attribution).
+                  {"ts", cdp::JsonValue::make_int(epoch_now_ms())}
               }));
               push_rec_event_locked(nav_payload);
             }

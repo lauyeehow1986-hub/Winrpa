@@ -15,7 +15,9 @@ rpa_web_click(
   css = NULL,
   xpath = NULL,
   button = c("left", "right", "middle"),
-  clicks = 1L
+  clicks = 1L,
+  wait_navigation = FALSE,
+  timeout = 15
 )
 
 rpa_web_type(
@@ -52,6 +54,11 @@ rpa_web_window(session)
 \item{button}{Mouse button (\code{"left"}, \code{"right"}, or \code{"middle"}).}
 
 \item{clicks}{Positive integer click count.}
+
+\item{wait_navigation}{Logical scalar; when \code{TRUE}, \code{rpa_web_click()} waits
+for the top-level page load the click triggers (link, submit button).}
+
+\item{timeout}{Navigation wait timeout in seconds for \code{wait_navigation}.}
 
 \item{text}{Character scalar to insert via \code{Input.insertText}.}
 

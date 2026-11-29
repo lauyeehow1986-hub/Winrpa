@@ -544,6 +544,21 @@ is_text_input_type <- function(tag, input_type) {
             "date", "datetime-local", "month", "time", "week")
 }
 
+# Max gap between a click / Enter and the navigation it triggered (both use
+# wall-clock epoch ms: JS Date.now() and the C++ frameNavigated payload).
+web_nav_cause_window_ms <- 3000
+
+# Host[:port] of a URL, or "" when it has none (data:, about:srcdoc, blob:,
+# file://). Credentials in the authority are stripped.
+web_secret_context <- function(url) {
+  u <- as.character(url %||% "")
+  if (!grepl("^[A-Za-z][A-Za-z0-9+.-]*://", u)) {
+    return("")
+  }
+  host <- sub("^[A-Za-z][A-Za-z0-9+.-]*://([^/?#]*).*$", "\\1", u)
+  sub("^[^@]*@", "", host)
+}
+
 web_button_name <- function(btn_code) {
   switch(as.character(as.integer(btn_code %||% 0L)), "1" = "middle", "2" = "right", "left")
 }
@@ -668,13 +683,44 @@ rpa_web_record_emit <- function(recording,
     steps[[m_cnt + 1L]] <- cur
   }
 
-  for (st in steps) {
+  secrets <- new_secret_namer()
+  last_secret_ctx <- "local page"
+  n_steps <- length(steps)
+  consumed <- logical(n_steps)
+
+  # A navigation recorded right after a click / Enter is *caused* by that
+  # action: replaying it as rpa_web_goto() would load the page twice and break
+  # POST results or one-time-token URLs. Returns the indices of the caused
+  # navigation plus any redirect chain that follows it.
+  caused_navs <- function(i) {
+    out <- integer()
+    prev_ts <- steps[[i]]$timestamp_ms
+    j <- i + 1L
+    while (j <= n_steps && identical(steps[[j]]$kind, "navigate")) {
+      dt <- steps[[j]]$timestamp_ms - prev_ts
+      if (!is.finite(dt) || dt < 0 || dt > web_nav_cause_window_ms) {
+        break
+      }
+      out <- c(out, j)
+      prev_ts <- steps[[j]]$timestamp_ms
+      j <- j + 1L
+    }
+    out
+  }
+
+  for (i in seq_len(n_steps)) {
+    if (consumed[i]) {
+      next
+    }
+    st <- steps[[i]]
     if (identical(st$kind, "navigate") && nzchar(st$url)) {
       lines <- c(
         lines,
         sprintf("rpa_web_goto(sess, %s)", r_quote_str(st$url)),
         "rpa_web_wait_network_idle(sess)"
       )
+      # Client-side redirects right after an explicit goto replay on their own.
+      consumed[caused_navs(i)] <- TRUE
     } else if (identical(st$kind, "click") && nzchar(st$selector)) {
       bname <- web_button_name(st$button)
       extra <- character()
@@ -684,22 +730,40 @@ rpa_web_record_emit <- function(recording,
       if (as.integer(st$clicks) > 1L) {
         extra <- c(extra, sprintf("clicks = %dL", as.integer(st$clicks)))
       }
+      navs <- caused_navs(i)
+      if (length(navs) > 0L) {
+        extra <- c(extra, "wait_navigation = TRUE")
+        consumed[navs] <- TRUE
+      }
       suffix <- if (length(extra) > 0L) paste0(", ", paste(extra, collapse = ", ")) else ""
       lines <- c(
         lines,
         sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector)),
         sprintf("rpa_web_click(sess, css = %s%s)", r_quote_str(st$selector), suffix)
       )
+      if (length(navs) > 0L) {
+        lines <- c(lines, "rpa_web_wait_network_idle(sess)")
+      }
     } else if (identical(st$kind, "input") && nzchar(st$selector)) {
       lines <- c(
         lines,
         sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector))
       )
       if (isTRUE(redact_passwords) && isTRUE(st$is_password)) {
+        # Host-less frames (about:srcdoc iframes, data: pages) belong to the
+        # site that embeds them, so they share its secret.
+        ctx <- web_secret_context(st$url)
+        if (nzchar(ctx)) {
+          last_secret_ctx <- ctx
+        } else {
+          ctx <- last_secret_ctx
+        }
+        env_name <- secrets$name(ctx)
         lines <- c(
           lines,
           sprintf(
-            "rpa_web_type(sess, Sys.getenv(\"WINRPA_SECRET\"), css = %s, clear = TRUE, secret = TRUE)",
+            "rpa_web_type(sess, Sys.getenv(%s), css = %s, clear = TRUE, secret = TRUE)",
+            r_quote_str(env_name),
             r_quote_str(st$selector)
           )
         )
@@ -713,15 +777,10 @@ rpa_web_record_emit <- function(recording,
         )
       }
     } else if (identical(st$kind, "select") && nzchar(st$selector)) {
-      js_sel <- sprintf(
-        "(function(){var el=document.querySelector(%s);if(el){el.value=%s;el.dispatchEvent(new Event('change',{bubbles:true}));}})()",
-        cdp_json_str(st$selector),
-        cdp_json_str(st$value)
-      )
       lines <- c(
         lines,
         sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector)),
-        sprintf("rpa_web_eval(sess, %s)", r_quote_str(js_sel))
+        sprintf("rpa_web_select(sess, %s, css = %s)", r_quote_str(st$value), r_quote_str(st$selector))
       )
     } else if (identical(st$kind, "file") && nzchar(st$selector)) {
       lines <- c(
@@ -730,13 +789,23 @@ rpa_web_record_emit <- function(recording,
         sprintf("rpa_web_set_files(sess, files = \"path/to/file\", css = %s)", r_quote_str(st$selector))
       )
     } else if (identical(st$kind, "key") && identical(st$key, "Enter") && nzchar(st$selector)) {
-      js_enter <- sprintf(
-        "(function(){var el=document.querySelector(%s);if(!el)return;el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));if(el.form&&typeof el.form.requestSubmit==='function'){el.form.requestSubmit();}else if(el.form){el.form.submit();}})()",
-        cdp_json_str(st$selector)
+      navs <- caused_navs(i)
+      nav_arg <- ""
+      if (length(navs) > 0L) {
+        nav_arg <- ", wait_navigation = TRUE"
+        consumed[navs] <- TRUE
+      }
+      lines <- c(
+        lines,
+        sprintf("rpa_web_press(sess, \"Enter\", css = %s%s)", r_quote_str(st$selector), nav_arg)
       )
-      lines <- c(lines, sprintf("rpa_web_eval(sess, %s)", r_quote_str(js_enter)))
+      if (length(navs) > 0L) {
+        lines <- c(lines, "rpa_web_wait_network_idle(sess)")
+      }
     }
   }
+
+  lines <- insert_after_first(lines, secrets$header())
 
   structure(
     list(

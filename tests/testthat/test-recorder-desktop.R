@@ -213,6 +213,14 @@ test_that("rpa_record_emit handles double-clicks, drags, semantic controls, whee
 
   # Drag emitted rather than click
   expect_match(txt, "# Drag left from", perl = TRUE)
+  # ...and replayed as a real press-move-release drag, not move + click
+  expect_match(
+    txt,
+    "rpa_mouse_drag\\(win_info\\$left \\+ 140L, win_info\\$top \\+ 80L, win_info\\$left \\+ 260L, win_info\\$top \\+ 80L, button = \"left\"\\)",
+    perl = TRUE
+  )
+  # Secrets header lists the env var to set
+  expect_match(txt, "#   WINRPA_SECRET  <- password field", fixed = TRUE)
 
   # Pause > 500ms uses rpa_wait_find on Password edit, and password text is redacted
   expect_match(txt, 'rpa_wait_find\\(win, name = "Password", control_type = "Edit", exact = TRUE\\)', perl = TRUE)

@@ -12,3 +12,4 @@
 ^\.git$
 ^\.gitignore$
 ^starter_pkg$
+^ROADMAP\.md$

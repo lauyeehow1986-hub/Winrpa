@@ -57,6 +57,71 @@ test_that("rpa_web_record_emit validates inputs and produces valid coalesced scr
   expect_match(txt, 'rpa_web_click\\(sess, css = "#submit", clicks = 2L\\)', perl = TRUE)
 })
 
+test_that("rpa_web_record_emit attributes navigations to the click / Enter that caused them", {
+  df <- make_mock_web_events(
+    kind = c("navigate", "navigate", "click", "navigate", "navigate", "input", "key", "navigate", "navigate"),
+    timestamp_ms = c(1000, 1200, 5000, 5250, 5400, 9000, 9100, 9300, 60000),
+    url = c(
+      "https://example.org/", "https://example.org/home",
+      "https://example.org/home", "https://example.org/login", "https://example.org/login?next=1",
+      "https://example.org/login?next=1", "https://example.org/login?next=1", "https://example.org/results",
+      "https://example.org/typed"
+    ),
+    selector = c("", "", "a.login", "", "", "#q", "#q", "", ""),
+    tag = c("", "", "a", "", "", "input", "input", "", ""),
+    input_type = c("", "", "", "", "", "text", "text", "", ""),
+    value = c("", "", "", "", "", "widgets", "", "", ""),
+    key = c("", "", "", "", "", "", "Enter", "", "")
+  )
+  rec <- rpa_web_record_emit(df)
+  expect_no_error(parse(text = rec$script))
+  txt <- paste(rec$script, collapse = "\n")
+
+  # First goto kept; its client-side redirect (200 ms later) is not replayed
+  expect_match(txt, 'rpa_web_goto(sess, "https://example.org/")', fixed = TRUE)
+  expect_false(grepl('rpa_web_goto(sess, "https://example.org/home")', txt, fixed = TRUE))
+  # Link click waits for its navigation instead of a duplicate goto (+ redirect chain)
+  expect_match(txt, 'rpa_web_click(sess, css = "a.login", wait_navigation = TRUE)', fixed = TRUE)
+  expect_false(grepl("example.org/login", txt, fixed = TRUE))
+  # Enter is a trusted key press that waits for the results page
+  expect_match(txt, 'rpa_web_press(sess, "Enter", css = "#q", wait_navigation = TRUE)', fixed = TRUE)
+  expect_false(grepl("example.org/results", txt, fixed = TRUE))
+  expect_false(grepl("KeyboardEvent", txt, fixed = TRUE))
+  # A navigation long after any action is a typed URL and stays a goto
+  expect_match(txt, 'rpa_web_goto(sess, "https://example.org/typed")', fixed = TRUE)
+})
+
+test_that("rpa_web_record_emit uses rpa_web_select for deep selectors and per-site secrets", {
+  deep <- "my-app >>> select#role"
+  df <- make_mock_web_events(
+    kind = c("select", "input", "input", "input"),
+    timestamp_ms = c(100, 200, 300, 400),
+    url = c(
+      "https://a.example.com/x", "https://a.example.com/login",
+      "https://user@b.example.net:8443/sso", "https://a.example.com/login2"
+    ),
+    selector = c(deep, "#pwd", "#pass", "#pwd2"),
+    tag = c("select", "input", "input", "input"),
+    input_type = c("select", "password", "password", "password"),
+    value = c("admin", "s1", "s2", "s3"),
+    is_password = c(FALSE, TRUE, TRUE, TRUE)
+  )
+  rec <- rpa_web_record_emit(df)
+  expect_no_error(parse(text = rec$script))
+  txt <- paste(rec$script, collapse = "\n")
+
+  expect_match(txt, sprintf('rpa_web_select(sess, "admin", css = "%s")', deep), fixed = TRUE)
+  expect_false(grepl("document.querySelector", txt, fixed = TRUE))
+
+  expect_match(txt, 'Sys.getenv("WINRPA_SECRET"), css = "#pwd",', fixed = TRUE)
+  expect_match(txt, 'Sys.getenv("WINRPA_SECRET_2"), css = "#pass",', fixed = TRUE)
+  # Same host reuses the same variable
+  expect_match(txt, 'Sys.getenv("WINRPA_SECRET"), css = "#pwd2",', fixed = TRUE)
+  expect_match(txt, "#   WINRPA_SECRET  <- password field(s) in a.example.com", fixed = TRUE)
+  expect_match(txt, "#   WINRPA_SECRET_2  <- password field(s) in b.example.net:8443", fixed = TRUE)
+  expect_false(any(grepl("s1|s2|s3", rec$script[grepl("rpa_web_type", rec$script)])))
+})
+
 test_that("live headless CDP web recorder captures real DOM clicks, typing, selects, and password redaction", {
   skip_on_cran()
   skip_if_not(.Platform$OS.type == "windows", "Windows-only CDP integration test")
