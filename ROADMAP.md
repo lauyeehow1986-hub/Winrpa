@@ -149,8 +149,8 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 >   why, for example "covered by another element (div#overlay)".
 > - **Pause for a person:** `rpa_pause_for_user()` shows a topmost OK/Cancel box, for MFA and
 >   CAPTCHA.
-> - **Not done yet:** the recorder still emits `rpa_web_wait_selector()` before clicks. That is
->   harmless; it will go away with the Phase C flow model.
+> - `rpa_web_select()`, `rpa_web_press()` and `rpa_web_set_files()` auto-wait too (`wait = 10`),
+>   so since Phase C the recorder no longer emits separate `rpa_web_wait_selector()` lines.
 
 - `rpa_web_launch(profile = NULL, downloads = NULL, ...)`. `profile` is a persistent
   user-data-dir (dedicated, never the default one). `downloads` sends
@@ -171,6 +171,46 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 - `rpa_pause_for_user(msg)` for the MFA/CAPTCHA handoff.
 
 ### Phase C: flow model, parameters and CSV loops (the core RPA value)
+
+> **Status:** done. Headless tests cover it, and a live run in headless Edge used a 3-row CSV.
+>
+> - **Flow model** (`R/flow.R`): `rpa_flow()` is a `winrpa_flow` data.frame with columns engine,
+>   action, target (list), value, param, secret_key, wait, ts and opts. Both recorders now build a
+>   flow (`$flow` on the recording) and emit through `rpa_flow_emit()`. The desktop script is
+>   byte-for-byte the same as before: the existing recorder tests pass unchanged.
+> - **Parameters:** `rpa_flow_suggest_params()` derives column names from `#id`, `name=`,
+>   `data-testid` and the AutomationId, using the last ` >>> ` segment. `rpa_flow_parameterize()`
+>   takes literals (`c(name = "Alice")`), step numbers, or the suggestion data.frame. Secret and
+>   goto steps are never suggested.
+> - **CSV loop:** `rpa_flow_emit(flow, data =, on_error =, retries =, loop =, secrets =)`.
+>   - CSV columns are read as text.
+>   - `loop =` picks the steps to repeat, so a login runs once before the loop.
+>   - Each row is one `rpa_step()`.
+>   - A CSV that already exists has its header checked against the parameters.
+>   - Non-syntactic column names become `row[["first name"]]`.
+> - **`rpa_step()` / `rpa_run_log()`** (`R/run.R`):
+>   - Retries, then stops or skips.
+>   - Logs label, status, attempts, timing and error.
+>   - On failure it saves a web PNG and page HTML, or a desktop BMP and UIA tree, to
+>     `getOption("winrpa.log_dir")`.
+>   - The kill switch always stops, even under `skip`.
+> - **Secrets** (`src/secrets.cpp`, `R/secrets.R`): `rpa_secret()` reads a Windows Credential
+>   Manager generic credential (the kind `cmdkey /generic:` creates; UTF-16 or UTF-8 blobs) and
+>   falls back to the environment variable. `rpa_secret_set()` / `rpa_secret_delete()` manage
+>   credentials. `secrets = "credential"` emits `rpa_secret()`. `"env"` (`Sys.getenv`) stays the
+>   default, so existing scripts keep working.
+> - **Window titles:** with `data =` (or `generalize_titles = TRUE`), `"Book1 - Excel"` becomes
+>   `title = " - Excel$", regex = TRUE` for about 30 well-known apps.
+> - **Bug fixed along the way:** generated web scripts used a top-level
+>   `on.exit(rpa_web_close(sess))`. Under `source()` that runs straight after its own line, which
+>   closed the browser before the first step. Scripts now end with `rpa_web_close(sess)`. The
+>   browser is also closed at R exit by the session finalizer. The same fix went into the README
+>   snippet and nine web help-page examples.
+> - **Known, not from this phase:** `R CMD check --as-cran` reports 0 errors and 0 warnings, plus
+>   one NOTE about an empty `'NULL'` directory left in the check directory. The NOTE was already
+>   there at the Phase B commit, and the examples alone don't reproduce it. Look into it in
+>   Phase E.
+
 - New `R/flow.R`. `rpa_flow()` is a step tibble-like data.frame with
   `engine` (desktop/web), `action`, `target` (list column of selector args), `value`,
   `secret_key`, `wait`, `ts`. The normalisers that exist today (`normalize_desktop_steps`, the

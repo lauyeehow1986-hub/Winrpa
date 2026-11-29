@@ -51,10 +51,10 @@ a single "Delete this record?" box. \code{rpa_web_dialogs()} returns the history
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_on_dialog(s, accept = TRUE)
 rpa_web_eval(s, "setTimeout(function(){ confirm('Proceed?') }, 0)")
 Sys.sleep(0.3)
 rpa_web_dialogs(s)
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

@@ -421,6 +421,27 @@ extern "C" SEXP _winrpa_cpp_record_vk_selftest() {
     return cpp11::as_sexp(cpp_record_vk_selftest());
   END_CPP11
 }
+// secrets.cpp
+cpp11::sexp cpp_cred_read(std::string target);
+extern "C" SEXP _winrpa_cpp_cred_read(SEXP target) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cred_read(cpp11::as_cpp<cpp11::decay_t<std::string>>(target)));
+  END_CPP11
+}
+// secrets.cpp
+bool cpp_cred_write(std::string target, std::string user, std::string secret, bool session_only);
+extern "C" SEXP _winrpa_cpp_cred_write(SEXP target, SEXP user, SEXP secret, SEXP session_only) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cred_write(cpp11::as_cpp<cpp11::decay_t<std::string>>(target), cpp11::as_cpp<cpp11::decay_t<std::string>>(user), cpp11::as_cpp<cpp11::decay_t<std::string>>(secret), cpp11::as_cpp<cpp11::decay_t<bool>>(session_only)));
+  END_CPP11
+}
+// secrets.cpp
+bool cpp_cred_delete(std::string target);
+extern "C" SEXP _winrpa_cpp_cred_delete(SEXP target) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cred_delete(cpp11::as_cpp<cpp11::decay_t<std::string>>(target)));
+  END_CPP11
+}
 // uia_engine.cpp
 cpp11::writable::data_frame cpp_uia_list_windows();
 extern "C" SEXP _winrpa_cpp_uia_list_windows() {
@@ -570,6 +591,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_clipboard_get_text",            (DL_FUNC) &_winrpa_cpp_clipboard_get_text,            0},
     {"_winrpa_cpp_clipboard_sequence_number",     (DL_FUNC) &_winrpa_cpp_clipboard_sequence_number,     0},
     {"_winrpa_cpp_clipboard_set_text",            (DL_FUNC) &_winrpa_cpp_clipboard_set_text,            1},
+    {"_winrpa_cpp_cred_delete",                   (DL_FUNC) &_winrpa_cpp_cred_delete,                   1},
+    {"_winrpa_cpp_cred_read",                     (DL_FUNC) &_winrpa_cpp_cred_read,                     1},
+    {"_winrpa_cpp_cred_write",                    (DL_FUNC) &_winrpa_cpp_cred_write,                    4},
     {"_winrpa_cpp_disable_killswitch",            (DL_FUNC) &_winrpa_cpp_disable_killswitch,            0},
     {"_winrpa_cpp_enable_killswitch",             (DL_FUNC) &_winrpa_cpp_enable_killswitch,             2},
     {"_winrpa_cpp_encode_bmp_test",               (DL_FUNC) &_winrpa_cpp_encode_bmp_test,               2},

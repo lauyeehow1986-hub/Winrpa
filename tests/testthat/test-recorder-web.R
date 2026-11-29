@@ -52,7 +52,11 @@ test_that("rpa_web_record_emit validates inputs and produces valid coalesced scr
   expect_match(txt, 'rpa_web_type\\(sess, Sys\\.getenv\\("WINRPA_SECRET"\\), css = "#pwd", clear = TRUE, secret = TRUE\\)', perl = TRUE)
   expect_false(grepl("secret123", txt, fixed = TRUE))
   # Select change emitted
-  expect_match(txt, 'rpa_web_wait_selector\\(sess, css = "#role"\\)', perl = TRUE)
+  expect_match(txt, 'rpa_web_select\\(sess, "admin", css = "#role"\\)', perl = TRUE)
+  # Actions auto-wait, so no separate wait_selector lines are emitted
+  expect_false(grepl("rpa_web_wait_selector", txt, fixed = TRUE))
+  # The recording carries its flow model
+  expect_s3_class(rec$flow, "winrpa_flow")
   # Double click collapsed to clicks = 2L
   expect_match(txt, 'rpa_web_click\\(sess, css = "#submit", clicks = 2L\\)', perl = TRUE)
 })

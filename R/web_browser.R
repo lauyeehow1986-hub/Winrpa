@@ -159,8 +159,8 @@ web_validate_profile <- function(profile) {
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE, downloads = tempfile("dl"))
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_downloads(s)
+#' rpa_web_close(s)
 rpa_web_download_dir <- function(session, path) {
   assert_web_session(session)
   check_scalar_string(path, "path")
@@ -345,8 +345,8 @@ web_get_cookies_raw <- function(session) {
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_cookies(s)
+#' rpa_web_close(s)
 rpa_web_cookies <- function(session, domain = NULL) {
   ck <- cpp_cdp_parse_json(web_get_cookies_raw(session))$cookies %||% list()
   ck <- web_filter_cookie_domain(ck, domain)
@@ -482,11 +482,11 @@ rpa_web_cookies_clear <- function(session) {
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_on_dialog(s, accept = TRUE)
 #' rpa_web_eval(s, "setTimeout(function(){ confirm('Proceed?') }, 0)")
 #' Sys.sleep(0.3)
 #' rpa_web_dialogs(s)
+#' rpa_web_close(s)
 rpa_web_dialog_policy <- function(session,
                                   policy = c("auto", "accept", "dismiss"),
                                   prompt_text = NULL) {
@@ -575,8 +575,8 @@ web_list_targets <- function(session, timeout = 5) {
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_tabs(s)
+#' rpa_web_close(s)
 rpa_web_tabs <- function(session) {
   tg <- web_list_targets(session)
   me <- web_target_id(session)

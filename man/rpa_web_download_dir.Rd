@@ -50,7 +50,7 @@ call it after the click, even if the file has already finished.
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE, downloads = tempfile("dl"))
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_downloads(s)
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

@@ -85,7 +85,8 @@ click (\code{NULL} uses Windows \code{SM_CXDRAG} / \code{SM_CYDRAG}).}
 \code{elapsed_sec}, \code{captured_events}, \code{dropped_events}).
 \item \code{rpa_record_stop()} and \code{rpa_record_emit()} return an object of class
 \code{"winrpa_recording"} with elements \code{script}, \code{events}, \code{mode}, \code{dropped},
-and \code{elapsed_sec}.
+\code{elapsed_sec} and \code{flow} (a \code{\link[=rpa_flow]{rpa_flow()}} step table to parameterise and
+re-emit with \code{\link[=rpa_flow_emit]{rpa_flow_emit()}}, e.g. as a CSV loop).
 \item \code{rpa_record_save()} invisibly returns the normalized output file path.
 }
 }

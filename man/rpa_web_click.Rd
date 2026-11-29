@@ -43,7 +43,7 @@ rpa_web_screenshot(
   full_page = FALSE
 )
 
-rpa_web_set_files(target, files, css = NULL, xpath = NULL)
+rpa_web_set_files(target, files, css = NULL, xpath = NULL, wait = 10)
 
 rpa_web_window(session)
 }
@@ -112,7 +112,7 @@ and desktop UIA handoff (\code{rpa_web_window()}).
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_eval(s, "1 + 1")
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

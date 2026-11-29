@@ -33,13 +33,13 @@ library(winrpa)
 
 # Automate Edge/Chrome in the background without stealing cursor focus
 sess <- rpa_web_launch(browser = "auto", headless = TRUE)
-on.exit(rpa_web_close(sess), add = TRUE)
 
 rpa_web_goto(sess, "https://example.org", wait = "load")
 rpa_web_wait_network_idle(sess, idle_ms = 300L, timeout = 15)
 
 heading <- rpa_web_text(sess, css = "h1")
 rpa_web_screenshot(sess, path = "page.png", full_page = TRUE)
+rpa_web_close(sess)
 ```
 
 For advanced browser-only instrumentation you can also combine or swap in [chromote](https://rstudio.github.io/chromote/) / [selenider](https://ashbythorpe.github.io/selenider/), while keeping `winrpa` for native OS dialogs and Win32/WPF desktop workflows.

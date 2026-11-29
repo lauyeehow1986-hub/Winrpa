@@ -228,6 +228,18 @@ cpp_record_vk_selftest <- function() {
   .Call(`_winrpa_cpp_record_vk_selftest`)
 }
 
+cpp_cred_read <- function(target) {
+  .Call(`_winrpa_cpp_cred_read`, target)
+}
+
+cpp_cred_write <- function(target, user, secret, session_only) {
+  .Call(`_winrpa_cpp_cred_write`, target, user, secret, session_only)
+}
+
+cpp_cred_delete <- function(target) {
+  .Call(`_winrpa_cpp_cred_delete`, target)
+}
+
 cpp_uia_list_windows <- function() {
   .Call(`_winrpa_cpp_uia_list_windows`)
 }

@@ -400,13 +400,14 @@ parse_web_payloads_df <- function(payloads, start_url = "") {
 #' @return
 #'   * `rpa_web_record_start()` invisibly returns `TRUE`.
 #'   * `rpa_web_record_stop()` and `rpa_web_record_emit()` return an object of
-#'     class `"winrpa_recording"` (`mode = "web"`).
+#'     class `"winrpa_recording"` (`mode = "web"`) whose `flow` element is a
+#'     [rpa_flow()] step table for [rpa_flow_parameterize()] / [rpa_flow_emit()].
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_record_start(s)
 #' rec <- rpa_web_record_stop(s)
+#' rpa_web_close(s)
 rpa_web_record_start <- function(session, redact_passwords = TRUE) {
   assert_web_session(session)
   if (!is.logical(redact_passwords) || length(redact_passwords) != 1L || is.na(redact_passwords)) {
@@ -588,16 +589,12 @@ rpa_web_record_emit <- function(recording,
     rlang::abort("'recording' must be a 'winrpa_recording' object or web events data.frame.")
   }
 
-  lines <- c(
-    "library(winrpa)",
-    "sess <- rpa_web_launch(browser = \"auto\", headless = FALSE)",
-    "on.exit(try(rpa_web_close(sess), silent = TRUE), add = TRUE)"
-  )
-
   if (nrow(df) == 0L) {
+    flow <- new_flow(list(), engine = "web")
     return(structure(
       list(
-        script = lines,
+        script = rpa_flow_emit(flow),
+        flow = flow,
         events = df,
         mode = "web",
         dropped = 0L,
@@ -683,10 +680,7 @@ rpa_web_record_emit <- function(recording,
     steps[[m_cnt + 1L]] <- cur
   }
 
-  secrets <- new_secret_namer()
-  last_secret_ctx <- "local page"
   n_steps <- length(steps)
-  consumed <- logical(n_steps)
 
   # A navigation recorded right after a click / Enter is *caused* by that
   # action: replaying it as rpa_web_goto() would load the page twice and break
@@ -708,108 +702,13 @@ rpa_web_record_emit <- function(recording,
     out
   }
 
-  for (i in seq_len(n_steps)) {
-    if (consumed[i]) {
-      next
-    }
-    st <- steps[[i]]
-    if (identical(st$kind, "navigate") && nzchar(st$url)) {
-      lines <- c(
-        lines,
-        sprintf("rpa_web_goto(sess, %s)", r_quote_str(st$url)),
-        "rpa_web_wait_network_idle(sess)"
-      )
-      # Client-side redirects right after an explicit goto replay on their own.
-      consumed[caused_navs(i)] <- TRUE
-    } else if (identical(st$kind, "click") && nzchar(st$selector)) {
-      bname <- web_button_name(st$button)
-      extra <- character()
-      if (!identical(bname, "left")) {
-        extra <- c(extra, sprintf("button = %s", r_quote_str(bname)))
-      }
-      if (as.integer(st$clicks) > 1L) {
-        extra <- c(extra, sprintf("clicks = %dL", as.integer(st$clicks)))
-      }
-      navs <- caused_navs(i)
-      if (length(navs) > 0L) {
-        extra <- c(extra, "wait_navigation = TRUE")
-        consumed[navs] <- TRUE
-      }
-      suffix <- if (length(extra) > 0L) paste0(", ", paste(extra, collapse = ", ")) else ""
-      lines <- c(
-        lines,
-        sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector)),
-        sprintf("rpa_web_click(sess, css = %s%s)", r_quote_str(st$selector), suffix)
-      )
-      if (length(navs) > 0L) {
-        lines <- c(lines, "rpa_web_wait_network_idle(sess)")
-      }
-    } else if (identical(st$kind, "input") && nzchar(st$selector)) {
-      lines <- c(
-        lines,
-        sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector))
-      )
-      if (isTRUE(redact_passwords) && isTRUE(st$is_password)) {
-        # Host-less frames (about:srcdoc iframes, data: pages) belong to the
-        # site that embeds them, so they share its secret.
-        ctx <- web_secret_context(st$url)
-        if (nzchar(ctx)) {
-          last_secret_ctx <- ctx
-        } else {
-          ctx <- last_secret_ctx
-        }
-        env_name <- secrets$name(ctx)
-        lines <- c(
-          lines,
-          sprintf(
-            "rpa_web_type(sess, Sys.getenv(%s), css = %s, clear = TRUE, secret = TRUE)",
-            r_quote_str(env_name),
-            r_quote_str(st$selector)
-          )
-        )
-      } else {
-        lines <- c(
-          lines,
-          sprintf(
-            "rpa_web_type(sess, %s, css = %s, clear = TRUE)",
-            r_quote_str(st$value), r_quote_str(st$selector)
-          )
-        )
-      }
-    } else if (identical(st$kind, "select") && nzchar(st$selector)) {
-      lines <- c(
-        lines,
-        sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector)),
-        sprintf("rpa_web_select(sess, %s, css = %s)", r_quote_str(st$value), r_quote_str(st$selector))
-      )
-    } else if (identical(st$kind, "file") && nzchar(st$selector)) {
-      lines <- c(
-        lines,
-        sprintf("rpa_web_wait_selector(sess, css = %s)", r_quote_str(st$selector)),
-        sprintf("rpa_web_set_files(sess, files = \"path/to/file\", css = %s)", r_quote_str(st$selector))
-      )
-    } else if (identical(st$kind, "key") && identical(st$key, "Enter") && nzchar(st$selector)) {
-      navs <- caused_navs(i)
-      nav_arg <- ""
-      if (length(navs) > 0L) {
-        nav_arg <- ", wait_navigation = TRUE"
-        consumed[navs] <- TRUE
-      }
-      lines <- c(
-        lines,
-        sprintf("rpa_web_press(sess, \"Enter\", css = %s%s)", r_quote_str(st$selector), nav_arg)
-      )
-      if (length(navs) > 0L) {
-        lines <- c(lines, "rpa_web_wait_network_idle(sess)")
-      }
-    }
-  }
-
-  lines <- insert_after_first(lines, secrets$header())
+  flow <- flow_from_web_steps(steps, caused_navs, redact_passwords)
+  lines <- rpa_flow_emit(flow, wait_threshold_ms = wait_threshold_ms)
 
   structure(
     list(
       script = lines,
+      flow = flow,
       events = df,
       mode = "web",
       dropped = if (inherits(recording, "winrpa_recording")) (recording$dropped %||% 0L) else 0L,

@@ -44,7 +44,7 @@ simpler choice.
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_cookies(s)
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

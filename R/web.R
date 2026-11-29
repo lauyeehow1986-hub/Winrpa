@@ -365,8 +365,8 @@ rpa_web_close <- function(session) {
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_goto(s, "about:blank")
+#' rpa_web_close(s)
 rpa_web_goto <- function(session,
                          url,
                          wait = c("load", "domcontentloaded", "none"),
@@ -519,9 +519,9 @@ rpa_web_wait_network_idle <- function(session,
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_goto(s, "about:blank")
 #' rpa_web_find(s, css = "body")
+#' rpa_web_close(s)
 rpa_web_find <- function(session, css = NULL, xpath = NULL, index = 1L) {
   spec <- validate_web_selector(css, xpath)
   if (!is.numeric(index) || length(index) != 1L || is.na(index) || index < 1) {
@@ -653,8 +653,8 @@ rpa_web_wait_selector <- function(session,
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_eval(s, "1 + 1")
+#' rpa_web_close(s)
 rpa_web_click <- function(target,
                           css = NULL,
                           xpath = NULL,
@@ -911,23 +911,29 @@ web_key_spec <- function(key) {
 #' @param wait_navigation Logical scalar; when `TRUE`, waits for the page load
 #'   triggered by the key press (for example submitting a login form).
 #' @param timeout Navigation wait timeout in seconds.
+#' @param wait Seconds to auto-wait for the element: visible and enabled for
+#'   `rpa_web_select()`, present in the DOM for `rpa_web_press()`. `0` checks
+#'   once.
 #'
 #' @return Invisibly returns `target` for pipe chaining.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' html <- "<select id='c'><option value='a'>A</option><option value='b'>B</option></select>"
 #' rpa_web_goto(s, paste0("data:text/html,", utils::URLencode(html, reserved = TRUE)))
 #' rpa_web_select(s, "b", css = "#c")
 #' rpa_web_press(s, "Tab", css = "#c")
-rpa_web_select <- function(target, value, css = NULL, xpath = NULL, by = c("value", "label")) {
+#' rpa_web_close(s)
+rpa_web_select <- function(target, value, css = NULL, xpath = NULL, by = c("value", "label"),
+                           wait = 10) {
   if (!is.character(value) || length(value) != 1L || is.na(value)) {
     rlang::abort("'value' must be a single non-NA character string.")
   }
   by <- match.arg(by)
+  validate_actionability_args(wait, FALSE)
   el <- resolve_web_target(target, css, xpath)
   rpa_session_check(require_interactive = FALSE)
+  web_wait_actionable(el, wait = wait, mode = "type")
   loc_js <- build_locate_js(el$by, el$selector, el$index)
   match_expr <- if (by == "value") "o.value===v" else "(o.label===v||o.text.trim()===v)"
   js <- sprintf(
@@ -962,11 +968,13 @@ rpa_web_press <- function(target,
                           css = NULL,
                           xpath = NULL,
                           wait_navigation = FALSE,
-                          timeout = 15) {
+                          timeout = 15,
+                          wait = 10) {
   if (!is.character(key) || length(key) != 1L || is.na(key) || !nzchar(key)) {
     rlang::abort("'key' must be a single non-empty key name such as \"Enter\".")
   }
   validate_wait_navigation(wait_navigation, timeout)
+  validate_actionability_args(wait, FALSE)
   spec <- web_key_spec(key)
 
   if (inherits(target, "winrpa_web_session") && is.null(css) && is.null(xpath)) {
@@ -974,6 +982,7 @@ rpa_web_press <- function(target,
   } else {
     el <- resolve_web_target(target, css, xpath)
     session <- el$session
+    web_wait_actionable(el, wait = wait, mode = "exists")
     focus_js <- sprintf(
       "(function(){var el=%s;if(!el)return false;el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});el.focus();return true;})()",
       build_locate_js(el$by, el$selector, el$index)
@@ -1127,7 +1136,7 @@ rpa_web_screenshot <- function(session,
 
 #' @rdname rpa_web_click
 #' @export
-rpa_web_set_files <- function(target, files, css = NULL, xpath = NULL) {
+rpa_web_set_files <- function(target, files, css = NULL, xpath = NULL, wait = 10) {
   if (!is.character(files) || length(files) == 0L || anyNA(files) || any(!nzchar(files))) {
     rlang::abort("'files' must be a non-empty character vector of file paths.")
   }
@@ -1135,10 +1144,12 @@ rpa_web_set_files <- function(target, files, css = NULL, xpath = NULL) {
   if (length(missing_files) > 0L) {
     rlang::abort(sprintf("File(s) do not exist: %s", paste(missing_files, collapse = ", ")))
   }
+  validate_actionability_args(wait, FALSE)
   el <- resolve_web_target(target, css, xpath)
   norm_files <- normalizePath(files, winslash = "\\", mustWork = TRUE)
 
   rpa_session_check(require_interactive = FALSE)
+  web_wait_actionable(el, wait = wait, mode = "exists")
   cdp_call(el$session, "DOM.getDocument", '{"depth":0}')
   loc_js <- build_locate_js(el$by, el$selector, el$index)
   eval_res <- cdp_eval_raw(el$session, loc_js, return_by_value = FALSE)

@@ -10,7 +10,8 @@ rpa_web_select(
   value,
   css = NULL,
   xpath = NULL,
-  by = c("value", "label")
+  by = c("value", "label"),
+  wait = 10
 )
 
 rpa_web_press(
@@ -19,7 +20,8 @@ rpa_web_press(
   css = NULL,
   xpath = NULL,
   wait_navigation = FALSE,
-  timeout = 15
+  timeout = 15,
+  wait = 10
 )
 }
 \arguments{
@@ -35,6 +37,10 @@ without \code{css}/\code{xpath} presses the key on the currently focused element
 
 \item{by}{Match \code{value} against option \code{"value"} attributes or \code{"label"}
 text.}
+
+\item{wait}{Seconds to auto-wait for the element: visible and enabled for
+\code{rpa_web_select()}, present in the DOM for \code{rpa_web_press()}. \code{0} checks
+once.}
 
 \item{key}{Key name: \code{"Enter"}, \code{"Tab"}, \code{"Escape"}, \code{"Backspace"},
 \code{"Delete"}, \code{"Space"}, arrow keys, \code{"Home"}, \code{"End"}, \code{"PageUp"}, or
@@ -59,10 +65,10 @@ iframe piercing selectors (\code{"#host >>> #inner"}) like \code{\link[=rpa_web_
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 html <- "<select id='c'><option value='a'>A</option><option value='b'>B</option></select>"
 rpa_web_goto(s, paste0("data:text/html,", utils::URLencode(html, reserved = TRUE)))
 rpa_web_select(s, "b", css = "#c")
 rpa_web_press(s, "Tab", css = "#c")
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

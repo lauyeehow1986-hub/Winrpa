@@ -56,7 +56,7 @@ rpa_web_type(pop, Sys.getenv("SSO_USER"), css = "input[type=email]")
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_tabs(s)
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }
