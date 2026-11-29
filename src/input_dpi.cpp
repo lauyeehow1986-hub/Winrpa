@@ -551,6 +551,35 @@ void cpp_mouse_click(int x, int y, std::string button, int clicks, bool move_fir
 }
 
 [[cpp11::register]]
+int cpp_message_box(std::string title, std::string text) {
+#ifdef _WIN32
+  const auto to_wide = [](const std::string& s) {
+    if (s.empty()) {
+      return std::wstring();
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n > 0 ? n : 0), L'\0');
+    if (n > 0) {
+      MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    }
+    return w;
+  };
+  const std::wstring wt = to_wide(title);
+  const std::wstring wx = to_wide(text);
+  // Topmost + foreground so the prompt is visible above a fronted browser.
+  const int rc = MessageBoxW(
+      nullptr, wx.c_str(), wt.c_str(),
+      MB_OKCANCEL | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND | MB_SYSTEMMODAL);
+  return rc == IDOK ? 1 : 0;
+#else
+  (void)title;
+  (void)text;
+  winrpa::require_windows_or_stop("cpp_message_box()");
+  return 0;
+#endif
+}
+
+[[cpp11::register]]
 void cpp_mouse_drag(int x1, int y1, int x2, int y2, std::string button, int steps, int step_ms) {
 #ifdef _WIN32
   winrpa::check_abort_or_interrupt();

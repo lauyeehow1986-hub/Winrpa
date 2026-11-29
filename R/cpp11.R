@@ -40,8 +40,8 @@ cpp_cdp_find_browser <- function(preference) {
   .Call(`_winrpa_cpp_cdp_find_browser`, preference)
 }
 
-cpp_cdp_launch <- function(browser, headless, url, port, extra_args, timeout_ms) {
-  .Call(`_winrpa_cpp_cdp_launch`, browser, headless, url, port, extra_args, timeout_ms)
+cpp_cdp_launch <- function(browser, headless, url, port, extra_args, timeout_ms, profile_dir) {
+  .Call(`_winrpa_cpp_cdp_launch`, browser, headless, url, port, extra_args, timeout_ms, profile_dir)
 }
 
 cpp_cdp_connect <- function(host, port, target_index, timeout_ms) {
@@ -76,6 +76,38 @@ cpp_cdp_record_drain <- function(sess_xptr) {
   .Call(`_winrpa_cpp_cdp_record_drain`, sess_xptr)
 }
 
+cpp_cdp_set_download_dir <- function(sess_xptr, dir) {
+  invisible(.Call(`_winrpa_cpp_cdp_set_download_dir`, sess_xptr, dir))
+}
+
+cpp_cdp_downloads <- function(sess_xptr) {
+  .Call(`_winrpa_cpp_cdp_downloads`, sess_xptr)
+}
+
+cpp_cdp_download_claim <- function(sess_xptr, guid) {
+  .Call(`_winrpa_cpp_cdp_download_claim`, sess_xptr, guid)
+}
+
+cpp_cdp_set_dialog_policy <- function(sess_xptr, policy, prompt_text) {
+  invisible(.Call(`_winrpa_cpp_cdp_set_dialog_policy`, sess_xptr, policy, prompt_text))
+}
+
+cpp_cdp_arm_dialog <- function(sess_xptr, accept, prompt_text, has_text) {
+  invisible(.Call(`_winrpa_cpp_cdp_arm_dialog`, sess_xptr, accept, prompt_text, has_text))
+}
+
+cpp_cdp_dialogs <- function(sess_xptr) {
+  .Call(`_winrpa_cpp_cdp_dialogs`, sess_xptr)
+}
+
+cpp_cdp_http_get <- function(host, port, path, timeout_ms) {
+  .Call(`_winrpa_cpp_cdp_http_get`, host, port, path, timeout_ms)
+}
+
+cpp_cdp_connect_ws <- function(ws_url, host, port) {
+  .Call(`_winrpa_cpp_cdp_connect_ws`, ws_url, host, port)
+}
+
 cpp_get_display_metrics <- function() {
   .Call(`_winrpa_cpp_get_display_metrics`)
 }
@@ -90,6 +122,10 @@ cpp_mouse_move <- function(x, y) {
 
 cpp_mouse_click <- function(x, y, button, clicks, move_first) {
   invisible(.Call(`_winrpa_cpp_mouse_click`, x, y, button, clicks, move_first))
+}
+
+cpp_message_box <- function(title, text) {
+  .Call(`_winrpa_cpp_message_box`, title, text)
 }
 
 cpp_mouse_drag <- function(x1, y1, x2, y2, button, steps, step_ms) {

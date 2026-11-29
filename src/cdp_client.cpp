@@ -575,6 +575,77 @@ class CdpSession {
     return {std::move(out), dropped};
   }
 
+  struct DownloadInfo {
+    std::string guid;
+    std::string url;
+    std::string suggested;
+    std::string state = "inProgress";
+    std::string file_path;
+    double received = 0.0;
+    double total = 0.0;
+    bool claimed = false;
+    std::int64_t begin_ms = 0;
+  };
+
+  struct DialogInfo {
+    std::string type;
+    std::string message;
+    std::string url;
+    std::string default_prompt;
+    std::string action;  // "accepted", "dismissed", or "" while unresolved
+    std::int64_t ts_ms = 0;
+  };
+
+  void set_download_dir(const std::string& dir) {
+    std::lock_guard<std::mutex> lock(mu_);
+    download_dir_ = dir;
+  }
+
+  std::string download_dir() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return download_dir_;
+  }
+
+  std::vector<DownloadInfo> downloads_snapshot() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return downloads_;
+  }
+
+  bool claim_download(const std::string& guid) {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (auto& d : downloads_) {
+      if (d.guid == guid && !d.claimed) {
+        d.claimed = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void set_dialog_policy(const std::string& policy, const std::string& prompt_text) {
+    std::lock_guard<std::mutex> lock(mu_);
+    dialog_policy_ = policy;
+    dialog_prompt_text_ = prompt_text;
+  }
+
+  void arm_dialog_once(bool accept, const std::string& prompt_text, bool has_text) {
+    std::lock_guard<std::mutex> lock(mu_);
+    dialog_once_armed_ = true;
+    dialog_once_accept_ = accept;
+    dialog_once_text_ = prompt_text;
+    dialog_once_has_text_ = has_text;
+  }
+
+  std::string dialog_policy() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return dialog_policy_;
+  }
+
+  std::vector<DialogInfo> dialogs_snapshot() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return dialogs_;
+  }
+
  private:
   void push_rec_event_locked(const std::string& payload) {
     if (rec_events_.size() >= 10000U) {
@@ -589,14 +660,16 @@ class CdpSession {
       const std::string& child_sid,
       const std::string& method,
       const std::string& params_json) {
-    if (ws == nullptr || child_sid.empty() || method.empty()) {
+    // An empty child_sid targets the page session itself (no flattening).
+    if (ws == nullptr || method.empty()) {
       return;
     }
     const std::int64_t id = next_id_.fetch_add(1LL, std::memory_order_relaxed);
     const std::string params_clean = params_json.empty() ? "{}" : params_json;
+    const std::string sid_part =
+        child_sid.empty() ? "" : ",\"sessionId\":" + cdp::json_escape(child_sid);
     const std::string frame =
-        "{\"id\":" + std::to_string(id) +
-        ",\"sessionId\":" + cdp::json_escape(child_sid) +
+        "{\"id\":" + std::to_string(id) + sid_part +
         ",\"method\":" + cdp::json_escape(method) +
         ",\"params\":" + params_clean + "}";
     std::lock_guard<std::mutex> send_lock(send_mu_);
@@ -711,7 +784,99 @@ class CdpSession {
         return;
       }
 
+      if (method == "Page.javascriptDialogOpening" && params != nullptr) {
+        // A JS dialog blocks every Runtime/Input command on the page, so it is
+        // answered here on the reader thread, never left for R to handle.
+        DialogInfo di;
+        di.type = params->get_string("type");
+        di.message = params->get_string("message");
+        di.url = params->get_string("url");
+        di.default_prompt = params->get_string("defaultPrompt");
+        di.ts_ms = epoch_now_ms();
+        bool accept = false;
+        std::string text = di.default_prompt;
+        HINTERNET ws = nullptr;
+        {
+          std::lock_guard<std::mutex> lock(mu_);
+          if (dialog_once_armed_) {
+            accept = dialog_once_accept_;
+            if (dialog_once_has_text_) {
+              text = dialog_once_text_;
+            }
+            dialog_once_armed_ = false;
+          } else if (dialog_policy_ == "accept") {
+            accept = true;
+            if (!dialog_prompt_text_.empty()) {
+              text = dialog_prompt_text_;
+            }
+          } else if (dialog_policy_ == "dismiss") {
+            accept = false;
+          } else {
+            // "auto": acknowledge alerts and let navigation leave the page,
+            // but never silently say yes to confirm() / prompt().
+            accept = (di.type == "alert" || di.type == "beforeunload");
+          }
+          di.action = accept ? "accepted" : "dismissed";
+          if (dialogs_.size() >= 1000U) {
+            dialogs_.erase(dialogs_.begin());
+          }
+          dialogs_.push_back(di);
+          if (connected_ && !stopping_) {
+            ws = h_ws_;
+          }
+        }
+        if (ws != nullptr) {
+          const std::string hp = cdp::dump_json(cdp::JsonValue::make_object({
+              {"accept", cdp::JsonValue::make_bool(accept)},
+              {"promptText", cdp::JsonValue::make_string(text)}
+          }));
+          send_flattened_fire_and_forget(ws, "", "Page.handleJavaScriptDialog", hp);
+        }
+        return;
+      }
+
       std::lock_guard<std::mutex> lock(mu_);
+      if ((method == "Browser.downloadWillBegin" || method == "Page.downloadWillBegin") &&
+          params != nullptr) {
+        const std::string guid = params->get_string("guid");
+        if (!guid.empty()) {
+          DownloadInfo* hit = nullptr;
+          for (auto& d : downloads_) {
+            if (d.guid == guid) {
+              hit = &d;
+              break;
+            }
+          }
+          if (hit == nullptr) {
+            if (downloads_.size() >= 1000U) {
+              downloads_.erase(downloads_.begin());
+            }
+            downloads_.emplace_back();
+            hit = &downloads_.back();
+            hit->guid = guid;
+            hit->begin_ms = epoch_now_ms();
+          }
+          hit->url = params->get_string("url", hit->url);
+          hit->suggested = params->get_string("suggestedFilename", hit->suggested);
+          cv_.notify_all();
+        }
+        return;
+      }
+      if ((method == "Browser.downloadProgress" || method == "Page.downloadProgress") &&
+          params != nullptr) {
+        const std::string guid = params->get_string("guid");
+        for (auto& d : downloads_) {
+          if (d.guid == guid) {
+            d.received = params->get_double("receivedBytes", d.received);
+            d.total = params->get_double("totalBytes", d.total);
+            d.state = params->get_string("state", d.state);
+            d.file_path = params->get_string("filePath", d.file_path);
+            cv_.notify_all();
+            break;
+          }
+        }
+        return;
+      }
       if (method == "Page.domContentEventFired") {
         ++dom_seq_;
         cv_.notify_all();
@@ -870,6 +1035,15 @@ class CdpSession {
   std::string web_rec_js_;
   std::deque<std::string> rec_events_;
   std::uint64_t rec_dropped_ = 0ULL;
+  std::string download_dir_;
+  std::vector<DownloadInfo> downloads_;
+  std::string dialog_policy_ = "auto";
+  std::string dialog_prompt_text_;
+  bool dialog_once_armed_ = false;
+  bool dialog_once_accept_ = false;
+  bool dialog_once_has_text_ = false;
+  std::string dialog_once_text_;
+  std::vector<DialogInfo> dialogs_;
 };
 
 using CdpSessionXPtr = cpp11::external_pointer<CdpSession>;
@@ -1013,7 +1187,8 @@ cpp11::writable::list cpp_cdp_launch(
     std::string url,
     int port,
     cpp11::strings extra_args,
-    int timeout_ms) {
+    int timeout_ms,
+    std::string profile_dir) {
 #ifdef _WIN32
   std::string exe_path = browser;
   std::error_code ec;
@@ -1028,7 +1203,15 @@ cpp11::writable::list cpp_cdp_launch(
   }
 
   const int dbg_port = port > 0 ? port : winrpa::pick_free_debug_port();
-  const std::string prof_dir = winrpa::build_temp_profile_dir();
+  // A caller-supplied profile persists logins between runs and is never
+  // deleted; otherwise a throwaway temp profile is created and removed on close.
+  const bool persistent_profile = !profile_dir.empty();
+  if (persistent_profile) {
+    std::filesystem::create_directories(
+        std::filesystem::path(winrpa::utf8_to_wide(profile_dir)), ec);
+  }
+  const std::string prof_dir =
+      persistent_profile ? profile_dir : winrpa::build_temp_profile_dir();
 
   std::wstring cmdline = winrpa::quote_cmd_arg(winrpa::utf8_to_wide(exe_path));
   cmdline += L" --remote-debugging-port=" + std::to_wstring(dbg_port);
@@ -1064,7 +1247,9 @@ cpp11::writable::list cpp_cdp_launch(
           nullptr, cmd_buf.data(), nullptr, nullptr, FALSE, flags,
           nullptr, nullptr, &si, &pi)) {
     const DWORD err = GetLastError();
-    std::filesystem::remove_all(std::filesystem::path(winrpa::utf8_to_wide(prof_dir)), ec);
+    if (!persistent_profile) {
+      std::filesystem::remove_all(std::filesystem::path(winrpa::utf8_to_wide(prof_dir)), ec);
+    }
     cpp11::stop("CreateProcessW failed launching browser (Win32 error %lu).", err);
   }
   if (pi.hThread != nullptr) {
@@ -1072,7 +1257,7 @@ cpp11::writable::list cpp_cdp_launch(
   }
 
   std::unique_ptr<winrpa::CdpSession> sess(new winrpa::CdpSession());
-  sess->attach_browser_process(pi.hProcess, prof_dir);
+  sess->attach_browser_process(pi.hProcess, persistent_profile ? std::string() : prof_dir);
 
   const auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms : 15000);
@@ -1109,7 +1294,9 @@ cpp11::writable::list cpp_cdp_launch(
       "browser"_nm = tag,
       "headless"_nm = headless,
       "ws_url"_nm = ws_url,
-      "profile_dir"_nm = prof_dir
+      "profile_dir"_nm = prof_dir,
+      "persistent_profile"_nm = persistent_profile,
+      "owns_browser"_nm = true
   });
 #else
   (void)browser;
@@ -1118,6 +1305,7 @@ cpp11::writable::list cpp_cdp_launch(
   (void)port;
   (void)extra_args;
   (void)timeout_ms;
+  (void)profile_dir;
   winrpa::require_windows_or_stop("cpp_cdp_launch()");
   return cpp11::writable::list();
 #endif
@@ -1163,7 +1351,9 @@ cpp11::writable::list cpp_cdp_connect(
       "browser"_nm = std::string("chromium"),
       "headless"_nm = false,
       "ws_url"_nm = ws_url,
-      "profile_dir"_nm = std::string("")
+      "profile_dir"_nm = std::string(""),
+      "persistent_profile"_nm = false,
+      "owns_browser"_nm = false
   });
 #else
   (void)host;
@@ -1352,6 +1542,180 @@ cpp11::writable::list cpp_cdp_record_drain(SEXP sess_xptr) {
 #else
   (void)sess_xptr;
   winrpa::require_windows_or_stop("cpp_cdp_record_drain()");
+  return cpp11::writable::list();
+#endif
+}
+
+[[cpp11::register]]
+void cpp_cdp_set_download_dir(SEXP sess_xptr, std::string dir) {
+#ifdef _WIN32
+  winrpa::unwrap_cdp_session(sess_xptr)->set_download_dir(dir);
+#else
+  (void)sess_xptr;
+  (void)dir;
+  winrpa::require_windows_or_stop("cpp_cdp_set_download_dir()");
+#endif
+}
+
+[[cpp11::register]]
+cpp11::writable::list cpp_cdp_downloads(SEXP sess_xptr) {
+#ifdef _WIN32
+  winrpa::CdpSession* s = winrpa::unwrap_cdp_session(sess_xptr);
+  const auto v = s->downloads_snapshot();
+  const R_xlen_t n = static_cast<R_xlen_t>(v.size());
+  cpp11::writable::strings guid(n), url(n), suggested(n), state(n), file_path(n);
+  cpp11::writable::doubles received(n), total(n), begin_ms(n);
+  cpp11::writable::logicals claimed(n);
+  for (R_xlen_t i = 0; i < n; ++i) {
+    const auto& d = v[static_cast<std::size_t>(i)];
+    guid[i] = d.guid;
+    url[i] = d.url;
+    suggested[i] = d.suggested;
+    state[i] = d.state;
+    file_path[i] = d.file_path;
+    received[i] = d.received;
+    total[i] = d.total;
+    begin_ms[i] = static_cast<double>(d.begin_ms);
+    claimed[i] = d.claimed ? TRUE : FALSE;
+  }
+  using namespace cpp11::literals;
+  return cpp11::writable::list({
+      "dir"_nm = s->download_dir(),
+      "guid"_nm = guid,
+      "url"_nm = url,
+      "suggested_filename"_nm = suggested,
+      "state"_nm = state,
+      "file_path"_nm = file_path,
+      "received_bytes"_nm = received,
+      "total_bytes"_nm = total,
+      "begin_ms"_nm = begin_ms,
+      "claimed"_nm = claimed
+  });
+#else
+  (void)sess_xptr;
+  winrpa::require_windows_or_stop("cpp_cdp_downloads()");
+  return cpp11::writable::list();
+#endif
+}
+
+[[cpp11::register]]
+bool cpp_cdp_download_claim(SEXP sess_xptr, std::string guid) {
+#ifdef _WIN32
+  return winrpa::unwrap_cdp_session(sess_xptr)->claim_download(guid);
+#else
+  (void)sess_xptr;
+  (void)guid;
+  winrpa::require_windows_or_stop("cpp_cdp_download_claim()");
+  return false;
+#endif
+}
+
+[[cpp11::register]]
+void cpp_cdp_set_dialog_policy(SEXP sess_xptr, std::string policy, std::string prompt_text) {
+#ifdef _WIN32
+  if (policy != "auto" && policy != "accept" && policy != "dismiss") {
+    cpp11::stop("Unsupported dialog policy: '%s'.", policy.c_str());
+  }
+  winrpa::unwrap_cdp_session(sess_xptr)->set_dialog_policy(policy, prompt_text);
+#else
+  (void)sess_xptr;
+  (void)policy;
+  (void)prompt_text;
+  winrpa::require_windows_or_stop("cpp_cdp_set_dialog_policy()");
+#endif
+}
+
+[[cpp11::register]]
+void cpp_cdp_arm_dialog(SEXP sess_xptr, bool accept, std::string prompt_text, bool has_text) {
+#ifdef _WIN32
+  winrpa::unwrap_cdp_session(sess_xptr)->arm_dialog_once(accept, prompt_text, has_text);
+#else
+  (void)sess_xptr;
+  (void)accept;
+  (void)prompt_text;
+  (void)has_text;
+  winrpa::require_windows_or_stop("cpp_cdp_arm_dialog()");
+#endif
+}
+
+[[cpp11::register]]
+cpp11::writable::list cpp_cdp_dialogs(SEXP sess_xptr) {
+#ifdef _WIN32
+  winrpa::CdpSession* s = winrpa::unwrap_cdp_session(sess_xptr);
+  const auto v = s->dialogs_snapshot();
+  const R_xlen_t n = static_cast<R_xlen_t>(v.size());
+  cpp11::writable::strings type(n), message(n), url(n), def(n), action(n);
+  cpp11::writable::doubles ts(n);
+  for (R_xlen_t i = 0; i < n; ++i) {
+    const auto& d = v[static_cast<std::size_t>(i)];
+    type[i] = d.type;
+    message[i] = d.message;
+    url[i] = d.url;
+    def[i] = d.default_prompt;
+    action[i] = d.action;
+    ts[i] = static_cast<double>(d.ts_ms);
+  }
+  using namespace cpp11::literals;
+  return cpp11::writable::list({
+      "policy"_nm = s->dialog_policy(),
+      "type"_nm = type,
+      "message"_nm = message,
+      "url"_nm = url,
+      "default_prompt"_nm = def,
+      "action"_nm = action,
+      "timestamp_ms"_nm = ts
+  });
+#else
+  (void)sess_xptr;
+  winrpa::require_windows_or_stop("cpp_cdp_dialogs()");
+  return cpp11::writable::list();
+#endif
+}
+
+[[cpp11::register]]
+std::string cpp_cdp_http_get(std::string host, int port, std::string path, int timeout_ms) {
+#ifdef _WIN32
+  winrpa::HttpResponse resp;
+  if (!winrpa::http_loopback_request(
+          host, port, L"GET", winrpa::utf8_to_wide(path), timeout_ms, resp)) {
+    cpp11::stop("Unable to reach the browser DevTools HTTP endpoint at %s:%d.", host.c_str(), port);
+  }
+  if (resp.status != 200) {
+    cpp11::stop("DevTools endpoint %s returned HTTP %d.", path.c_str(), resp.status);
+  }
+  return resp.body;
+#else
+  (void)host;
+  (void)port;
+  (void)path;
+  (void)timeout_ms;
+  winrpa::require_windows_or_stop("cpp_cdp_http_get()");
+  return "";
+#endif
+}
+
+[[cpp11::register]]
+cpp11::writable::list cpp_cdp_connect_ws(std::string ws_url, std::string host, int port) {
+#ifdef _WIN32
+  std::unique_ptr<winrpa::CdpSession> sess(new winrpa::CdpSession());
+  try {
+    sess->open_websocket(ws_url);
+  } catch (const std::exception& e) {
+    cpp11::stop("%s", e.what());
+  }
+  winrpa::CdpSessionXPtr xptr(sess.release());
+  using namespace cpp11::literals;
+  return cpp11::writable::list({
+      "ptr"_nm = xptr,
+      "host"_nm = host,
+      "port"_nm = port,
+      "ws_url"_nm = ws_url
+  });
+#else
+  (void)ws_url;
+  (void)host;
+  (void)port;
+  winrpa::require_windows_or_stop("cpp_cdp_connect_ws()");
   return cpp11::writable::list();
 #endif
 }

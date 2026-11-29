@@ -76,10 +76,10 @@ extern "C" SEXP _winrpa_cpp_cdp_find_browser(SEXP preference) {
   END_CPP11
 }
 // cdp_client.cpp
-cpp11::writable::list cpp_cdp_launch(std::string browser, bool headless, std::string url, int port, cpp11::strings extra_args, int timeout_ms);
-extern "C" SEXP _winrpa_cpp_cdp_launch(SEXP browser, SEXP headless, SEXP url, SEXP port, SEXP extra_args, SEXP timeout_ms) {
+cpp11::writable::list cpp_cdp_launch(std::string browser, bool headless, std::string url, int port, cpp11::strings extra_args, int timeout_ms, std::string profile_dir);
+extern "C" SEXP _winrpa_cpp_cdp_launch(SEXP browser, SEXP headless, SEXP url, SEXP port, SEXP extra_args, SEXP timeout_ms, SEXP profile_dir) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_cdp_launch(cpp11::as_cpp<cpp11::decay_t<std::string>>(browser), cpp11::as_cpp<cpp11::decay_t<bool>>(headless), cpp11::as_cpp<cpp11::decay_t<std::string>>(url), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_args), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
+    return cpp11::as_sexp(cpp_cdp_launch(cpp11::as_cpp<cpp11::decay_t<std::string>>(browser), cpp11::as_cpp<cpp11::decay_t<bool>>(headless), cpp11::as_cpp<cpp11::decay_t<std::string>>(url), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_args), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms), cpp11::as_cpp<cpp11::decay_t<std::string>>(profile_dir)));
   END_CPP11
 }
 // cdp_client.cpp
@@ -140,6 +140,65 @@ extern "C" SEXP _winrpa_cpp_cdp_record_drain(SEXP sess_xptr) {
     return cpp11::as_sexp(cpp_cdp_record_drain(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr)));
   END_CPP11
 }
+// cdp_client.cpp
+void cpp_cdp_set_download_dir(SEXP sess_xptr, std::string dir);
+extern "C" SEXP _winrpa_cpp_cdp_set_download_dir(SEXP sess_xptr, SEXP dir) {
+  BEGIN_CPP11
+    cpp_cdp_set_download_dir(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(dir));
+    return R_NilValue;
+  END_CPP11
+}
+// cdp_client.cpp
+cpp11::writable::list cpp_cdp_downloads(SEXP sess_xptr);
+extern "C" SEXP _winrpa_cpp_cdp_downloads(SEXP sess_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_downloads(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr)));
+  END_CPP11
+}
+// cdp_client.cpp
+bool cpp_cdp_download_claim(SEXP sess_xptr, std::string guid);
+extern "C" SEXP _winrpa_cpp_cdp_download_claim(SEXP sess_xptr, SEXP guid) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_download_claim(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(guid)));
+  END_CPP11
+}
+// cdp_client.cpp
+void cpp_cdp_set_dialog_policy(SEXP sess_xptr, std::string policy, std::string prompt_text);
+extern "C" SEXP _winrpa_cpp_cdp_set_dialog_policy(SEXP sess_xptr, SEXP policy, SEXP prompt_text) {
+  BEGIN_CPP11
+    cpp_cdp_set_dialog_policy(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(policy), cpp11::as_cpp<cpp11::decay_t<std::string>>(prompt_text));
+    return R_NilValue;
+  END_CPP11
+}
+// cdp_client.cpp
+void cpp_cdp_arm_dialog(SEXP sess_xptr, bool accept, std::string prompt_text, bool has_text);
+extern "C" SEXP _winrpa_cpp_cdp_arm_dialog(SEXP sess_xptr, SEXP accept, SEXP prompt_text, SEXP has_text) {
+  BEGIN_CPP11
+    cpp_cdp_arm_dialog(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(accept), cpp11::as_cpp<cpp11::decay_t<std::string>>(prompt_text), cpp11::as_cpp<cpp11::decay_t<bool>>(has_text));
+    return R_NilValue;
+  END_CPP11
+}
+// cdp_client.cpp
+cpp11::writable::list cpp_cdp_dialogs(SEXP sess_xptr);
+extern "C" SEXP _winrpa_cpp_cdp_dialogs(SEXP sess_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_dialogs(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr)));
+  END_CPP11
+}
+// cdp_client.cpp
+std::string cpp_cdp_http_get(std::string host, int port, std::string path, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_cdp_http_get(SEXP host, SEXP port, SEXP path, SEXP timeout_ms) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_http_get(cpp11::as_cpp<cpp11::decay_t<std::string>>(host), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<std::string>>(path), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
+  END_CPP11
+}
+// cdp_client.cpp
+cpp11::writable::list cpp_cdp_connect_ws(std::string ws_url, std::string host, int port);
+extern "C" SEXP _winrpa_cpp_cdp_connect_ws(SEXP ws_url, SEXP host, SEXP port) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_connect_ws(cpp11::as_cpp<cpp11::decay_t<std::string>>(ws_url), cpp11::as_cpp<cpp11::decay_t<std::string>>(host), cpp11::as_cpp<cpp11::decay_t<int>>(port)));
+  END_CPP11
+}
 // input_dpi.cpp
 cpp11::writable::list cpp_get_display_metrics();
 extern "C" SEXP _winrpa_cpp_get_display_metrics() {
@@ -168,6 +227,13 @@ extern "C" SEXP _winrpa_cpp_mouse_click(SEXP x, SEXP y, SEXP button, SEXP clicks
   BEGIN_CPP11
     cpp_mouse_click(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y), cpp11::as_cpp<cpp11::decay_t<std::string>>(button), cpp11::as_cpp<cpp11::decay_t<int>>(clicks), cpp11::as_cpp<cpp11::decay_t<bool>>(move_first));
     return R_NilValue;
+  END_CPP11
+}
+// input_dpi.cpp
+int cpp_message_box(std::string title, std::string text);
+extern "C" SEXP _winrpa_cpp_message_box(SEXP title, SEXP text) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_message_box(cpp11::as_cpp<cpp11::decay_t<std::string>>(title), cpp11::as_cpp<cpp11::decay_t<std::string>>(text)));
   END_CPP11
 }
 // input_dpi.cpp
@@ -480,18 +546,26 @@ extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_abort_triggered",               (DL_FUNC) &_winrpa_cpp_abort_triggered,               0},
     {"_winrpa_cpp_capture_window_bmp",            (DL_FUNC) &_winrpa_cpp_capture_window_bmp,            2},
+    {"_winrpa_cpp_cdp_arm_dialog",                (DL_FUNC) &_winrpa_cpp_cdp_arm_dialog,                4},
     {"_winrpa_cpp_cdp_base64_selftest",           (DL_FUNC) &_winrpa_cpp_cdp_base64_selftest,           1},
     {"_winrpa_cpp_cdp_close",                     (DL_FUNC) &_winrpa_cpp_cdp_close,                     1},
     {"_winrpa_cpp_cdp_connect",                   (DL_FUNC) &_winrpa_cpp_cdp_connect,                   4},
+    {"_winrpa_cpp_cdp_connect_ws",                (DL_FUNC) &_winrpa_cpp_cdp_connect_ws,                3},
+    {"_winrpa_cpp_cdp_dialogs",                   (DL_FUNC) &_winrpa_cpp_cdp_dialogs,                   1},
+    {"_winrpa_cpp_cdp_download_claim",            (DL_FUNC) &_winrpa_cpp_cdp_download_claim,            2},
+    {"_winrpa_cpp_cdp_downloads",                 (DL_FUNC) &_winrpa_cpp_cdp_downloads,                 1},
     {"_winrpa_cpp_cdp_event_state",               (DL_FUNC) &_winrpa_cpp_cdp_event_state,               1},
     {"_winrpa_cpp_cdp_find_browser",              (DL_FUNC) &_winrpa_cpp_cdp_find_browser,              1},
+    {"_winrpa_cpp_cdp_http_get",                  (DL_FUNC) &_winrpa_cpp_cdp_http_get,                  4},
     {"_winrpa_cpp_cdp_json_selftest",             (DL_FUNC) &_winrpa_cpp_cdp_json_selftest,             0},
-    {"_winrpa_cpp_cdp_launch",                    (DL_FUNC) &_winrpa_cpp_cdp_launch,                    6},
+    {"_winrpa_cpp_cdp_launch",                    (DL_FUNC) &_winrpa_cpp_cdp_launch,                    7},
     {"_winrpa_cpp_cdp_network_filter_selftest",   (DL_FUNC) &_winrpa_cpp_cdp_network_filter_selftest,   0},
     {"_winrpa_cpp_cdp_parse_json",                (DL_FUNC) &_winrpa_cpp_cdp_parse_json,                1},
     {"_winrpa_cpp_cdp_record_drain",              (DL_FUNC) &_winrpa_cpp_cdp_record_drain,              1},
     {"_winrpa_cpp_cdp_record_set_active",         (DL_FUNC) &_winrpa_cpp_cdp_record_set_active,         4},
     {"_winrpa_cpp_cdp_send",                      (DL_FUNC) &_winrpa_cpp_cdp_send,                      4},
+    {"_winrpa_cpp_cdp_set_dialog_policy",         (DL_FUNC) &_winrpa_cpp_cdp_set_dialog_policy,         3},
+    {"_winrpa_cpp_cdp_set_download_dir",          (DL_FUNC) &_winrpa_cpp_cdp_set_download_dir,          2},
     {"_winrpa_cpp_cdp_write_base64_file",         (DL_FUNC) &_winrpa_cpp_cdp_write_base64_file,         2},
     {"_winrpa_cpp_clipboard_get_text",            (DL_FUNC) &_winrpa_cpp_clipboard_get_text,            0},
     {"_winrpa_cpp_clipboard_sequence_number",     (DL_FUNC) &_winrpa_cpp_clipboard_sequence_number,     0},
@@ -505,6 +579,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_hook_stop",                     (DL_FUNC) &_winrpa_cpp_hook_stop,                     0},
     {"_winrpa_cpp_is_interactive_desktop",        (DL_FUNC) &_winrpa_cpp_is_interactive_desktop,        0},
     {"_winrpa_cpp_key_chord",                     (DL_FUNC) &_winrpa_cpp_key_chord,                     2},
+    {"_winrpa_cpp_message_box",                   (DL_FUNC) &_winrpa_cpp_message_box,                   2},
     {"_winrpa_cpp_mouse_click",                   (DL_FUNC) &_winrpa_cpp_mouse_click,                   5},
     {"_winrpa_cpp_mouse_drag",                    (DL_FUNC) &_winrpa_cpp_mouse_drag,                    7},
     {"_winrpa_cpp_mouse_move",                    (DL_FUNC) &_winrpa_cpp_mouse_move,                    2},

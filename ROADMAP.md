@@ -122,7 +122,36 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
    e.g. `WINRPA_SECRET_LOGIN_EXAMPLE_COM`, and list them all in a header comment of the
    generated script.
 
-### Phase B: browser login and download
+### Phase B: browser login and download (done)
+
+> **Status:** done, and checked live in headless Edge on a local fixture page.
+>
+> - **Profiles and downloads:** `rpa_web_launch(profile =, downloads =, dialogs =)`. The everyday
+>   Chrome/Edge "User Data" folders are refused, and a persistent profile is never deleted.
+>   `rpa_web_download_dir()`, `rpa_web_wait_download()` and `rpa_web_downloads()` handle
+>   downloads. The C++ reader thread tracks downloads and claims each one only once, then renames
+>   it from its guid to the suggested name, made unique as `name (1).ext`.
+> - **Cookies:** `rpa_web_cookies()` and `_save()`/`_load()`/`_clear()`, through
+>   Storage.* with a fallback to Network.*. Loading keeps only CookieParam fields, keeps session
+>   cookies as session cookies and skips expired ones.
+> - **Dialogs:** answered on the reader thread, so the page never freezes. The default policy
+>   `"auto"` accepts alert and beforeunload, and dismisses confirm and prompt. The other policies
+>   are `"accept"` and `"dismiss"`. `rpa_web_on_dialog()` overrides the next dialog only, and
+>   `rpa_web_dialogs()` holds the history. There is no R callback, because a synchronous R call
+>   would block while a dialog is open.
+> - **Tabs:** `rpa_web_tabs()`, `rpa_web_switch_tab(url=, title=, index=)` and
+>   `rpa_web_close_tab()` work through DevTools `/json/list`. Each tab is a separate websocket
+>   session rather than a flattened target. A popup session inherits the dialog policy and
+>   download folder.
+> - **Auto-wait:** `rpa_web_click()` waits until the element is visible, enabled, stable and
+>   wins the hit test. `rpa_web_type()` waits until it is visible, enabled and not read-only.
+>   Pass `force = TRUE` to skip these checks. When an element isn't ready in time, the error says
+>   why, for example "covered by another element (div#overlay)".
+> - **Pause for a person:** `rpa_pause_for_user()` shows a topmost OK/Cancel box, for MFA and
+>   CAPTCHA.
+> - **Not done yet:** the recorder still emits `rpa_web_wait_selector()` before clicks. That is
+>   harmless; it will go away with the Phase C flow model.
+
 - `rpa_web_launch(profile = NULL, downloads = NULL, ...)`. `profile` is a persistent
   user-data-dir (dedicated, never the default one). `downloads` sends
   `Browser.setDownloadBehavior{behavior:"allowAndName", downloadPath, eventsEnabled:true}`.
