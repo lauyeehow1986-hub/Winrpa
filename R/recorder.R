@@ -276,6 +276,11 @@ normalize_desktop_steps <- function(df,
   is_pwd <- as.logical(ensure_df_col(df, "is_password", FALSE))
   has_toggle <- as.logical(ensure_df_col(df, "has_toggle", FALSE))
   has_select <- as.logical(ensure_df_col(df, "has_select", FALSE))
+  img_path <- as.character(ensure_df_col(df, "img_path", ""))
+  img_left <- as.integer(ensure_df_col(df, "img_left", 0L))
+  img_top <- as.integer(ensure_df_col(df, "img_top", 0L))
+  img_w <- as.integer(ensure_df_col(df, "img_w", 0L))
+  img_h <- as.integer(ensure_df_col(df, "img_h", 0L))
 
   row_snapshot <- function(i) {
     list(
@@ -303,7 +308,12 @@ normalize_desktop_steps <- function(df,
       el_hwnd = el_hwnd[i],
       is_password = isTRUE(is_pwd[i]),
       has_toggle = isTRUE(has_toggle[i]),
-      has_select = isTRUE(has_select[i])
+      has_select = isTRUE(has_select[i]),
+      img_path = if (is.na(img_path[i])) "" else img_path[i],
+      img_left = img_left[i],
+      img_top = img_top[i],
+      img_w = img_w[i],
+      img_h = img_h[i]
     )
   }
 
@@ -617,6 +627,12 @@ print.winrpa_recording <- function(x, ...) {
 #'   merges both into one time-ordered flow (`mode = "hybrid"`), so a flow
 #'   such as "download a report in the browser, then open it in Excel" is one
 #'   recording and one script.
+#' @param image_dir Optional directory for the image fallback. When set, the
+#'   recorder saves a small screen patch (80 x 40 px; change with
+#'   `options(winrpa.image_patch = c(w, h))`) around every click. Clicks that
+#'   UI Automation cannot name (Citrix, canvas apps) then replay with
+#'   [rpa_click_image()] on that patch instead of fixed coordinates, so they
+#'   still work if the window moves. Unused patches are deleted on stop.
 #' @param file Optional output `.R` script path written by [rpa_record_stop()]
 #'   or [rpa_record_save()].
 #' @param coalesce_typing Logical scalar; merge contiguous printable keystrokes
@@ -658,7 +674,8 @@ rpa_record_start <- function(ignore_self = TRUE,
                              include_wheel = TRUE,
                              stop_hotkey = c("ctrl", "shift", "f9"),
                              ignore_pids = integer(),
-                             web = NULL) {
+                             web = NULL,
+                             image_dir = NULL) {
   if (!is.logical(ignore_self) || length(ignore_self) != 1L || is.na(ignore_self)) {
     rlang::abort("'ignore_self' must be a single non-NA logical value.")
   }
@@ -673,6 +690,20 @@ rpa_record_start <- function(ignore_self = TRUE,
   }
   if (!is.null(web)) {
     assert_web_session(web)
+  }
+  if (!is.null(image_dir)) {
+    if (!is.character(image_dir) || length(image_dir) != 1L || is.na(image_dir) || !nzchar(image_dir)) {
+      rlang::abort("'image_dir' must be NULL or a single directory path.")
+    }
+    dir.create(image_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(image_dir)) {
+      rlang::abort(sprintf("Cannot create 'image_dir' '%s'.", image_dir))
+    }
+    image_dir <- normalizePath(image_dir, winslash = "/", mustWork = TRUE)
+  }
+  patch <- as.integer(getOption("winrpa.image_patch", c(80L, 40L)))
+  if (length(patch) != 2L || anyNA(patch) || any(patch < 8L)) {
+    patch <- c(80L, 40L)
   }
 
   hk <- parse_stop_hotkey_spec(stop_hotkey)
@@ -692,6 +723,7 @@ rpa_record_start <- function(ignore_self = TRUE,
     ignore_pids = as.integer(ignore_pids),
     stop_hotkey = stop_hotkey,
     web = web,
+    image_dir = image_dir,
     tick0 = cpp_tick_count(),
     epoch0 = as.numeric(Sys.time()) * 1000
   )
@@ -703,7 +735,10 @@ rpa_record_start <- function(ignore_self = TRUE,
     isTRUE(redact_passwords),
     isTRUE(hk$enabled),
     as.integer(hk$mods),
-    as.integer(hk$vk)
+    as.integer(hk$vk),
+    image_dir %||% "",
+    patch[[1L]],
+    patch[[2L]]
   )
   started <- TRUE
   invisible(TRUE)
@@ -775,6 +810,7 @@ rpa_record_stop <- function(file = NULL,
   if (!is.null(web_rec)) {
     rec <- hybrid_recording(rec, web_rec, opts, web, wait_threshold_ms)
   }
+  prune_click_images(raw$events, rec$flow)
   rec$dropped <- as.integer(raw$dropped %||% 0L)
   rec$elapsed_sec <- as.numeric(raw$elapsed_sec %||% 0)
   rec$stopped_by_hotkey <- isTRUE(raw$stopped_by_hotkey)
@@ -887,4 +923,23 @@ rpa_record_emit <- function(recording,
     ),
     class = "winrpa_recording"
   )
+}
+
+# The recorder saves a patch for every mouse-down; keep only those a flow step
+# replays (clicks that had no usable UIA selector).
+prune_click_images <- function(events, flow) {
+  saved <- as.character(events$img_path %||% character())
+  saved <- unique(saved[!is.na(saved) & nzchar(saved)])
+  if (length(saved) == 0L) {
+    return(invisible(character()))
+  }
+  used <- character()
+  if (!is.null(flow) && nrow(flow) > 0L) {
+    used <- unlist(lapply(seq_len(nrow(flow)), function(i) {
+      if (identical(flow$action[i], "image_click")) flow$target[[i]]$image else NULL
+    }))
+  }
+  drop <- setdiff(saved, used)
+  unlink(drop)
+  invisible(drop)
 }

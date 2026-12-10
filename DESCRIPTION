@@ -25,6 +25,11 @@ Imports:
     stats,
     utils
 Suggests:
+    graphics,
+    grDevices,
+    miniUI,
+    rstudioapi,
+    shiny,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
 SystemRequirements: C++17

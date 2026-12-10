@@ -108,6 +108,14 @@ cpp_cdp_connect_ws <- function(ws_url, host, port) {
   .Call(`_winrpa_cpp_cdp_connect_ws`, ws_url, host, port)
 }
 
+cpp_image_find <- function(template_path, haystack_path, region, threshold, max_results) {
+  .Call(`_winrpa_cpp_image_find`, template_path, haystack_path, region, threshold, max_results)
+}
+
+cpp_capture_region_bmp <- function(x, y, width, height, out_path) {
+  .Call(`_winrpa_cpp_capture_region_bmp`, x, y, width, height, out_path)
+}
+
 cpp_get_display_metrics <- function() {
   .Call(`_winrpa_cpp_get_display_metrics`)
 }
@@ -204,8 +212,8 @@ cpp_encode_bmp_test <- function(width, height) {
   .Call(`_winrpa_cpp_encode_bmp_test`, width, height)
 }
 
-cpp_record_start <- function(include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk) {
-  .Call(`_winrpa_cpp_record_start`, include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk)
+cpp_record_start <- function(include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h) {
+  .Call(`_winrpa_cpp_record_start`, include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h)
 }
 
 cpp_record_stop <- function() {

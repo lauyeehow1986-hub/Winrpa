@@ -26,7 +26,9 @@ A \code{"winrpa_flow"} data.frame.
 A flow is the step table behind every recording: one row per action, with
 columns \code{engine} (\code{"desktop"} or \code{"web"}), \code{action}, \code{target} (a list column
 of selector arguments such as \code{list(css = "#user")} or
-\code{list(automation_id = "SaveBtn", control_type = "Button")}), \code{value} (typed
+\code{list(automation_id = "SaveBtn", control_type = "Button")}, or
+\code{list(image = "ok.png")} for a desktop \code{image_click} step replayed with
+\code{\link[=rpa_click_image]{rpa_click_image()}}), \code{value} (typed
 text, option value, URL or key), \code{param} (the CSV column that replaces
 \code{value}, see \code{\link[=rpa_flow_parameterize]{rpa_flow_parameterize()}}), \code{secret_key} (the secret read at
 run time for password fields), \code{wait} (recorded pause before the step, in

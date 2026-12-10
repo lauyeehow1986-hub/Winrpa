@@ -14,7 +14,8 @@ rpa_record_start(
   include_wheel = TRUE,
   stop_hotkey = c("ctrl", "shift", "f9"),
   ignore_pids = integer(),
-  web = NULL
+  web = NULL,
+  image_dir = NULL
 )
 
 rpa_record_status()
@@ -68,6 +69,13 @@ that browser window are dropped in their favour, and \code{rpa_record_stop()}
 merges both into one time-ordered flow (\code{mode = "hybrid"}), so a flow
 such as "download a report in the browser, then open it in Excel" is one
 recording and one script.}
+
+\item{image_dir}{Optional directory for the image fallback. When set, the
+recorder saves a small screen patch (80 x 40 px; change with
+\code{options(winrpa.image_patch = c(w, h))}) around every click. Clicks that
+UI Automation cannot name (Citrix, canvas apps) then replay with
+\code{\link[=rpa_click_image]{rpa_click_image()}} on that patch instead of fixed coordinates, so they
+still work if the window moves. Unused patches are deleted on stop.}
 
 \item{file}{Optional output \code{.R} script path written by \code{\link[=rpa_record_stop]{rpa_record_stop()}}
 or \code{\link[=rpa_record_save]{rpa_record_save()}}.}

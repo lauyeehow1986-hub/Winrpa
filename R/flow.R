@@ -3,7 +3,7 @@
 
 flow_actions <- list(
   desktop = c("window", "click", "toggle", "select_item", "type", "type_secret",
-              "key", "scroll", "drag", "mouse_click"),
+              "key", "scroll", "drag", "mouse_click", "image_click"),
   web = c("goto", "click", "type", "type_secret", "select", "set_files", "press")
 )
 
@@ -79,9 +79,17 @@ validate_flow <- function(flow) {
   } else if (is.character(out$target)) {
     # Convenience for hand-written flows: a character target is a CSS selector
     # (web) or a UIA Name (desktop).
-    out$target <- Map(function(e, t) {
-      if (is.na(t) || !nzchar(t)) list() else if (identical(e, "web")) list(css = t) else list(name = t)
-    }, out$engine, out$target)
+    out$target <- Map(function(e, a, t) {
+      if (is.na(t) || !nzchar(t)) {
+        list()
+      } else if (identical(e, "web")) {
+        list(css = t)
+      } else if (identical(a, "image_click")) {
+        list(image = t)
+      } else {
+        list(name = t)
+      }
+    }, out$engine, out$action, out$target)
   } else if (!is.list(out$target)) {
     rlang::abort("'flow$target' must be a list column of named selector arguments.")
   }
@@ -125,7 +133,9 @@ validate_flow <- function(flow) {
 #' A flow is the step table behind every recording: one row per action, with
 #' columns `engine` (`"desktop"` or `"web"`), `action`, `target` (a list column
 #' of selector arguments such as `list(css = "#user")` or
-#' `list(automation_id = "SaveBtn", control_type = "Button")`), `value` (typed
+#' `list(automation_id = "SaveBtn", control_type = "Button")`, or
+#' `list(image = "ok.png")` for a desktop `image_click` step replayed with
+#' [rpa_click_image()]), `value` (typed
 #' text, option value, URL or key), `param` (the CSV column that replaces
 #' `value`, see [rpa_flow_parameterize()]), `secret_key` (the secret read at
 #' run time for password fields), `wait` (recorded pause before the step, in
@@ -260,7 +270,18 @@ flow_from_desktop_steps <- function(steps) {
 
     sel <- pick_desktop_selector(st)
     if (is.null(sel)) {
-      if (identical(st$type, "click")) {
+      if (identical(st$type, "click") && nzchar(st$img_path %||% "")) {
+        # No usable selector, but a screen patch was saved: replay by image.
+        tg <- flow_coords(st)
+        tg$image <- st$img_path
+        tg$offset_x <- as.integer(st$x - (st$img_left + st$img_w %/% 2L))
+        tg$offset_y <- as.integer(st$y - (st$img_top + st$img_h %/% 2L))
+        add(flow_row(
+          "desktop", "image_click",
+          target = tg, wait = gap, ts = st$timestamp_ms,
+          opts = list(button = as.character(st$button), clicks = as.integer(st$clicks))
+        ))
+      } else if (identical(st$type, "click")) {
         add(flow_row(
           "desktop", "mouse_click",
           target = flow_coords(st), wait = gap, ts = st$timestamp_ms,
@@ -832,6 +853,21 @@ flow_body_lines <- function(flow, wait_threshold_ms, generalize, secret_mode, fr
       )
       next
     }
+    if (identical(action, "image_click")) {
+      emit(pause)
+      extra <- flow_click_extras(op)
+      dx <- as.integer(tg$offset_x %||% 0L)
+      dy <- as.integer(tg$offset_y %||% 0L)
+      if (!is.na(dx) && !is.na(dy) && (dx != 0L || dy != 0L)) {
+        extra <- c(extra, sprintf("offset = c(%d, %d)", dx, dy))
+      }
+      if (!is.null(tg$threshold)) {
+        extra <- c(extra, sprintf("threshold = %s", format(as.numeric(tg$threshold))))
+      }
+      suffix <- if (length(extra) > 0L) paste0(", ", paste(extra, collapse = ", ")) else ""
+      emit(sprintf("rpa_click_image(%s%s)", r_quote_str(as.character(tg$image)), suffix))
+      next
+    }
     if (identical(action, "mouse_click")) {
       emit(pause)
       extra <- flow_click_extras(op)
@@ -1060,6 +1096,9 @@ flow_check_csv_header <- function(data, params) {
 
 flow_target_label <- function(flow, i) {
   tg <- flow$target[[i]]
+  if (identical(flow$action[i], "image_click")) {
+    return(sprintf("image %s", basename(as.character(tg$image %||% "?"))))
+  }
   if (flow$action[i] %in% c("scroll", "drag", "mouse_click")) {
     base <- if (isTRUE(tg$relative)) {
       sprintf("win+(%d,%d)", as.integer(tg$rel_x), as.integer(tg$rel_y))

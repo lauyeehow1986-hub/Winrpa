@@ -58,6 +58,22 @@ rpa_flow_emit(f, data = "input.csv", on_error = "skip", file = "run.R")
 Electron apps (VS Code, Obsidian, many in-house tools) are driven over the same CDP engine:
 `app <- rpa_electron_launch("C:/path/App.exe")`, then any `rpa_web_*()` call.
 
+### When UI Automation cannot see it, schedule it, or record from RStudio
+
+```r
+# Citrix, remote desktops and canvas apps: click by picture
+rpa_click_image("ok_button.png", timeout = 10)
+rpa_record_start(image_dir = "clicks")   # saves a patch per click; unnamed clicks replay by image
+
+# Run a generated script every weekday at 08:30 (Windows Task Scheduler)
+rpa_schedule("run.R", "daily-report", at = "08:30", repeat_mode = "weekly",
+             days = c("mon", "tue", "wed", "thu", "fri"))
+rpa_schedule_list()
+```
+
+In RStudio, **Addins > Record actions (panel)** records, offers a CSV loop and inserts the code at
+your cursor.
+
 For advanced browser-only instrumentation you can also combine or swap in [chromote](https://rstudio.github.io/chromote/) / [selenider](https://ashbythorpe.github.io/selenider/), while keeping `winrpa` for native OS dialogs and Win32/WPF desktop workflows.
 
 ## Installation

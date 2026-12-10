@@ -3,6 +3,7 @@
 #endif
 #include <cpp11.hpp>
 #include "recorder.h"
+#include "image_match.h"
 #include "capture_hooks.h"
 #include "mta_worker.h"
 #include "winrpa_core.h"
@@ -11,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -95,6 +97,12 @@ struct RecordedAction {
   bool has_toggle = false;
   bool has_select = false;
   bool has_value = false;
+  // Screen patch around a mouse-down (image fallback), when enabled.
+  std::string img_path;
+  int img_left = 0;
+  int img_top = 0;
+  int img_w = 0;
+  int img_h = 0;
 };
 
 struct ResolvedTarget {
@@ -408,13 +416,20 @@ class DesktopRecorder {
       bool redact_passwords,
       bool install_stop_hotkey,
       std::uint32_t stop_mods,
-      std::uint32_t stop_vk) {
+      std::uint32_t stop_vk,
+      const std::string& image_dir,
+      int patch_w,
+      int patch_h) {
     stop_internal();
 
     {
       std::lock_guard<std::mutex> lock(mu_);
       actions_.clear();
       redact_passwords_ = redact_passwords;
+      image_dir_ = image_dir;
+      patch_w_ = std::max(8, patch_w);
+      patch_h_ = std::max(8, patch_h);
+      image_seq_ = 0;
       stop_requested_.store(false, std::memory_order_release);
       active_.store(true, std::memory_order_release);
       start_tp_ = std::chrono::steady_clock::now();
@@ -594,6 +609,9 @@ class DesktopRecorder {
       if (kind == RecordEventKind::kMouseDown || kind == RecordEventKind::kMouseWheel) {
         act.kind = (kind == RecordEventKind::kMouseDown) ? "mouse_down" : "mouse_wheel";
         act.button = button_code_to_string(ev.button);
+        if (kind == RecordEventKind::kMouseDown && !image_dir_.empty()) {
+          capture_click_patch(act);
+        }
         if (uia != nullptr && req != nullptr) {
           ComPtr<IUIAutomationElement> el;
           POINT pt{static_cast<LONG>(ev.x), static_cast<LONG>(ev.y)};
@@ -713,6 +731,31 @@ class DesktopRecorder {
     }
   }
 
+  // Saves the screen around the click before UIA lookup (the closest moment
+  // to what the user saw), for replay by image when no selector is usable.
+  void capture_click_patch(RecordedAction& act) {
+    int px = act.x - patch_w_ / 2;
+    int py = act.y - patch_h_ / 2;
+    int pw = patch_w_;
+    int ph = patch_h_;
+    std::vector<std::uint8_t> bgra;
+    std::string err;
+    if (!img::capture_screen_bgra(px, py, pw, ph, bgra, err)) {
+      return;
+    }
+    char name[32];
+    std::snprintf(name, sizeof(name), "click_%04d.bmp", ++image_seq_);
+    const std::string path = image_dir_ + "/" + name;
+    if (!img::write_bmp(path, pw, ph, bgra, err)) {
+      return;
+    }
+    act.img_path = path;
+    act.img_left = px;
+    act.img_top = py;
+    act.img_w = pw;
+    act.img_h = ph;
+  }
+
   void resolver_loop() {
     HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const bool com_init = SUCCEEDED(hr);
@@ -778,6 +821,10 @@ class DesktopRecorder {
   std::atomic<bool> active_{false};
   std::atomic<bool> stop_requested_{false};
   bool redact_passwords_ = true;
+  std::string image_dir_;
+  int patch_w_ = 80;
+  int patch_h_ = 40;
+  int image_seq_ = 0;
   std::chrono::steady_clock::time_point start_tp_{};
 };
 
@@ -819,6 +866,11 @@ cpp11::writable::data_frame actions_to_dataframe(const std::vector<RecordedActio
   cpp11::writable::logicals has_toggle(n);
   cpp11::writable::logicals has_select(n);
   cpp11::writable::logicals has_value(n);
+  cpp11::writable::strings img_path(n);
+  cpp11::writable::integers img_left(n);
+  cpp11::writable::integers img_top(n);
+  cpp11::writable::integers img_w(n);
+  cpp11::writable::integers img_h(n);
 
   for (R_xlen_t i = 0; i < n; ++i) {
     const auto& a = acts[static_cast<std::size_t>(i)];
@@ -858,6 +910,11 @@ cpp11::writable::data_frame actions_to_dataframe(const std::vector<RecordedActio
     has_toggle[i] = a.has_toggle;
     has_select[i] = a.has_select;
     has_value[i] = a.has_value;
+    img_path[i] = a.img_path;
+    img_left[i] = a.img_left;
+    img_top[i] = a.img_top;
+    img_w[i] = a.img_w;
+    img_h[i] = a.img_h;
   }
 
   using namespace cpp11::literals;
@@ -897,7 +954,12 @@ cpp11::writable::data_frame actions_to_dataframe(const std::vector<RecordedActio
       "is_password"_nm = is_password,
       "has_toggle"_nm = has_toggle,
       "has_select"_nm = has_select,
-      "has_value"_nm = has_value
+      "has_value"_nm = has_value,
+      "img_path"_nm = img_path,
+      "img_left"_nm = img_left,
+      "img_top"_nm = img_top,
+      "img_w"_nm = img_w,
+      "img_h"_nm = img_h
   });
 }
 
@@ -925,14 +987,20 @@ bool cpp_record_start(
     bool redact_passwords,
     bool install_stop_hotkey,
     int stop_mods,
-    int stop_vk) {
+    int stop_vk,
+    std::string image_dir,
+    int patch_w,
+    int patch_h) {
 #ifdef _WIN32
   winrpa::DesktopRecorder::instance().start(
       include_wheel,
       redact_passwords,
       install_stop_hotkey,
       static_cast<std::uint32_t>(stop_mods),
-      static_cast<std::uint32_t>(stop_vk));
+      static_cast<std::uint32_t>(stop_vk),
+      image_dir,
+      patch_w,
+      patch_h);
   return true;
 #else
   (void)include_wheel;
@@ -940,6 +1008,9 @@ bool cpp_record_start(
   (void)install_stop_hotkey;
   (void)stop_mods;
   (void)stop_vk;
+  (void)image_dir;
+  (void)patch_w;
+  (void)patch_h;
   winrpa::require_windows_or_stop("cpp_record_start()");
   return false;
 #endif

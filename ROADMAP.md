@@ -231,9 +231,9 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 - `rpa_secret(name)`: Windows Credential Manager read (`CredReadW`, new C++ in
   `input_dpi.cpp` or a new `secrets.cpp`), falling back to env var.
 
-### Phase D: unify the engines (core done; stretch items open)
+### Phase D: unify the engines (done, stretch items included)
 
-> **Status:** the hybrid recorder and Electron launch are done. The stretch items are not started.
+> **Status:** the hybrid recorder, Electron launch and all three stretch items are done.
 > Headless tests cover the merge (`tests/testthat/test-hybrid.R`). Two live checks passed:
 > - a hybrid recording in headless Edge (login with a redacted password, typing, select);
 > - Obsidian driven over CDP with a throwaway profile, and closed again.
@@ -264,7 +264,36 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 >     only be checked with real hands; it is covered headlessly with mock events.
 >   - An Electron app that is already running usually hands the launch to the existing instance.
 >   - Some apps refuse or strip the debugging switch.
-> - **Still open:** image-template fallback, `rpa_schedule()`, RStudio addin recorder panel.
+> - **Image-template fallback** (`src/image_match.cpp`, `R/image.R`):
+>   - `rpa_find_image()`, `rpa_wait_image()` and `rpa_click_image()` find a template on the live
+>     screen (or in a `region`, an element or a saved image) by grayscale normalised
+>     cross-correlation. There is no OpenCV: BMP is decoded natively, PNG/JPEG through WIC.
+>   - **Speed:** a blurred coarse pass on a half-step grid, then a full-resolution refine around
+>     each peak. A full-screen search takes about 0.2-0.3 s live; all four live templates were found
+>     at their exact position with score 1.0.
+>   - **Recording:** `rpa_record_start(image_dir =)` saves an 80 x 40 patch around each click.
+>     A click UI Automation cannot name (Citrix, canvas) becomes an `image_click` flow step, which
+>     emits `rpa_click_image("click_0001.bmp", offset = ...)` instead of fixed coordinates. Unused
+>     patches are deleted on stop.
+>   - `rpa_screenshot(region = c(x, y, w, h))` captures part of the screen.
+> - **`rpa_schedule()`** (`R/schedule.R`):
+>   - Registers a Task Scheduler task from XML (locale-independent dates) in the `\winrpa\`
+>     folder: once, every n minutes/hours/days/weeks, monthly days, or at log-on.
+>   - The task runs `Rscript` as you, only while you are logged on (desktop steps need an unlocked
+>     desktop). It starts when available after a missed time, never runs twice at once, has a time
+>     limit, and appends output to a `.log` next to the script.
+>   - `rpa_schedule_list()`, `rpa_schedule_run()` and `rpa_schedule_remove()` cover the rest, and
+>     `dry_run = TRUE` returns the XML and the `schtasks` command.
+>   - Tested headlessly from the generated XML. A real registration was **not** run here, because
+>     it changes the machine's Task Scheduler.
+> - **RStudio addins** (`R/addin.R`, `inst/rstudio/addins.dcf`):
+>   - **Record actions (panel)** is a miniUI gadget with Start/Stop (and the hotkey), a live event
+>     count, an optional image folder, and an optional CSV loop with tick-boxes for typed values.
+>     *Insert* puts the code at the cursor.
+>   - **Start recording** and **Stop recording and insert code** do the same without the panel and
+>     can be bound to shortcuts.
+>   - shiny, miniUI and rstudioapi are Suggests only. The panel server is tested with
+>     `shiny::testServer()` and a fake recorder.
 
 - Hybrid recorder: `rpa_record_start(web = sess)` also starts the DOM recorder on `sess`. When
   merging, desktop events whose `win_pid` equals `sess$pid` are dropped in favour of DOM events,
@@ -272,7 +301,7 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 - `rpa_electron_launch(exe, args)`: reuse `cpp_cdp_launch` with a `mode = "electron"` flag that
   skips `--headless`, `--no-first-run` and the temp profile.
 - Then the stretch items: image-template fallback, `rpa_schedule()`, RStudio addin recorder
-  panel.
+  panel (all done).
 
 ### Phase E: engineering hygiene
 - `.github/workflows/R-CMD-check.yaml` (windows-latest plus ubuntu stub build).
