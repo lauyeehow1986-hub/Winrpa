@@ -359,6 +359,11 @@ rpa_web_close <- function(session) {
 #'   active HTTP/XHR/fetch requests for `rpa_web_wait_network_idle()`.
 #' @param max_inflight Maximum tolerated in-flight network requests to consider
 #'   network idle (default `0L`).
+#' @param stall_ms For `rpa_web_wait_network_idle()`: after this many
+#'   milliseconds with no network activity at all, the page counts as idle even
+#'   if requests are still open. Analytics beacons, long polling and streamed
+#'   responses can stay open for minutes, so without this the wait would time
+#'   out on such sites. Use `Inf` to require every request to finish.
 #' @param timeout Maximum wait time in seconds.
 #' @param interval Polling interval in seconds.
 #'
@@ -449,7 +454,8 @@ rpa_web_wait_network_idle <- function(session,
                                       idle_ms = 500L,
                                       max_inflight = 0L,
                                       timeout = 15,
-                                      interval = 0.05) {
+                                      interval = 0.05,
+                                      stall_ms = 3000) {
   assert_web_session(session)
   if (!is.numeric(idle_ms) || length(idle_ms) != 1L || is.na(idle_ms) || idle_ms < 0) {
     rlang::abort("'idle_ms' must be a non-negative integer.")
@@ -457,6 +463,10 @@ rpa_web_wait_network_idle <- function(session,
   if (!is.numeric(max_inflight) || length(max_inflight) != 1L || is.na(max_inflight) || max_inflight < 0) {
     rlang::abort("'max_inflight' must be a non-negative integer.")
   }
+  if (!is.numeric(stall_ms) || length(stall_ms) != 1L || is.na(stall_ms) || stall_ms < 0) {
+    rlang::abort("'stall_ms' must be a non-negative number (or Inf).")
+  }
+  stall_ms <- max(as.numeric(stall_ms), as.numeric(idle_ms))
   rpa_session_check(require_interactive = FALSE)
 
   s0 <- cpp_cdp_event_state(session$ptr)
@@ -475,6 +485,11 @@ rpa_web_wait_network_idle <- function(session,
         }
         if (st$in_flight <= as.integer(max_inflight) &&
             st$ms_since_net_activity >= as.numeric(idle_ms)) {
+          return(TRUE)
+        }
+        # Requests still open but nothing has started or finished for a
+        # while: they are long-lived (beacons, long polls), not page loading.
+        if (st$ms_since_net_activity >= stall_ms) {
           return(TRUE)
         }
         NULL

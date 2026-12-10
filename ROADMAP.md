@@ -316,8 +316,12 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 >     a flow step: the script sets `rpa_web_download_dir(sess, "downloads")` and calls
 >     `rpa_web_wait_download()` after the click.
 >
->   The replay downloaded the same file byte for byte. Still open: `rpa_web_wait_network_idle()`
->   can time out on sites that keep requests open (in-flight count stuck while quiet).
+>   - `rpa_web_wait_network_idle()` timed out on the site: it was quiet for 6 s, but three
+>     requests never closed. It now treats the page as idle after `stall_ms` (default 3000) with
+>     no network activity, even if requests are still open (`stall_ms = Inf` restores the old
+>     rule). A live test holds a request open against a local socket that never answers.
+>
+>   The replay downloaded the same file byte for byte.
 
 - Hybrid recorder: `rpa_record_start(web = sess)` also starts the DOM recorder on `sess`. When
   merging, desktop events whose `win_pid` equals `sess$pid` are dropped in favour of DOM events,

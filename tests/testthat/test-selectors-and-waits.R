@@ -230,3 +230,23 @@ test_that("rpa_selector(), rpa_find(), and rpa_find_all() support exact matching
   expect_error(rpa_find(name = "OK", exact = "yes"), "logical")
   expect_error(rpa_find(name = "OK", max_depth = -2L), "max_depth")
 })
+
+test_that("network idle tolerates requests that stay open once the page is quiet", {
+  t0 <- Sys.time()
+  local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_cdp_event_state = function(ptr) list(
+      connected = TRUE, net_idle_seq = 0, in_flight = 3L,
+      ms_since_net_activity = 1000 * as.numeric(difftime(Sys.time(), t0, units = "secs"))
+    )
+  )
+  sess <- structure(list(ptr = "fake"), class = "winrpa_web_session")
+  started <- Sys.time()
+  expect_invisible(rpa_web_wait_network_idle(sess, stall_ms = 300, timeout = 5))
+  expect_lt(as.numeric(difftime(Sys.time(), started, units = "secs")), 3)
+  expect_error(
+    rpa_web_wait_network_idle(sess, stall_ms = Inf, timeout = 0.3),
+    "in_flight = 3"
+  )
+  expect_error(rpa_web_wait_network_idle(sess, stall_ms = -1), "stall_ms")
+})

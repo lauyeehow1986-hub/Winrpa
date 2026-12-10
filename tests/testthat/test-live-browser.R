@@ -110,3 +110,27 @@ test_that("live: a recorded download uses the button text and waits for the file
   expect_match(script, "# Recorded download: report.csv", fixed = TRUE)
   expect_silent(parse(text = rec$script))
 })
+
+test_that("live: network idle does not wait for a request that never finishes", {
+  sess <- live_browser()
+  on.exit(try(rpa_web_close(sess), silent = TRUE), add = TRUE)
+  # A listening socket that never accepts: the browser connects and then waits.
+  port <- NA_integer_
+  srv <- NULL
+  for (p in sample(20000:40000, 10)) {
+    srv <- tryCatch(serverSocket(p), error = function(e) NULL)
+    if (!is.null(srv)) {
+      port <- p
+      break
+    }
+  }
+  skip_if(is.null(srv), "no free local port")
+  on.exit(close(srv), add = TRUE)
+  rpa_web_eval(sess, sprintf("fetch('http://127.0.0.1:%d/hang').catch(function(){}); 1", port))
+  Sys.sleep(0.3)
+  expect_gte(cpp_cdp_event_state(sess$ptr)$in_flight, 1L)
+  expect_error(rpa_web_wait_network_idle(sess, stall_ms = Inf, timeout = 2), "in_flight")
+  started <- Sys.time()
+  rpa_web_wait_network_idle(sess, stall_ms = 1000, timeout = 10)
+  expect_lt(as.numeric(difftime(Sys.time(), started, units = "secs")), 5)
+})
