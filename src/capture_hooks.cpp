@@ -944,6 +944,6 @@ cpp11::writable::data_frame cpp_hook_drain() {
   });
 #else
   winrpa::require_windows_or_stop("cpp_hook_drain()");
-  return cpp11::writable::data_frame();
+  return cpp11::writable::data_frame(static_cast<SEXP>(cpp11::writable::list()));
 #endif
 }

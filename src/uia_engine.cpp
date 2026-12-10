@@ -593,7 +593,7 @@ cpp11::writable::data_frame cpp_uia_list_windows() {
   });
 #else
   winrpa::require_windows_or_stop("cpp_uia_list_windows()");
-  return cpp11::writable::data_frame();
+  return cpp11::writable::data_frame(static_cast<SEXP>(cpp11::writable::list()));
 #endif
 }
 
@@ -1177,7 +1177,7 @@ cpp11::writable::data_frame cpp_uia_snapshot_tree(
   (void)max_depth;
   (void)max_nodes;
   winrpa::require_windows_or_stop("cpp_uia_snapshot_tree()");
-  return cpp11::writable::data_frame();
+  return cpp11::writable::data_frame(static_cast<SEXP>(cpp11::writable::list()));
 #endif
 }
 
