@@ -250,3 +250,121 @@ test_that("network idle tolerates requests that stay open once the page is quiet
   )
   expect_error(rpa_web_wait_network_idle(sess, stall_ms = -1), "stall_ms")
 })
+
+test_that("rpa_click(method = 'auto') clicks list items instead of invoking them", {
+  state <- new.env(parent = emptyenv())
+  state$invoked <- 0L
+  state$clicked <- NULL
+  fake_elem <- structure(list(ptr = NULL), class = "winrpa_element")
+  info <- list(
+    left = 10L, top = 20L, right = 110L, bottom = 40L,
+    control_type = "ListItem", patterns = c("Invoke", "SelectionItem", "ScrollItem")
+  )
+  testthat::local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_uia_element_info = function(ptr) info,
+    cpp_uia_scroll_into_view = function(ptr) invisible(NULL),
+    cpp_uia_invoke = function(ptr, timeout_ms) {
+      state$invoked <- state$invoked + 1L
+      TRUE
+    },
+    cpp_mouse_click = function(x, y, button, clicks, move_first) {
+      state$clicked <- list(x = x, y = y)
+      invisible(NULL)
+    }
+  )
+
+  # A ListView row: Invoke would activate (open) it, so it is clicked instead.
+  rpa_click(fake_elem)
+  expect_identical(state$invoked, 0L)
+  expect_equal(state$clicked, list(x = 60L, y = 30L))
+
+  for (ct in c("DataItem", "TreeItem")) {
+    info$control_type <- ct
+    state$clicked <- NULL
+    rpa_click(fake_elem)
+    expect_identical(state$invoked, 0L)
+    expect_false(is.null(state$clicked))
+  }
+
+  # A button is still invoked, with the action time limit passed through.
+  info$control_type <- "Button"
+  state$clicked <- NULL
+  rpa_click(fake_elem)
+  expect_identical(state$invoked, 1L)
+  expect_null(state$clicked)
+})
+
+test_that("pattern actions pass the winrpa.action_timeout limit to the native layer", {
+  seen <- new.env(parent = emptyenv())
+  fake_elem <- structure(list(ptr = NULL), class = "winrpa_element")
+  testthat::local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_uia_element_info = function(ptr) {
+      list(left = 0L, top = 0L, right = 10L, bottom = 10L, control_type = "ListItem")
+    },
+    cpp_uia_select = function(ptr, timeout_ms) {
+      seen$select <- timeout_ms
+      FALSE
+    },
+    cpp_uia_expand_collapse = function(ptr, expand, timeout_ms) {
+      seen$expand <- timeout_ms
+      TRUE
+    },
+    cpp_uia_toggle = function(ptr, timeout_ms) {
+      seen$toggle <- timeout_ms
+      "pending"
+    }
+  )
+
+  # cpp_uia_select() returning FALSE means the call is still running.
+  expect_warning(res <- rpa_select(fake_elem), class = "winrpa_action_pending")
+  expect_identical(res, fake_elem)
+  expect_identical(seen$select, 2000L)
+
+  old <- options(winrpa.action_timeout = 0.25)
+  on.exit(options(old), add = TRUE)
+  rpa_expand(fake_elem)
+  expect_identical(seen$expand, 250L)
+  expect_warning(state <- rpa_toggle(fake_elem), class = "winrpa_action_pending")
+  expect_identical(state, "pending")
+  expect_identical(seen$toggle, 250L)
+
+  options(winrpa.action_timeout = -1)
+  expect_error(rpa_select(fake_elem), "winrpa.action_timeout")
+})
+
+test_that("rpa_select(method = 'auto') clicks tab items that are on screen", {
+  state <- new.env(parent = emptyenv())
+  state$selected <- 0L
+  state$clicked <- NULL
+  fake_elem <- structure(list(ptr = NULL), class = "winrpa_element")
+  info <- list(left = 10L, top = 10L, right = 90L, bottom = 30L,
+               control_type = "TabItem", patterns = c("SelectionItem"))
+  testthat::local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_uia_element_info = function(ptr) info,
+    cpp_uia_top_window = function(ptr) NULL,
+    cpp_uia_scroll_into_view = function(ptr) invisible(NULL),
+    cpp_uia_select = function(ptr, timeout_ms) {
+      state$selected <- state$selected + 1L
+      TRUE
+    },
+    cpp_mouse_click = function(x, y, button, clicks, move_first) {
+      state$clicked <- list(x = x, y = y)
+      invisible(NULL)
+    }
+  )
+
+  rpa_select(fake_elem)
+  expect_identical(state$selected, 0L)
+  expect_equal(state$clicked, list(x = 50L, y = 20L))
+
+  # Explicit pattern, or a tab with no on-screen rectangle, uses the pattern.
+  state$clicked <- NULL
+  rpa_select(fake_elem, method = "pattern")
+  info$right <- 0L
+  rpa_select(fake_elem)
+  expect_identical(state$selected, 2L)
+  expect_null(state$clicked)
+})

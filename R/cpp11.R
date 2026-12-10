@@ -276,6 +276,10 @@ cpp_uia_set_focus <- function(elem_xptr) {
   invisible(.Call(`_winrpa_cpp_uia_set_focus`, elem_xptr))
 }
 
+cpp_uia_top_window <- function(elem_xptr) {
+  .Call(`_winrpa_cpp_uia_top_window`, elem_xptr)
+}
+
 cpp_uia_window_focus <- function(elem_xptr) {
   invisible(.Call(`_winrpa_cpp_uia_window_focus`, elem_xptr))
 }
@@ -284,8 +288,8 @@ cpp_uia_window_state <- function(elem_xptr, action) {
   invisible(.Call(`_winrpa_cpp_uia_window_state`, elem_xptr, action))
 }
 
-cpp_uia_invoke <- function(elem_xptr) {
-  invisible(.Call(`_winrpa_cpp_uia_invoke`, elem_xptr))
+cpp_uia_invoke <- function(elem_xptr, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_invoke`, elem_xptr, timeout_ms)
 }
 
 cpp_uia_get_value <- function(elem_xptr) {
@@ -296,16 +300,16 @@ cpp_uia_set_value <- function(elem_xptr, value) {
   invisible(.Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value))
 }
 
-cpp_uia_toggle <- function(elem_xptr) {
-  .Call(`_winrpa_cpp_uia_toggle`, elem_xptr)
+cpp_uia_toggle <- function(elem_xptr, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_toggle`, elem_xptr, timeout_ms)
 }
 
-cpp_uia_select <- function(elem_xptr) {
-  invisible(.Call(`_winrpa_cpp_uia_select`, elem_xptr))
+cpp_uia_select <- function(elem_xptr, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_select`, elem_xptr, timeout_ms)
 }
 
-cpp_uia_expand_collapse <- function(elem_xptr, expand) {
-  invisible(.Call(`_winrpa_cpp_uia_expand_collapse`, elem_xptr, expand))
+cpp_uia_expand_collapse <- function(elem_xptr, expand, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_expand_collapse`, elem_xptr, expand, timeout_ms)
 }
 
 cpp_uia_scroll_into_view <- function(elem_xptr) {

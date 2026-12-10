@@ -4,6 +4,20 @@
 #' `"invoke"` mode, or scrolls off-screen controls into view and re-queries the
 #' updated bounding-rectangle center before dispatching mouse click injection.
 #'
+#' In `"auto"` mode, list, data-grid and tree items are clicked with the mouse
+#' rather than invoked: for those items `InvokePattern` means "activate"
+#' (the same as a double-click), which opens the item instead of selecting it.
+#'
+#' @section Actions that open a dialog:
+#' Pattern actions (`rpa_click()` by invoke, [rpa_select()], [rpa_toggle()],
+#' [rpa_expand()], [rpa_collapse()]) wait at most
+#' `getOption("winrpa.action_timeout", 2)` seconds for the application to
+#' finish. Many applications answer a click by opening a modal dialog (a
+#' warning, a Save As dialog) and only return from the click once that dialog
+#' closes. When the time limit passes, the action is treated as delivered and
+#' winrpa carries on, so the script can find and answer the dialog with
+#' [rpa_wait_window()].
+#'
 #' @param target A `winrpa_element` object.
 #' @param button Mouse button to use when clicking (`"left"`, `"right"`, or
 #'   `"middle"`).
@@ -29,16 +43,23 @@ rpa_click <- function(target,
   rpa_session_check()
 
   if (method == "invoke") {
-    cpp_uia_invoke(target$ptr)
+    if (!isTRUE(cpp_uia_invoke(target$ptr, action_timeout_ms()))) {
+      warn_action_pending("rpa_click()")
+    }
     return(invisible(target))
   }
 
   info <- cpp_uia_element_info(target$ptr)
   if (method == "auto" && button == "left" && clicks_int == 1L &&
-      "Invoke" %in% info$patterns) {
+      "Invoke" %in% info$patterns &&
+      !identical(info$control_type, "ListItem") &&
+      !identical(info$control_type, "DataItem") &&
+      !identical(info$control_type, "TreeItem")) {
     invoked <- tryCatch(
       {
-        cpp_uia_invoke(target$ptr)
+        if (!isTRUE(cpp_uia_invoke(target$ptr, action_timeout_ms()))) {
+          warn_action_pending("rpa_click()")
+        }
         TRUE
       },
       error = function(e) FALSE
@@ -242,10 +263,21 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 
 #' Toggle, Select, Expand, Collapse, or Scroll a UI Element
 #'
-#' @param target A `winrpa_element` object.
+#' These use UI Automation patterns, which work on background windows. Each
+#' waits at most `getOption("winrpa.action_timeout", 2)` seconds and then warns
+#' (class `"winrpa_action_pending"`) and carries on: see the "Actions that open
+#' a dialog" section of [rpa_click()].
 #'
-#' @return `rpa_toggle()` returns the updated toggle state (`"off"`, `"on"`, or
-#'   `"indeterminate"`); the other actions invisibly return `target`.
+#' @param target A `winrpa_element` object.
+#' @param method For `rpa_select()`: `"pattern"` uses `SelectionItemPattern`;
+#'   `"mouse"` brings the window to the front and clicks the item; `"auto"`
+#'   (the default) clicks tab items that are on screen and uses the pattern for
+#'   everything else, because a tab change often opens a validation dialog
+#'   and the pattern call does not return until that dialog closes.
+#'
+#' @return `rpa_toggle()` returns the updated toggle state (`"off"`, `"on"`,
+#'   `"indeterminate"`, or `"pending"` when the application did not answer in
+#'   time); the other actions invisibly return `target`.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' wins <- rpa_windows()
@@ -253,15 +285,38 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 rpa_toggle <- function(target) {
   assert_element(target)
   rpa_session_check()
-  cpp_uia_toggle(target$ptr)
+  state <- cpp_uia_toggle(target$ptr, action_timeout_ms())
+  if (identical(state, "pending")) {
+    warn_action_pending("rpa_toggle()")
+  }
+  state
 }
 
 #' @rdname rpa_toggle
 #' @export
-rpa_select <- function(target) {
+rpa_select <- function(target, method = c("auto", "pattern", "mouse")) {
   assert_element(target)
+  method <- match.arg(method)
   rpa_session_check()
-  cpp_uia_select(target$ptr)
+  if (method == "auto") {
+    # Changing tab often runs validation that opens a modal dialog, and the
+    # UIA tab-select call only returns once that dialog closes. A mouse click
+    # (what a user does) returns at once, so tabs on screen are clicked.
+    info <- cpp_uia_element_info(target$ptr)
+    on_screen <- isTRUE(info$right > info$left && info$bottom > info$top)
+    method <- if (identical(info$control_type, "TabItem") && on_screen) "mouse" else "pattern"
+  }
+  if (method == "mouse") {
+    top <- cpp_uia_top_window(target$ptr)
+    if (!is.null(top)) {
+      try(cpp_uia_window_focus(top), silent = TRUE)
+    }
+    rpa_click(target, method = "mouse")
+    return(invisible(target))
+  }
+  if (!isTRUE(cpp_uia_select(target$ptr, action_timeout_ms()))) {
+    warn_action_pending("rpa_select()")
+  }
   invisible(target)
 }
 
@@ -270,7 +325,9 @@ rpa_select <- function(target) {
 rpa_expand <- function(target) {
   assert_element(target)
   rpa_session_check()
-  cpp_uia_expand_collapse(target$ptr, TRUE)
+  if (!isTRUE(cpp_uia_expand_collapse(target$ptr, TRUE, action_timeout_ms()))) {
+    warn_action_pending("rpa_expand()")
+  }
   invisible(target)
 }
 
@@ -279,7 +336,9 @@ rpa_expand <- function(target) {
 rpa_collapse <- function(target) {
   assert_element(target)
   rpa_session_check()
-  cpp_uia_expand_collapse(target$ptr, FALSE)
+  if (!isTRUE(cpp_uia_expand_collapse(target$ptr, FALSE, action_timeout_ms()))) {
+    warn_action_pending("rpa_collapse()")
+  }
   invisible(target)
 }
 
@@ -741,4 +800,31 @@ rpa_post_text <- function(target, text, secret = FALSE) {
     run_post()
   }
   invisible(target)
+}
+
+# Milliseconds a UIA pattern action may block before winrpa treats it as
+# delivered (the target is most likely showing a modal dialog).
+action_timeout_ms <- function() {
+  t <- getOption("winrpa.action_timeout", 2)
+  if (!is.numeric(t) || length(t) != 1L || is.na(t) || t <= 0) {
+    rlang::abort("Option 'winrpa.action_timeout' must be a positive number of seconds.")
+  }
+  as.integer(ceiling(t * 1000))
+}
+
+warn_action_pending <- function(what) {
+  rlang::warn(
+    c(
+      sprintf(
+        "%s did not finish within %s s; carrying on.",
+        what, format(action_timeout_ms() / 1000)
+      ),
+      i = "The application is probably showing a modal dialog.",
+      i = paste(
+        "Until that dialog closes, UI Automation calls into the application from",
+        "this R session can stall. Use `method = \"mouse\"` for steps that open dialogs."
+      )
+    ),
+    class = "winrpa_action_pending"
+  )
 }

@@ -507,6 +507,13 @@ extern "C" SEXP _winrpa_cpp_uia_set_focus(SEXP elem_xptr) {
   END_CPP11
 }
 // uia_engine.cpp
+SEXP cpp_uia_top_window(SEXP elem_xptr);
+extern "C" SEXP _winrpa_cpp_uia_top_window(SEXP elem_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_top_window(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+  END_CPP11
+}
+// uia_engine.cpp
 void cpp_uia_window_focus(SEXP elem_xptr);
 extern "C" SEXP _winrpa_cpp_uia_window_focus(SEXP elem_xptr) {
   BEGIN_CPP11
@@ -523,11 +530,10 @@ extern "C" SEXP _winrpa_cpp_uia_window_state(SEXP elem_xptr, SEXP action) {
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_invoke(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_invoke(SEXP elem_xptr) {
+bool cpp_uia_invoke(SEXP elem_xptr, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_invoke(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
-    cpp_uia_invoke(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_invoke(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -546,26 +552,24 @@ extern "C" SEXP _winrpa_cpp_uia_set_value(SEXP elem_xptr, SEXP value) {
   END_CPP11
 }
 // uia_engine.cpp
-std::string cpp_uia_toggle(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_toggle(SEXP elem_xptr) {
+std::string cpp_uia_toggle(SEXP elem_xptr, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_toggle(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_uia_toggle(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+    return cpp11::as_sexp(cpp_uia_toggle(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_select(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_select(SEXP elem_xptr) {
+bool cpp_uia_select(SEXP elem_xptr, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_select(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
-    cpp_uia_select(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_select(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_expand_collapse(SEXP elem_xptr, bool expand);
-extern "C" SEXP _winrpa_cpp_uia_expand_collapse(SEXP elem_xptr, SEXP expand) {
+bool cpp_uia_expand_collapse(SEXP elem_xptr, bool expand, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_expand_collapse(SEXP elem_xptr, SEXP expand, SEXP timeout_ms) {
   BEGIN_CPP11
-    cpp_uia_expand_collapse(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(expand));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_expand_collapse(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(expand), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -650,19 +654,20 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    0},
     {"_winrpa_cpp_type_text",                     (DL_FUNC) &_winrpa_cpp_type_text,                     3},
     {"_winrpa_cpp_uia_element_info",              (DL_FUNC) &_winrpa_cpp_uia_element_info,              1},
-    {"_winrpa_cpp_uia_expand_collapse",           (DL_FUNC) &_winrpa_cpp_uia_expand_collapse,           2},
+    {"_winrpa_cpp_uia_expand_collapse",           (DL_FUNC) &_winrpa_cpp_uia_expand_collapse,           3},
     {"_winrpa_cpp_uia_find_elements",             (DL_FUNC) &_winrpa_cpp_uia_find_elements,             9},
     {"_winrpa_cpp_uia_find_window",               (DL_FUNC) &_winrpa_cpp_uia_find_window,               4},
     {"_winrpa_cpp_uia_get_value",                 (DL_FUNC) &_winrpa_cpp_uia_get_value,                 1},
-    {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    1},
+    {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    2},
     {"_winrpa_cpp_uia_list_windows",              (DL_FUNC) &_winrpa_cpp_uia_list_windows,              0},
     {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                1},
     {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          1},
-    {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    1},
+    {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    2},
     {"_winrpa_cpp_uia_set_focus",                 (DL_FUNC) &_winrpa_cpp_uia_set_focus,                 1},
     {"_winrpa_cpp_uia_set_value",                 (DL_FUNC) &_winrpa_cpp_uia_set_value,                 2},
     {"_winrpa_cpp_uia_snapshot_tree",             (DL_FUNC) &_winrpa_cpp_uia_snapshot_tree,             3},
-    {"_winrpa_cpp_uia_toggle",                    (DL_FUNC) &_winrpa_cpp_uia_toggle,                    1},
+    {"_winrpa_cpp_uia_toggle",                    (DL_FUNC) &_winrpa_cpp_uia_toggle,                    2},
+    {"_winrpa_cpp_uia_top_window",                (DL_FUNC) &_winrpa_cpp_uia_top_window,                1},
     {"_winrpa_cpp_uia_window_focus",              (DL_FUNC) &_winrpa_cpp_uia_window_focus,              1},
     {"_winrpa_cpp_uia_window_state",              (DL_FUNC) &_winrpa_cpp_uia_window_state,              2},
     {NULL, NULL, 0}

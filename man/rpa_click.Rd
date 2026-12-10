@@ -29,6 +29,23 @@ Activates a control via \code{InvokePattern} when available in \code{"auto"} or
 \code{"invoke"} mode, or scrolls off-screen controls into view and re-queries the
 updated bounding-rectangle center before dispatching mouse click injection.
 }
+\details{
+In \code{"auto"} mode, list, data-grid and tree items are clicked with the mouse
+rather than invoked: for those items \code{InvokePattern} means "activate"
+(the same as a double-click), which opens the item instead of selecting it.
+}
+\section{Actions that open a dialog}{
+
+Pattern actions (\code{rpa_click()} by invoke, \code{\link[=rpa_select]{rpa_select()}}, \code{\link[=rpa_toggle]{rpa_toggle()}},
+\code{\link[=rpa_expand]{rpa_expand()}}, \code{\link[=rpa_collapse]{rpa_collapse()}}) wait at most
+\code{getOption("winrpa.action_timeout", 2)} seconds for the application to
+finish. Many applications answer a click by opening a modal dialog (a
+warning, a Save As dialog) and only return from the click once that dialog
+closes. When the time limit passes, the action is treated as delivered and
+winrpa carries on, so the script can find and answer the dialog with
+\code{\link[=rpa_wait_window]{rpa_wait_window()}}.
+}
+
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 wins <- rpa_windows()
