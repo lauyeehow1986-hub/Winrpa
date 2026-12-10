@@ -307,7 +307,30 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 - Then the stretch items: image-template fallback, `rpa_schedule()`, RStudio addin recorder
   panel (all done).
 
-### Phase E: engineering hygiene
+### Phase E: engineering hygiene (done)
+
+> **Status:**
+> - **CI** (`.github/workflows/R-CMD-check.yaml`): `R CMD check --as-cran` on windows-latest and
+>   ubuntu-latest (the non-Windows stub build). Warnings fail the run. `NOT_CRAN=true`, so on
+>   Windows the live browser tests run against the runner's preinstalled Edge. The desktop tests
+>   still skip because the runner has no interactive desktop. README has the status badge.
+> - **Live browser tests** (`tests/testthat/test-live-browser.R`, fixture pages in
+>   `tests/testthat/fixtures/site/`). Five tests, 19 expectations, all passing locally in headless
+>   Edge:
+>   - typing, a normal `<select>` and a shadow-DOM (` >>> `) select, then Enter submits the form;
+>   - a recorded link click is emitted as one click, with no extra `goto`;
+>   - a download lands in the download folder with the right name and content;
+>   - `confirm()` is accepted and then dismissed as the dialog policy changes, and both are logged;
+>   - a `target=_blank` link opens a tab that `rpa_web_switch_tab()` can reach.
+>
+>   They are skipped on CRAN, off Windows, when no browser can be launched, or when
+>   `WINRPA_SKIP_BROWSER=true`.
+> - **The `'NULL'` note:**
+>   - A one-function test package checked on the same machine gets the same `'NULL'` folders, so
+>     the folder comes from the local R toolchain, not from winrpa.
+>   - The note is documented in `cran-comments.md`. The other note ("unable to verify current
+>     time") only appears offline.
+
 - `.github/workflows/R-CMD-check.yaml` (windows-latest plus ubuntu stub build).
 - Live-browser tests guarded by `skip_on_cran()` against a local `file://` or `data:` fixture
   page, covering link navigation, select, Enter, download and dialog.

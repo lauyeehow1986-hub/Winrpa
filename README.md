@@ -1,5 +1,7 @@
 # winrpa
 
+[![R-CMD-check](https://github.com/lauyeehow1986-hub/Winrpa/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/lauyeehow1986-hub/Winrpa/actions/workflows/R-CMD-check.yaml)
+
 <!-- badges: start -->
 [![GitHub Pages](https://img.shields.io/badge/docs-GitHub%20Pages-6366f1)](https://lauyeehow1986-hub.github.io/Winrpa/)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17%20%2F%20cpp11-38bdf8)](https://github.com/lauyeehow1986-hub/Winrpa)

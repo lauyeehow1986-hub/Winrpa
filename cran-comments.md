@@ -9,7 +9,7 @@
 
 * Note details under `--as-cran`:
   * `New submission`: First submission of `winrpa`.
-  * `Found the following files/directories: ''NULL''`: Empty directory produced by base R 4.5.2 `tools:::setRlibs()` on Windows passing `"R_LIBS_USER='NULL'"` / `"R_LIBS_SITE='NULL'"` to `Rterm.exe` when `_R_CHECK_SUGGESTS_ONLY_=TRUE` runs examples; not created by `winrpa` code (`R CMD check --no-manual` finishes with `Status: OK` and zero notes).
+  * `Found the following files/directories: ''NULL''`: Empty directory produced by base R 4.5.2 `tools:::setRlibs()` on Windows passing `"R_LIBS_USER='NULL'"` / `"R_LIBS_SITE='NULL'"` to `Rterm.exe` when `_R_CHECK_SUGGESTS_ONLY_=TRUE` runs examples; not created by `winrpa` code (`R CMD check --no-manual` finishes with `Status: OK` and zero notes). A one-function test package checked on the same machine gets the same `'NULL'` folders (in `00_pkg_src/` and `tests/`), so it comes from the local R toolchain, not from this package.
 
 ## Additional checks
 
