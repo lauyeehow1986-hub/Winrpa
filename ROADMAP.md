@@ -305,6 +305,19 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 >
 >     This found a bug: with nothing recorded and the CSV loop ticked, `rpa_flow_emit()` failed
 >     in `seq_len()`. It is fixed, with a test.
+>
+> - **Real-site check (data.gov.sg, hawker centre closure CSV).** Recording the search, result and
+>   *Download CSV* and replaying the generated script found two recorder gaps, now fixed:
+>   - React Aria and similar framework ids (`react-aria…_r_96_`) change on every load. The
+>     recorder now skips them and falls back to `placeholder`, then to a text XPath such as
+>     `//button[starts-with(normalize-space(.), "Download CSV")]` (a trailing "(77.7 KB)" is
+>     dropped).
+>   - Downloads were not recorded, so the script closed the browser too early. A download is now
+>     a flow step: the script sets `rpa_web_download_dir(sess, "downloads")` and calls
+>     `rpa_web_wait_download()` after the click.
+>
+>   The replay downloaded the same file byte for byte. Still open: `rpa_web_wait_network_idle()`
+>   can time out on sites that keep requests open (in-flight count stuck while quiet).
 
 - Hybrid recorder: `rpa_record_start(web = sess)` also starts the DOM recorder on `sess`. When
   merging, desktop events whose `win_pid` equals `sess$pid` are dropped in favour of DOM events,

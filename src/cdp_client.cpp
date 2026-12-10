@@ -841,6 +841,7 @@ class CdpSession {
         const std::string guid = params->get_string("guid");
         if (!guid.empty()) {
           DownloadInfo* hit = nullptr;
+          bool fresh = false;
           for (auto& d : downloads_) {
             if (d.guid == guid) {
               hit = &d;
@@ -855,9 +856,20 @@ class CdpSession {
             hit = &downloads_.back();
             hit->guid = guid;
             hit->begin_ms = epoch_now_ms();
+            fresh = true;
           }
           hit->url = params->get_string("url", hit->url);
           hit->suggested = params->get_string("suggestedFilename", hit->suggested);
+          if (fresh && web_recording_) {
+            // A download started while recording becomes a step, so the
+            // generated script waits for the file instead of closing early.
+            push_rec_event_locked(cdp::dump_json(cdp::JsonValue::make_object({
+                {"kind", cdp::JsonValue::make_string("download")},
+                {"url", cdp::JsonValue::make_string(hit->url)},
+                {"value", cdp::JsonValue::make_string(hit->suggested)},
+                {"ts", cdp::JsonValue::make_int(hit->begin_ms)}
+            })));
+          }
           cv_.notify_all();
         }
         return;

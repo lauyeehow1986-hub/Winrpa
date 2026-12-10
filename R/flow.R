@@ -4,7 +4,7 @@
 flow_actions <- list(
   desktop = c("window", "click", "toggle", "select_item", "type", "type_secret",
               "key", "scroll", "drag", "mouse_click", "image_click"),
-  web = c("goto", "click", "type", "type_secret", "select", "set_files", "press")
+  web = c("goto", "click", "type", "type_secret", "select", "set_files", "press", "download")
 )
 
 # Actions whose `value` is data the user may want to vary per CSV row.
@@ -347,7 +347,12 @@ flow_from_web_steps <- function(steps, caused_navs, redact_passwords) {
     st <- steps[[i]]
     gap <- if (is.na(prev_ts)) 0 else max(0, (st$timestamp_ms - prev_ts) / 1000)
     prev_ts <- st$timestamp_ms
-    tgt <- list(css = st$selector)
+    # The recorder marks text-based picks with an "xpath:" prefix.
+    tgt <- if (startsWith(st$selector, "xpath:")) {
+      list(xpath = substring(st$selector, 7L))
+    } else {
+      list(css = st$selector)
+    }
 
     if (identical(st$kind, "navigate") && nzchar(st$url)) {
       add(flow_row("web", "goto", value = st$url, wait = gap, ts = st$timestamp_ms))
@@ -382,6 +387,8 @@ flow_from_web_steps <- function(steps, caused_navs, redact_passwords) {
       } else {
         add(flow_row("web", "type", target = tgt, value = st$value, wait = gap, ts = st$timestamp_ms))
       }
+    } else if (identical(st$kind, "download")) {
+      add(flow_row("web", "download", value = st$value, wait = gap, ts = st$timestamp_ms))
     } else if (identical(st$kind, "select") && nzchar(st$selector)) {
       add(flow_row("web", "select", target = tgt, value = st$value, wait = gap, ts = st$timestamp_ms))
     } else if (identical(st$kind, "file") && nzchar(st$selector)) {
@@ -680,13 +687,14 @@ flow_engines <- function(flow) {
   e[e %in% names(flow_actions)]
 }
 
-flow_setup_lines <- function(engines, web_launch = NULL) {
+flow_setup_lines <- function(engines, web_launch = NULL, downloads = FALSE) {
   if (!is.character(web_launch) || length(web_launch) != 1L || is.na(web_launch)) {
     web_launch <- web_launch_line()
   }
   c(
     if ("desktop" %in% engines) c("rpa_try_enable_dpi_awareness()", "rpa_enable_killswitch()"),
-    if ("web" %in% engines) web_launch
+    if ("web" %in% engines) web_launch,
+    if ("web" %in% engines && isTRUE(downloads)) "rpa_web_download_dir(sess, \"downloads\")"
   )
 }
 
@@ -786,6 +794,11 @@ flow_body_lines <- function(flow, wait_threshold_ms, generalize, secret_mode, fr
           nav <- if (isTRUE(op$wait_navigation)) ", wait_navigation = TRUE" else ""
           emit(sprintf("rpa_web_press(sess, %s, %s%s)", val_expr, sel, nav))
           if (isTRUE(op$wait_navigation)) emit("rpa_web_wait_network_idle(sess)")
+        },
+        download = {
+          fname <- gsub("[[:cntrl:]]", " ", as.character(flow$value[i] %||% ""))
+          if (!is.na(fname) && nzchar(fname)) emit(sprintf("# Recorded download: %s", fname))
+          emit("dl <- rpa_web_wait_download(sess, timeout = 120)", "message(\"Downloaded \", dl)")
         }
       )
       next
@@ -1006,7 +1019,10 @@ rpa_flow_emit <- function(flow,
   header <- c(
     "library(winrpa)",
     flow_secrets_header(flow, secrets),
-    flow_setup_lines(flow_engines(flow), attr(flow, "web_launch"))
+    flow_setup_lines(
+      flow_engines(flow), attr(flow, "web_launch"),
+      downloads = any(flow$engine == "web" & flow$action == "download")
+    )
   )
 
   if (is.null(data)) {

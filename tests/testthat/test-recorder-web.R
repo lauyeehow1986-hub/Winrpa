@@ -234,3 +234,25 @@ test_that("live CDP web recorder captures Shadow DOM, iframe, and autofill usern
   btn_txt <- rpa_web_text(sess, css = "#fr >>> #if_btn")
   expect_equal(btn_txt, "clicked")
 })
+
+test_that("text-based picks become xpath targets and downloads become wait steps", {
+  ev <- data.frame(
+    kind = c("navigate", "click", "download"),
+    timestamp_ms = c(0, 1000, 1200),
+    url = c("https://example.org/", "https://example.org/", "https://example.org/f.csv"),
+    selector = c("", "xpath://button[normalize-space(.)=\"Go\"]", ""),
+    value = c("", "", "f.csv"),
+    stringsAsFactors = FALSE
+  )
+  rec <- rpa_web_record_emit(ev)
+  expect_identical(rec$flow$action, c("goto", "click", "download"))
+  expect_identical(rec$flow$target[[2]], list(xpath = "//button[normalize-space(.)=\"Go\"]"))
+  s <- rec$script
+  expect_true("rpa_web_download_dir(sess, \"downloads\")" %in% s)
+  expect_true(any(grepl("rpa_web_click(sess, xpath = ", s, fixed = TRUE)))
+  dl_at <- grep("rpa_web_wait_download(sess", s, fixed = TRUE)
+  expect_length(dl_at, 1L)
+  expect_gt(dl_at, grep("rpa_web_click(", s, fixed = TRUE))
+  expect_lt(dl_at, grep("rpa_web_close(sess)", s, fixed = TRUE))
+  expect_silent(parse(text = s))
+})
