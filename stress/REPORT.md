@@ -1,9 +1,12 @@
 # CardioSys stress test: results
 
-winrpa was run against three builds of the same synthetic cardiology information system
+winrpa was run against several builds of the same synthetic cardiology information system
 (see [DESIGN.md](DESIGN.md)): **Electron** (driven over CDP, with native dialogs over UI Automation),
-**plain Win32 C++**, and **Object Pascal** built twice, with Lazarus (LCL) and with Delphi 13
-Community Edition (VCL).
+**plain Win32 C++**, **Object Pascal** built twice (Lazarus LCL and Delphi 13 Community Edition
+VCL), **WPF** on .NET 10, and a **WinForms host with an embedded WebView2** page. The WebView2
+build was driven two ways: over CDP, and over UI Automation alone. The last two builds came out of
+a framework survey, [Windows UI frameworks for winrpa testing](../reports/Windows%20UI%20frameworks%20for%20winrpa%20testing.md),
+which ranks the stacks hospital software actually runs on.
 
 Each run does the following for every procedure number in `data/run_list.csv`:
 1. Double-click the app's shortcut in Explorer.
@@ -35,6 +38,12 @@ full run should end with 11 ok and 1 not found.
 | chaos 0.4, seed 31 | Lazarus | 11 / 1 / 0 | 52 | 0 | 0 | 11 | 3.5 |
 | chaos 0.4, seed 31 | Electron | 11 / 1 / 0 | 43 | 0 | 0 | 11 | 3.4 |
 | chaos 0.4, seed 31 | Delphi 13 CE | 11 / 1 / 0 | 40 | 0 | 0 | 11 | 3.7 |
+| chaos 0.3, seed 31, 2 rounds | **WPF** (.NET 10) | 22 / 2 / 0 | 65 | 0 | 0 | 22 | 6.1 |
+| chaos 0.4, seed 31, 2 rounds | WPF | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 6.5 |
+| chaos 0.3, seed 31, 2 rounds | **WebView2 over CDP** | 22 / 2 / 0 | 65 | 0 | 0 | 22 | 4.5 |
+| chaos 0.4, seed 31, 2 rounds | WebView2 over CDP | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 4.7 |
+| chaos 0.3, seed 31, 2 rounds | **WebView2 over UIA only** | 22 / 2 / 0 | 66 | 0 | 0 | 22 | 4.8 |
+| chaos 0.4, seed 31, 2 rounds | WebView2 over UIA only | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 5.0 |
 <!-- RESULTS -->
 
 The first chaos 0.4 attempt failed from Win32 row 2 on, and the later apps never got past the
@@ -83,6 +92,49 @@ The desktop recorder couldn't be tried the same way. Its hooks drop input flagge
 (`LLKHF_INJECTED`), and both a script and computer use inject their input. A desktop recording
 needs a person at the keyboard.
 
+### WPF: the tree is all there, in awkward shapes
+WPF exposes nearly every control to UIA, which still left six things to handle in
+[R/wpf.R](R/wpf.R):
+- **Rows are named after their .NET type** (`CardioSysWpf.ProcRow`), and a click at a row's centre
+  lands in the filler past the last column, which selects nothing. The adapter clicks the cell
+  named with the procedure number instead.
+- **"Record not filled" is an in-window overlay**: Text plus Buttons inside the main window, with
+  no `#32770` and no window of its own.
+- **Export PDF lives only on a menu** whose items open in a separate "Popup" window. The popup
+  fades in, and a click before the fade ends falls through to the window behind. The adapter
+  waits 0.3 s.
+- **Home is an icon-only button** with a tooltip and no UIA name. It is found as the first
+  unnamed, enabled Button on the toolbar.
+- **Owned dialogs (Save As, message boxes) sit inside the main window's UIA subtree.** A search
+  scoped to the main window can therefore match a control in the Save As dialog. In one early run
+  a Save As was left open, the next row's typing went into its file list, renamed a folder in
+  Documents, and stopped at Windows' "Confirm Folder Replace" prompt. The run was stopped, the
+  prompt was cancelled (nothing was renamed or merged), and the runner gained
+  `cis_guard_dialogs()`: it refuses to type while any dialog of the app is open, and stops on any
+  dialog that isn't on its list of known prompts. winrpa itself crashed or hung once while reading
+  that shell prompt's tree. That hasn't been reproduced or root-caused.
+- **.NET's own overwrite prompt** has the same title as the Save As ("Save report as"), so the
+  runner tells them apart by the file-name box (AutomationId `1001`), which only the Save As has.
+
+Building with `InvariantGlobalization` on made the WPF app crash at start-up, so it is off.
+
+### WebView2: two ways in, one winrpa bug
+The WebView2 build is a WinForms window (menu, status bar) hosting the Electron build's page, with
+a small `window.cis` bridge over `chrome.webview.postMessage`. That makes it a close model of
+Oracle Health PowerChart's embedded MPages and of Epic Hyperdrive.
+- **Over CDP** (`webview2`), the host starts with `--remote-debugging-port`, and the unchanged
+  Electron adapter drove it: `rpa_web_connect()` for the page, UIA for Save As and message boxes.
+- **Over UIA only** (`webview2-uia`, [R/webview2.R](R/webview2.R)), which is the realistic case
+  for a product that won't open a debugging port. Chromium maps the DOM well: element ids become
+  AutomationIds (`proc-input`, `login-btn`), labels name their inputs, table cells are DataItems
+  named by their text, and hidden views leave the tree. The in-page modal (`role="dialog"`) is a
+  UIA **Window** with no HWND, named by its text. The adapter scopes every search to the page's
+  Document element (`RootWebArea`) so it can't reach the host's native dialogs by accident.
+
+The first UIA run failed every row: winrpa refused every mouse click on the page (fix 10 below).
+After the fix, the first diagnosis was slowed by failure dumps that stopped above the page
+(fix 11).
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -97,6 +149,8 @@ needs a person at the keyboard.
 | 7 | Electron recording | A recording made on a session from `rpa_web_connect()` was emitted as `rpa_web_launch()` plus `rpa_web_goto()`, which opens a separate browser instead of the app. | `rpa_web_connect()` marks Electron sessions; scripts recorded on an attached session start with `rpa_web_connect(port = …)` and leave out the start page. |
 | 8 | Recording | `print(flow[, c("action", "value")])` failed because the flow printer needed all columns. | Column subsets print as a plain data.frame. |
 | 9 | Every desktop app | Halfway through the chaos 0.4 run, Windows put up a firewall prompt for another program (`adb.exe`, unrelated to the test). It dims the whole screen with a `Shell_SystemDim` layer. `rpa_click(method = "mouse")` clicked into that layer and returned as if it had worked: the Save button never got the click, the Save As dialog stayed open, and every later row failed at "search" after three retries, about 48 s each. | Before a mouse click, `rpa_click()` checks which window is under the click point. If it belongs to another process, winrpa brings the target forward once, then stops with an error of class `winrpa_click_covered` that names the covering window, or says a system prompt is up. The stress runner stops the run on that error instead of failing each row. |
+| 10 | WebView2 | Every mouse click on the web page was refused as "covered by another window", and the window named was the app's own main window. UIA reports page elements with the pid of `msedgewebview2.exe`, but the window under the point climbs to the host's top-level window, so item 9's pid check saw a mismatch. | `cpp_window_at_point()` also returns the pid of every window from the hit window up to its root. A click is allowed when the target's pid is in that chain, which covers content another process draws inside the app's window. A third process covering the target is still refused. |
+| 11 | WebView2, Electron | Failure dumps (`rpa_step()` and `rpa_wait_for()`) kept 3 levels of the UIA tree. Web content starts 4 levels down, so a dump from a web-hosted app showed only empty panes. | Dumps go 12 levels and 400 nodes deep, settable with `options(winrpa.debug_tree_depth, winrpa.debug_tree_nodes)`. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -142,5 +196,7 @@ Rscript stress/run_stress.R all 1 --fast --chaos 0.3 --seed 9
 Rscript stress/run_stress.R delphi 1 --fast --chaos 0.3
 Rscript stress/record_electron.R
 Rscript stress/replay_electron.R edited
+Rscript stress/run_stress.R wpf 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R webview2-uia 2 --fast --chaos 0.4 --seed 31
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

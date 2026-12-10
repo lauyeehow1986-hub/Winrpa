@@ -15,3 +15,5 @@ Win64/
 *.local
 launch/*.lnk
 *.dproj
+bin/
+obj/

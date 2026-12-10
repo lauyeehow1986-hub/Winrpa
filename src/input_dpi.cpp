@@ -972,7 +972,10 @@ void cpp_post_text(std::string hwnd_hex, std::string text) {
 }
 
 // Top-level window under a screen point, for the pre-click hit test in rpa_click(). Uses the
-// same physical-pixel coordinates as cpp_mouse_click().
+// same physical-pixel coordinates as cpp_mouse_click(). `chain_pids` lists the owning process
+// of every window from the one hit up to its top-level root: an app that embeds another
+// process's window (WebView2, CEF, a hosted out-of-process control) has its content in a child
+// window owned by that other process, so the root's pid alone would make the app cover itself.
 [[cpp11::register]]
 cpp11::writable::list cpp_window_at_point(int x, int y) {
   using namespace cpp11::literals;
@@ -994,11 +997,21 @@ cpp11::writable::list cpp_window_at_point(int x, int y) {
     std::snprintf(hex, sizeof(hex), "0x%llX",
                   static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(root)));
   }
+  std::vector<double> chain;
+  for (HWND h = hit; h != nullptr && chain.size() < 64; h = GetAncestor(h, GA_PARENT)) {
+    DWORD p = 0;
+    GetWindowThreadProcessId(h, &p);
+    if (p != 0) chain.push_back(static_cast<double>(p));
+    if (h == root) break;
+  }
+  cpp11::writable::doubles chain_pids(static_cast<R_xlen_t>(chain.size()));
+  for (std::size_t i = 0; i < chain.size(); ++i) chain_pids[static_cast<R_xlen_t>(i)] = chain[i];
   return cpp11::writable::list({
       "pid"_nm = static_cast<double>(pid),
       "hwnd"_nm = std::string(hex),
       "title"_nm = title,
-      "class_name"_nm = cls
+      "class_name"_nm = cls,
+      "chain_pids"_nm = chain_pids
   });
 #else
   (void)x;

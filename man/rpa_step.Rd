@@ -45,7 +45,10 @@ the whole screen.}
 \item{log_dir}{Folder for failure diagnostics. Defaults to
 \code{getOption("winrpa.log_dir")}, else a \code{winrpa_runs} folder in
 \code{\link[=tempdir]{tempdir()}}. Page HTML can contain personal data; treat the folder
-accordingly.}
+accordingly. The UI Automation tree is written to
+\code{getOption("winrpa.debug_tree_depth", 12)} levels and
+\code{getOption("winrpa.debug_tree_nodes", 400)} nodes, deep enough to reach
+the page inside a WebView2 or Electron window.}
 
 \item{envir}{Environment \code{expr} is evaluated in.}
 
