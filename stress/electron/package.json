@@ -1,0 +1,13 @@
+{
+  "name": "cardiosys-electron",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CardioSys prototype (synthetic data) used to stress-test winrpa",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^39.0.0"
+  }
+}
