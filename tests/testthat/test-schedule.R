@@ -99,6 +99,15 @@ test_that("rpa_schedule validates its arguments", {
   expect_gt(as.POSIXct(start, format = "%Y-%m-%dT%H:%M:%S"), Sys.time())
 })
 
+test_that("schtasks arguments are quoted for the Windows command line", {
+  expect_identical(schedule_quote_arg("/TN"), "/TN")
+  # A bare folder path must not be quoted: "\\winrpa\\" would escape the quote.
+  expect_identical(schedule_quote_arg("\\winrpa\\"), "\\winrpa\\")
+  expect_identical(schedule_quote_arg("\\winrpa\\my job"), "\"\\winrpa\\my job\"")
+  expect_identical(schedule_quote_arg("C:\\a b\\"), "\"C:\\a b\\\\\"")
+  expect_identical(schedule_quote_arg("say \"hi\""), "\"say \\\"hi\\\"\"")
+})
+
 test_that("rpa_schedule_remove dry run and rpa_schedule_list shape", {
   expect_identical(rpa_schedule_remove("job", dry_run = TRUE),
                    c("schtasks", "/Delete", "/TN", "\\winrpa\\job", "/F"))

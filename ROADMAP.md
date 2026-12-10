@@ -284,8 +284,12 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 >     limit, and appends output to a `.log` next to the script.
 >   - `rpa_schedule_list()`, `rpa_schedule_run()` and `rpa_schedule_remove()` cover the rest, and
 >     `dry_run = TRUE` returns the XML and the `schtasks` command.
->   - Tested headlessly from the generated XML. A real registration was **not** run here, because
->     it changes the machine's Task Scheduler.
+>   - Tested headlessly from the generated XML, and live once:
+>     - a daily task was registered, listed and run on demand;
+>     - it wrote its output and log, with last result 0;
+>     - it was then removed.
+>   - The live run found a quoting bug: the folder argument `"\winrpa\"` lost its closing quote. It is
+>     fixed, with a test.
 > - **RStudio addins** (`R/addin.R`, `inst/rstudio/addins.dcf`):
 >   - **Record actions (panel)** is a miniUI gadget with Start/Stop (and the hotkey), a live event
 >     count, an optional image folder, and an optional CSV loop with tick-boxes for typed values.

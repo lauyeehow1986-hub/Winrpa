@@ -99,8 +99,21 @@ schedule_user <- function() {
   if (nzchar(dom)) paste0(dom, "\\", usr) else usr
 }
 
+# Quote one command-line argument for the Windows C runtime: only when it has
+# spaces, and with trailing backslashes doubled so they cannot escape the
+# closing quote ("\\winrpa\\" would otherwise swallow it).
+schedule_quote_arg <- function(x) {
+  if (!grepl("[[:space:]\"]", x)) {
+    return(x)
+  }
+  x <- gsub("\"", "\\\"", x, fixed = TRUE)
+  x <- sub("(\\\\+)$", "\\1\\1", x)
+  paste0("\"", x, "\"")
+}
+
+
 schedule_run_schtasks <- function(args) {
-  quoted <- ifelse(grepl("[[:space:]\\\\]", args) & !grepl("^/", args), paste0("\"", args, "\""), args)
+  quoted <- vapply(args, schedule_quote_arg, character(1L), USE.NAMES = FALSE)
   out <- suppressWarnings(system2("schtasks", quoted, stdout = TRUE, stderr = TRUE))
   status <- attr(out, "status") %||% 0L
   list(status = as.integer(status), output = as.character(out))
