@@ -134,6 +134,12 @@ build_web_recorder_js <- function(redact_passwords = TRUE) {
     "  try{top=(window===window.top)&&el.ownerDocument===document&&(!el.getRootNode||el.getRootNode()===document);}catch(ex){top=false;}",
     "  if(top){",
     "    var loc=pickLocalSelector(el,document);",
+    # An id ending in a random-looking segment ("btn-x7k2qa") may be made fresh on every
+    # load; a button or link whose text is unique is found by that text instead.
+    "    if(el.id&&loc==='#'+escCss(el.id)&&/[-_][a-z0-9]{6,}$/.test(el.id)){",
+    "      var gx=textXPath(el);",
+    "      if(gx){return gx;}",
+    "    }",
     "    if(loc.indexOf(':nth-of-type(')===-1){return loc;}",
     "    var tx=textXPath(el);",
     "    return tx||loc;",
@@ -214,6 +220,15 @@ build_web_recorder_js <- function(redact_passwords = TRUE) {
     "  try{if(doc&&doc.location){urlStr=doc.location.href;}}catch(ex){}",
     "  emit({kind:'input',selector:pickDeepSelector(el),tag:el.tagName.toLowerCase(),inputType:(el.type||'').toLowerCase(),value:val,is_password:pwd,url:urlStr,ts:Date.now()});",
     "}",
+    "function seedVals(root){",
+    "  if(!root||typeof root.querySelectorAll!=='function'){return;}",
+    "  var all=root.querySelectorAll('*');",
+    "  for(var i=0;i<all.length;i++){",
+    "    var el=all[i];",
+    "    if(isEditable(el)&&!lastVals.has(el)){lastVals.set(el,readRawVal(el));}",
+    "    if(el.shadowRoot){seedVals(el.shadowRoot);}",
+    "  }",
+    "}",
     "function flushNode(root){",
     "  if(!root||typeof root.querySelectorAll!=='function'){return;}",
     "  var ed=root.querySelectorAll('input,textarea,[contenteditable],[role=\"textbox\"],[role=\"combobox\"],[role=\"searchbox\"]');",
@@ -257,6 +272,7 @@ build_web_recorder_js <- function(redact_passwords = TRUE) {
     "  try{doc=win.document;}catch(ex){return;}",
     "  if(!doc){return;}",
     "  attachedWins.add(win);",
+    "  try{seedVals(doc);}catch(ex){}",
     "  doc.addEventListener('click',function(e){",
     "    var rt=deepTarget(e);",
     "    var t=pickTarget(rt);",
@@ -559,7 +575,7 @@ rpa_web_record_stop <- function(session,
     wait_threshold_ms = wait_threshold_ms,
     redact_passwords = use_redact
   )
-  if (identical(session$browser, "electron")) {
+  if (identical(session$browser, "electron") || isFALSE(session$owns_browser)) {
     attr(rec$flow, "web_launch") <- web_launch_line(session)
     rec$script <- rpa_flow_emit(rec$flow, wait_threshold_ms = wait_threshold_ms)
   }

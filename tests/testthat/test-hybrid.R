@@ -133,6 +133,11 @@ test_that("Electron sessions get an Electron launch line and validated inputs", 
     "sess <- rpa_electron_launch(\"C:\\\\Apps\\\\Tool\\\\tool.exe\", args = c(\"--lang\", \"en\"))"
   )
   expect_identical(web_launch_line(), "sess <- rpa_web_launch(browser = \"auto\", headless = FALSE)")
+  attached <- structure(list(browser = "electron", owns_browser = FALSE, host = "127.0.0.1", port = 9233L),
+                        class = "winrpa_web_session")
+  expect_identical(web_launch_line(attached), "sess <- rpa_web_connect(port = 9233L)")
+  attached$host <- "10.0.0.5"
+  expect_identical(web_launch_line(attached), "sess <- rpa_web_connect(port = 9233L, host = \"10.0.0.5\")")
 
   f <- mk_flow("web", "click", list(list(css = "#ok")))
   attr(f, "web_launch") <- web_launch_line(app)

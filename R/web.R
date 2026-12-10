@@ -328,7 +328,14 @@ rpa_web_connect <- function(port = 9222L,
     as.integer(target_index),
     as.integer(timeout * 1000)
   )
-  structure(res, class = "winrpa_web_session")
+  sess <- structure(res, class = "winrpa_web_session")
+  # An Electron app reports itself in its user agent. Marking the session lets the recorder
+  # leave out the app's own start page and attach again instead of launching a browser.
+  ua <- tryCatch(rpa_web_eval(sess, "navigator.userAgent"), error = function(e) "")
+  if (is.character(ua) && length(ua) == 1L && grepl("Electron/", ua, fixed = TRUE)) {
+    sess$browser <- "electron"
+  }
+  sess
 }
 
 #' @rdname rpa_web_launch

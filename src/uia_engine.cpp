@@ -427,20 +427,35 @@ PatternOpResult run_pattern_action(
   return call->res;
 }
 
-// Visible top-level windows that have an owner (message boxes, Save As and
-// other modal dialogs). UI Automation lists these under their owner window
-// rather than under the desktop root.
-std::vector<HWND> owned_top_level_windows() {
-  std::vector<HWND> out;
+// Visible top-level windows. With owned_only, just those that have an owner
+// (message boxes, Save As and other modal dialogs), which UI Automation
+// usually lists under their owner window rather than under the desktop root.
+// The full list is the fallback when the desktop root cannot be enumerated
+// (this happens while another UI Automation call into a busy app is pending).
+std::vector<HWND> top_level_windows(bool owned_only) {
+  struct Ctx {
+    bool owned_only;
+    std::vector<HWND> out;
+  } ctx{owned_only, {}};
   EnumWindows(
       [](HWND h, LPARAM lp) -> BOOL {
-        if (IsWindowVisible(h) != FALSE && GetWindow(h, GW_OWNER) != nullptr) {
-          reinterpret_cast<std::vector<HWND>*>(lp)->push_back(h);
+        auto* c = reinterpret_cast<Ctx*>(lp);
+        if (IsWindowVisible(h) != FALSE &&
+            (!c->owned_only || GetWindow(h, GW_OWNER) != nullptr)) {
+          c->out.push_back(h);
         }
         return TRUE;
       },
-      reinterpret_cast<LPARAM>(&out));
-  return out;
+      reinterpret_cast<LPARAM>(&ctx));
+  return ctx.out;
+}
+
+HWND cached_hwnd(IUIAutomationElement* el) {
+  UIA_HWND raw = nullptr;
+  if (el == nullptr || FAILED(el->get_CachedNativeWindowHandle(&raw))) {
+    return nullptr;
+  }
+  return reinterpret_cast<HWND>(raw);
 }
 
 struct RawElementBag {
@@ -496,22 +511,26 @@ cpp11::writable::data_frame cpp_uia_list_windows() {
         return out;
       }
       winrpa::ComPtr<IUIAutomationElementArray> arr;
-      if (FAILED(root->FindAllBuildCache(
-              TreeScope_Children, cond.get(), cache_req.get(), arr.put())) ||
-          !arr) {
-        out.error = "Failed to enumerate top-level UIA windows.";
-        return out;
-      }
+      const bool root_ok = SUCCEEDED(root->FindAllBuildCache(
+                               TreeScope_Children, cond.get(), cache_req.get(), arr.put())) &&
+                           arr;
       int len = 0;
-      arr->get_Length(&len);
+      if (root_ok) {
+        arr->get_Length(&len);
+      }
       out.items.reserve(static_cast<std::size_t>(len > 0 ? len : 0));
+      std::vector<HWND> seen;
       for (int i = 0; i < len; ++i) {
         winrpa::ComPtr<IUIAutomationElement> el;
         if (SUCCEEDED(arr->GetElement(i, el.put())) && el) {
+          seen.push_back(winrpa::cached_hwnd(el.get()));
           out.items.push_back(winrpa::read_cached_node(el.get(), false));
         }
       }
-      for (HWND h : winrpa::owned_top_level_windows()) {
+      for (HWND h : winrpa::top_level_windows(root_ok)) {
+        if (std::find(seen.begin(), seen.end(), h) != seen.end()) {
+          continue;
+        }
         winrpa::ComPtr<IUIAutomationElement> el;
         if (SUCCEEDED(uia->ElementFromHandleBuildCache(
                 reinterpret_cast<UIA_HWND>(h), cache_req.get(), el.put())) &&
@@ -618,14 +637,13 @@ SEXP cpp_uia_find_window(
         return out;
       }
       winrpa::ComPtr<IUIAutomationElementArray> arr;
-      if (FAILED(root->FindAllBuildCache(
-              TreeScope_Children, cond.get(), cache_req.get(), arr.put())) ||
-          !arr) {
-        out.error = "Failed to enumerate top-level windows.";
-        return out;
-      }
+      const bool root_ok = SUCCEEDED(root->FindAllBuildCache(
+                               TreeScope_Children, cond.get(), cache_req.get(), arr.put())) &&
+                           arr;
       int len = 0;
-      arr->get_Length(&len);
+      if (root_ok) {
+        arr->get_Length(&len);
+      }
       winrpa::ComPtr<IUIAutomationElement> first_any;
       std::vector<HWND> owned;
       bool owned_loaded = false;
@@ -636,9 +654,10 @@ SEXP cpp_uia_find_window(
             continue;
           }
         } else {
-          // Then the owned windows (dialogs), which are not root children.
+          // Then the owned windows (dialogs), which are not root children;
+          // or every top-level window when the root could not be listed.
           if (!owned_loaded) {
-            owned = winrpa::owned_top_level_windows();
+            owned = winrpa::top_level_windows(root_ok);
             owned_loaded = true;
           }
           const std::size_t k = static_cast<std::size_t>(i - len);

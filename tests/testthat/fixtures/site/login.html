@@ -19,6 +19,8 @@
 <!-- A React-style generated id that changes on every page load. -->
 <button id="react-aria5512345-_r_9_" type="button">Get file (2 B)</button>
 <button id="ask" type="button">Confirm</button>
+<!-- An id with a random suffix, as some apps make on every load. -->
+<button id="btn-k3x9qa" type="button">Show more</button>
 <div id="out"></div>
 <div id="host"></div>
 <script>
@@ -34,6 +36,9 @@
   document.getElementById('react-aria5512345-_r_9_').addEventListener('click', download);
   document.getElementById('ask').addEventListener('click', function () {
     document.getElementById('out').textContent = confirm('Proceed?') ? 'yes' : 'no';
+  });
+  document.getElementById('btn-k3x9qa').addEventListener('click', function () {
+    document.getElementById('out').textContent = 'more';
   });
   var root = document.getElementById('host').attachShadow({ mode: 'open' });
   root.innerHTML = '<select id="inner"><option value="a">A</option><option value="b">B</option></select>';

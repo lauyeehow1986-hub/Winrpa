@@ -1144,6 +1144,12 @@ flow_truncate <- function(x, width = 44L) {
 #' @param ... Unused.
 #' @export
 format.winrpa_flow <- function(x, ...) {
+  # A column subset such as flow[, c("action", "value")] keeps the class but not the columns
+  # the summary needs; show it as a plain data.frame instead of failing.
+  if (!all(c("engine", "action", "target", "value", "secret_key", "param") %in% names(x))) {
+    class(x) <- setdiff(class(x), "winrpa_flow")
+    return(utils::capture.output(print(x)))
+  }
   n <- nrow(x)
   params <- unique(x$param[!is.na(x$param)])
   engines <- flow_engines(x)

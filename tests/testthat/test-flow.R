@@ -18,6 +18,7 @@ test_that("rpa_flow builds and validates a flow from a plain data.frame", {
   expect_true(all(is.na(f$param)))
   expect_output(print(f), "<winrpa_flow: 8 steps (web)>", fixed = TRUE)
   expect_output(print(f), "<secret WINRPA_SECRET>", fixed = TRUE)
+  expect_output(print(f[, c("action", "value")]), "action", fixed = TRUE)
 
   expect_s3_class(rpa_flow(), "winrpa_flow")
   expect_equal(nrow(rpa_flow()), 0L)

@@ -176,6 +176,10 @@ cpp_post_text <- function(hwnd_hex, text) {
   invisible(.Call(`_winrpa_cpp_post_text`, hwnd_hex, text))
 }
 
+cpp_window_at_point <- function(x, y) {
+  .Call(`_winrpa_cpp_window_at_point`, x, y)
+}
+
 cpp_shutdown_runtime <- function() {
   invisible(.Call(`_winrpa_cpp_shutdown_runtime`))
 }

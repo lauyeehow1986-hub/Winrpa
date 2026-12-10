@@ -23,6 +23,11 @@
 #'   `"middle"`).
 #' @param clicks Integer click count (`>= 1`).
 #' @param method Click dispatch strategy: `"auto"`, `"invoke"`, or `"mouse"`.
+#'   Before a mouse click, winrpa checks that the window under the click point belongs to
+#'   the target's process. If another app's window covers it (a firewall or UAC-style
+#'   prompt, a toast, a chat window), the target's window is brought forward once; if it is
+#'   still covered, the click stops with an error of class `winrpa_click_covered` instead of
+#'   clicking the wrong window. `options(winrpa.click_hit_test = FALSE)` turns the check off.
 #'
 #' @return Invisibly returns `target` for pipe chaining.
 #' @export
@@ -85,8 +90,48 @@ rpa_click <- function(target,
   }
   cx <- as.integer((info$left + info$right) %/% 2L)
   cy <- as.integer((info$top + info$bottom) %/% 2L)
+  cover <- click_cover(info, cx, cy)
+  if (!is.null(cover)) {
+    # Another app's window (a system prompt, a toast, a chat window) is on top of the click
+    # point. Bring the target's window forward once; if it is still covered, stop rather than
+    # click whatever is on top.
+    try(cpp_uia_window_focus(target$ptr), silent = TRUE)
+    Sys.sleep(0.15)
+    cover <- click_cover(info, cx, cy)
+    if (!is.null(cover)) {
+      if (identical(cover$class_name, "Shell_SystemDim")) {
+        rlang::abort(
+          sprintf(paste0(
+            "Click point (%d, %d) is behind a Windows system prompt (a firewall, UAC or ",
+            "Windows Security dialog has dimmed the screen). Answer that prompt, then try again."),
+            cx, cy),
+          class = "winrpa_click_covered", cover = cover
+        )
+      }
+      rlang::abort(
+        sprintf(paste0(
+          "Click point (%d, %d) is covered by another window: \"%s\" (class %s, pid %d). ",
+          "The target belongs to pid %d. Close or move that window and try again, use ",
+          "method = \"invoke\", or set options(winrpa.click_hit_test = FALSE) to click anyway."),
+          cx, cy, cover$title, cover$class_name, as.integer(cover$pid), as.integer(info$pid)),
+        class = "winrpa_click_covered", cover = cover
+      )
+    }
+  }
   cpp_mouse_click(cx, cy, button, clicks_int, TRUE)
   invisible(target)
+}
+
+# The window under (x, y) when it belongs to a process other than the target's, else NULL.
+# UWP hosts (ApplicationFrameWindow) and the shell's own surfaces are not counted as covering.
+click_cover <- function(info, x, y) {
+  if (isFALSE(getOption("winrpa.click_hit_test", TRUE))) return(NULL)
+  pid <- suppressWarnings(as.numeric(info$pid))
+  if (length(pid) != 1L || is.na(pid) || pid <= 0) return(NULL)
+  hit <- tryCatch(cpp_window_at_point(as.integer(x), as.integer(y)), error = function(e) NULL)
+  if (is.null(hit) || !length(hit$pid) || hit$pid <= 0 || hit$pid == pid) return(NULL)
+  if (hit$class_name %in% c("ApplicationFrameWindow", "Windows.UI.Core.CoreWindow")) return(NULL)
+  hit
 }
 
 #' Type Text Into a UI Element

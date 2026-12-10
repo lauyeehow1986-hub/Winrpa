@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -967,5 +968,42 @@ void cpp_post_text(std::string hwnd_hex, std::string text) {
   (void)hwnd_hex;
   (void)text;
   winrpa::require_windows_or_stop("cpp_post_text()");
+#endif
+}
+
+// Top-level window under a screen point, for the pre-click hit test in rpa_click(). Uses the
+// same physical-pixel coordinates as cpp_mouse_click().
+[[cpp11::register]]
+cpp11::writable::list cpp_window_at_point(int x, int y) {
+  using namespace cpp11::literals;
+#ifdef _WIN32
+  POINT pt{x, y};
+  HWND hit = WindowFromPoint(pt);
+  HWND root = hit != nullptr ? GetAncestor(hit, GA_ROOT) : nullptr;
+  if (root == nullptr) root = hit;
+  DWORD pid = 0;
+  std::string title, cls;
+  char hex[32] = {0};
+  if (root != nullptr) {
+    GetWindowThreadProcessId(root, &pid);
+    wchar_t buf[512] = {0};
+    const int n = GetWindowTextW(root, buf, 511);
+    if (n > 0) title = winrpa::wide_to_utf8(buf, n);
+    const int c = GetClassNameW(root, buf, 511);
+    if (c > 0) cls = winrpa::wide_to_utf8(buf, c);
+    std::snprintf(hex, sizeof(hex), "0x%llX",
+                  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(root)));
+  }
+  return cpp11::writable::list({
+      "pid"_nm = static_cast<double>(pid),
+      "hwnd"_nm = std::string(hex),
+      "title"_nm = title,
+      "class_name"_nm = cls
+  });
+#else
+  (void)x;
+  (void)y;
+  winrpa::require_windows_or_stop("cpp_window_at_point()");
+  return cpp11::writable::list();
 #endif
 }

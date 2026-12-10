@@ -327,6 +327,13 @@ extern "C" SEXP _winrpa_cpp_post_text(SEXP hwnd_hex, SEXP text) {
     return R_NilValue;
   END_CPP11
 }
+// input_dpi.cpp
+cpp11::writable::list cpp_window_at_point(int x, int y);
+extern "C" SEXP _winrpa_cpp_window_at_point(SEXP x, SEXP y) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_window_at_point(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y)));
+  END_CPP11
+}
 // mta_worker.cpp
 void cpp_shutdown_runtime();
 extern "C" SEXP _winrpa_cpp_shutdown_runtime() {
@@ -670,6 +677,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_top_window",                (DL_FUNC) &_winrpa_cpp_uia_top_window,                1},
     {"_winrpa_cpp_uia_window_focus",              (DL_FUNC) &_winrpa_cpp_uia_window_focus,              1},
     {"_winrpa_cpp_uia_window_state",              (DL_FUNC) &_winrpa_cpp_uia_window_state,              2},
+    {"_winrpa_cpp_window_at_point",               (DL_FUNC) &_winrpa_cpp_window_at_point,               2},
     {NULL, NULL, 0}
 };
 }

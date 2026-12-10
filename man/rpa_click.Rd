@@ -19,7 +19,12 @@ rpa_click(
 
 \item{clicks}{Integer click count (\verb{>= 1}).}
 
-\item{method}{Click dispatch strategy: \code{"auto"}, \code{"invoke"}, or \code{"mouse"}.}
+\item{method}{Click dispatch strategy: \code{"auto"}, \code{"invoke"}, or \code{"mouse"}.
+Before a mouse click, winrpa checks that the window under the click point belongs to
+the target's process. If another app's window covers it (a firewall or UAC-style
+prompt, a toast, a chat window), the target's window is brought forward once; if it is
+still covered, the click stops with an error of class \code{winrpa_click_covered} instead of
+clicking the wrong window. \code{options(winrpa.click_hit_test = FALSE)} turns the check off.}
 }
 \value{
 Invisibly returns \code{target} for pipe chaining.

@@ -134,3 +134,17 @@ test_that("live: network idle does not wait for a request that never finishes", 
   rpa_web_wait_network_idle(sess, stall_ms = 1000, timeout = 10)
   expect_lt(as.numeric(difftime(Sys.time(), started, units = "secs")), 5)
 })
+
+test_that("live: recording ignores fields filled before it started and random-suffix ids", {
+  sess <- live_browser()
+  on.exit(try(rpa_web_close(sess), silent = TRUE), add = TRUE)
+  rpa_web_type(sess, "alice", css = "#user")
+  rpa_web_record_start(sess)
+  rpa_web_click(sess, css = "#btn-k3x9qa")
+  expect_true(rpa_wait_for(function() identical(rpa_web_text(sess, css = "#out"), "more"), timeout = 5))
+  rec <- rpa_web_record_stop(sess)
+  script <- paste(rec$script, collapse = "\n")
+  expect_false(grepl("alice", script, fixed = TRUE))
+  expect_false(grepl("btn-k3x9qa", script, fixed = TRUE))
+  expect_match(script, "//button[normalize-space(.)=\\\"Show more\\\"]", fixed = TRUE)
+})

@@ -104,5 +104,11 @@ web_launch_line <- function(session = NULL) {
     }
     return(sprintf("sess <- rpa_electron_launch(%s%s)", r_quote_str(session$exe), arg_txt))
   }
+  if (!is.null(session) && isFALSE(session$owns_browser) && is.numeric(session$port) &&
+      length(session$port) == 1L && !is.na(session$port)) {
+    host <- as.character(session$host %||% "127.0.0.1")
+    host_txt <- if (identical(host, "127.0.0.1")) "" else sprintf(", host = %s", r_quote_str(host))
+    return(sprintf("sess <- rpa_web_connect(port = %dL%s)", as.integer(session$port), host_txt))
+  }
   "sess <- rpa_web_launch(browser = \"auto\", headless = FALSE)"
 }
