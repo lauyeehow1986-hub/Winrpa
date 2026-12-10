@@ -740,7 +740,19 @@ rpa_window_close <- function(target) {
   invisible(NULL)
 }
 
+# Checks the shape of a background-message target without touching Windows, so
+# a bad argument is reported as such on every platform.
+check_bg_target <- function(target) {
+  if (inherits(target, "winrpa_element")) return(invisible(TRUE))
+  if (is.character(target) && length(target) == 1L && !is.na(target) &&
+      grepl("^(0[xX])?[0-9a-fA-F]+$", trimws(target))) {
+    return(invisible(TRUE))
+  }
+  rlang::abort("'target' must be a 'winrpa_element' object or a hexadecimal HWND string.")
+}
+
 resolve_bg_hwnd <- function(target) {
+  check_bg_target(target)
   if (inherits(target, "winrpa_element")) {
     info <- cpp_uia_element_info(target$ptr)
     if (!nzchar(info$hwnd)) {
@@ -748,11 +760,7 @@ resolve_bg_hwnd <- function(target) {
     }
     return(list(hwnd = info$hwnd, info = info))
   }
-  if (is.character(target) && length(target) == 1L && !is.na(target) &&
-      grepl("^(0[xX])?[0-9a-fA-F]+$", trimws(target))) {
-    return(list(hwnd = trimws(target), info = NULL))
-  }
-  rlang::abort("'target' must be a 'winrpa_element' object or a hexadecimal HWND string.")
+  list(hwnd = trimws(target), info = NULL)
 }
 
 #' Post Non-Stealing Click or Text Messages to a Background Win32 Control
@@ -795,6 +803,7 @@ rpa_post_click <- function(target,
     rlang::abort("'x' and 'y' must be single numeric coordinates.")
   }
 
+  check_bg_target(target)
   rpa_session_check(require_interactive = FALSE)
   resolved <- resolve_bg_hwnd(target)
 
@@ -829,6 +838,7 @@ rpa_post_text <- function(target, text, secret = FALSE) {
   if (!is.logical(secret) || length(secret) != 1L || is.na(secret)) {
     rlang::abort("'secret' must be a single non-NA logical value.")
   }
+  check_bg_target(target)
   rpa_session_check(require_interactive = FALSE)
   run_post <- function() {
     resolved <- resolve_bg_hwnd(target)
