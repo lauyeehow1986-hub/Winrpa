@@ -27,11 +27,20 @@ full run should end with 11 ok and 1 not found.
 | chaos 0.3, seed 5 | Lazarus | 11 / 1 / 0 | 34 | 0 | 0 | 11 | 3.2 |
 | chaos 0.3, seed 7 | Electron | 11 / 1 / 0 | 33 | 0 | 0 | 11 | 3.3 |
 | chaos 0.3, seed 9 | Win32 | 11 / 1 / 0 | 34 (incl. 3 "replace?") | 0 | 0 | 11 | 3.0 |
-| chaos 0.3, seed 13 | **Delphi 13 CE** | 11 / 1 / 0 | 32 | 0 | 0 | 11 | 10.6 |
+| chaos 0.3, seed 13 | **Delphi 13 CE** (IDE still open) | 11 / 1 / 0 | 32 | 0 | 0 | 11 | 10.6 |
 | chaos 0.3, seed 21, `--answer-no-once` | Win32 | 11 / 1 / 0 | 40 | 1 | 0 | 11 | 3.0 |
 | chaos 0.3, seed 21, `--answer-no-once` | Lazarus | 11 / 1 / 0 | 44 | 1 | 0 | 11 | 3.3 |
 | chaos 0.3, seed 21, `--answer-no-once` | Electron | 11 / 1 / 0 | 38 | 1 | 0 | 11 | 3.3 |
+| chaos 0.4, seed 31 | Win32 | 11 / 1 / 0 | 44 | 0 | 0 | 11 | 3.1 |
+| chaos 0.4, seed 31 | Lazarus | 11 / 1 / 0 | 52 | 0 | 0 | 11 | 3.5 |
+| chaos 0.4, seed 31 | Electron | 11 / 1 / 0 | 43 | 0 | 0 | 11 | 3.4 |
+| chaos 0.4, seed 31 | Delphi 13 CE | 11 / 1 / 0 | 40 | 0 | 0 | 11 | 3.7 |
 <!-- RESULTS -->
+
+The first chaos 0.4 attempt failed from Win32 row 2 on, and the later apps never got past the
+shortcut double-click. A Windows firewall prompt for an unrelated program came up mid-run and
+dimmed the screen, and winrpa's mouse clicks went into the dimming layer (fixed, item 9 below). With the prompt answered, the same seed ran clean on all four
+builds: 179 dialogs answered, 44 PDFs, no retries.
 
 `--answer-no-once` answers **No** to the first "Record not filled" warning. The app then cancels
 the tab change, the step's check fails, and the runner retries it and answers Yes. That accounts
@@ -39,22 +48,23 @@ for the single retried step in each of those runs. The runner doesn't clear its 
 these reruns also met Windows' own "already exists. Replace it?" prompt for each PDF and answered
 Yes. The log kept for Electron shows all 11.
 
-### Delphi vs. Lazarus: same source, 3× slower to automate
+### Delphi vs. Lazarus: same source, slower UIA, small effect per row
 The Delphi build passed first time with no script changes: same UIA tree, same unnamed edits,
-same invisible TStringGrid and TSpeedButtons. But each row took 10.6 s against 3.3 s for the
-Lazarus build of the same source, and every step was slower, not just the dialogs. A probe on the
-logged-in main window (16 elements, 5 runs each) gives:
+same invisible TStringGrid and TSpeedButtons. The first Delphi run averaged 10.6 s per row against
+3.3 s for Lazarus. That run was made with the Delphi IDE still open and loading the machine, and
+at chaos 0.4 with the IDE closed Delphi averaged 3.7 s against 3.5 s. A probe on the logged-in
+main window (16 elements, 5 runs each, IDE closed) still shows the VCL answering slower:
 
 | | `rpa_find_all(main)` | `rpa_find(main, name = "Search")` | `rpa_windows()` |
 |---|---|---|---|
-| Lazarus (LCL) | 0.078 s | 0.072 s | 0.184 s |
-| Delphi (VCL) | 0.224 s | 0.210 s | 0.194 s |
+| Lazarus (LCL) | 0.020 s | 0.018 s | 0.052 s |
+| Delphi (VCL) | 0.110 s | 0.100 s | 0.052 s |
 
-Desktop-wide enumeration costs the same. Queries *inside* the VCL window are about 3× slower,
-which points to the VCL's own accessibility provider answering each property request
-cross-process. A script that re-finds controls a dozen times per step pays that each time.
-Caching (`rpa_find()` once per screen, then reuse) or a UIA cache request would cut it; winrpa
-doesn't do the latter yet.
+Desktop-wide enumeration costs the same. Queries *inside* the VCL window are about 5× slower,
+because the VCL's accessibility provider answers each property request cross-process. On this
+small form that is about 0.2 s per row. On a real Delphi CIS with hundreds of controls per
+screen it would add up, so find each control once per screen and reuse it. A UIA cache request
+would help more; winrpa doesn't make one yet.
 
 ### Recorded, not hand-written: Electron
 
