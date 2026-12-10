@@ -298,6 +298,13 @@ tabs and dialogs, and a recorder that handles flows crossing desktop and browser
 >     can be bound to shortcuts.
 >   - shiny, miniUI and rstudioapi are Suggests only. The panel server is tested with
 >     `shiny::testServer()` and a fake recorder.
+>   - Checked by hand in RStudio (R 4.5.1):
+>     - all three add-ins show under WINRPA in the Addins menu;
+>     - the panel opens in the Viewer, and Start, Stop, the image and CSV options, and Insert work;
+>     - Start recording and Stop recording and insert code also work.
+>
+>     This found a bug: with nothing recorded and the CSV loop ticked, `rpa_flow_emit()` failed
+>     in `seq_len()`. It is fixed, with a test.
 
 - Hybrid recorder: `rpa_record_start(web = sess)` also starts the DOM recorder on `sess`. When
   merging, desktop events whose `win_pid` equals `sess$pid` are dropped in favour of DOM events,

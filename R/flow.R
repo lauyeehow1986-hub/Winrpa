@@ -1032,8 +1032,9 @@ rpa_flow_emit <- function(flow,
     }
     # Each part (before / loop / after) looks its elements up afresh, so the
     # loop body re-finds them on every iteration.
-    pre <- if (min(loop) > 1L) seq_len(min(loop) - 1L) else integer()
-    post <- if (max(loop) < n) seq.int(max(loop) + 1L, n) else integer()
+    # An empty flow has an empty loop and nothing before or after it.
+    pre <- if (length(loop) > 0L && min(loop) > 1L) seq_len(min(loop) - 1L) else integer()
+    post <- if (length(loop) > 0L && max(loop) < n) seq.int(max(loop) + 1L, n) else integer()
     part <- function(idx) {
       if (length(idx) == 0L) character() else flow_body_lines(flow[idx, , drop = FALSE], wait_threshold_ms, generalize_titles, secrets, fresh = TRUE)
     }

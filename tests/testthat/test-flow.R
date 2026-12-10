@@ -295,3 +295,15 @@ test_that("rpa_secret round-trips through Windows Credential Manager", {
   expect_null(cpp_cred_read(name))
   expect_equal(rpa_secret(name, env = "WINRPA_TEST_SHADOW"), "env-value")
 })
+
+test_that("rpa_flow_emit with data handles an empty flow (nothing recorded yet)", {
+  csv <- tempfile(fileext = ".csv")
+  on.exit(unlink(csv), add = TRUE)
+  writeLines("a", csv)
+  expect_warning(
+    lines <- rpa_flow_emit(rpa_flow(), data = csv),
+    "no parameters"
+  )
+  expect_true(any(grepl("for (i in seq_len(nrow(rows)))", lines, fixed = TRUE)))
+  expect_silent(parse(text = lines))
+})
