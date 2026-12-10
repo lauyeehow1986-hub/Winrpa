@@ -7,6 +7,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <cstdint>
 #include <cstring>
 #include <queue>
@@ -320,6 +325,139 @@ HWND get_element_hwnd(IUIAutomationElement* el) {
   return IsWindow(hwnd) ? hwnd : nullptr;
 }
 
+// ---- pattern actions with a time limit -----------------------------------
+// Win32 UIA proxies carry out Invoke/Select/Toggle/Expand by sending window
+// messages to the target and waiting for the reply. When the target answers
+// the action by opening a modal dialog (a message box, a Save As dialog), the
+// reply only comes once the dialog closes, so the call blocks -- and on the
+// shared MTA worker it would block every later UIA call too, including the one
+// that should answer the dialog. Each action therefore runs on its own MTA
+// thread; after `timeout_ms` the caller gets "pending" and carries on.
+
+struct PatternOpResult {
+  bool ok = false;
+  bool pending = false;
+  std::string error;
+  std::string value;
+};
+
+namespace {
+
+struct PatternCall {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool done = false;
+  PatternOpResult res;
+  std::function<PatternOpResult(IUIAutomationElement*)> fn;
+  IUIAutomationElement* el = nullptr;
+  HMODULE module = nullptr;
+};
+
+DWORD WINAPI pattern_call_thread(LPVOID param) {
+  auto* holder = static_cast<std::shared_ptr<PatternCall>*>(param);
+  std::shared_ptr<PatternCall> call = *holder;
+  delete holder;
+  HMODULE mod = call->module;
+  const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  PatternOpResult r;
+  try {
+    r = call->fn(call->el);
+  } catch (...) {
+    r.ok = false;
+    r.error = "UI Automation action raised an exception.";
+  }
+  call->el->Release();
+  call->el = nullptr;
+  call->fn = nullptr;
+  if (SUCCEEDED(co)) {
+    CoUninitialize();
+  }
+  {
+    std::lock_guard<std::mutex> lock(call->mu);
+    call->res = std::move(r);
+    call->done = true;
+  }
+  call->cv.notify_all();
+  call.reset();
+  // The thread holds a reference on this DLL so that unloading the package
+  // while an action is still blocked cannot unmap the code it returns into.
+  if (mod != nullptr) {
+    FreeLibraryAndExitThread(mod, 0);
+  }
+  return 0;
+}
+
+}  // namespace
+
+PatternOpResult run_pattern_action(
+    IUIAutomationElement* el,
+    int timeout_ms,
+    std::function<PatternOpResult(IUIAutomationElement*)> fn) {
+  auto call = std::make_shared<PatternCall>();
+  call->fn = std::move(fn);
+  el->AddRef();
+  call->el = el;
+  GetModuleHandleExW(
+      GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+      reinterpret_cast<LPCWSTR>(&pattern_call_thread), &call->module);
+  auto* holder = new std::shared_ptr<PatternCall>(call);
+  HANDLE th = CreateThread(nullptr, 0, pattern_call_thread, holder, 0, nullptr);
+  if (th == nullptr) {
+    delete holder;
+    el->Release();
+    call->el = nullptr;
+    if (call->module != nullptr) {
+      FreeLibrary(call->module);
+    }
+    PatternOpResult r;
+    r.error = "Could not start a thread for the UI Automation action.";
+    return r;
+  }
+  CloseHandle(th);
+  std::unique_lock<std::mutex> lock(call->mu);
+  const bool finished = call->cv.wait_for(
+      lock, std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms : 1),
+      [&call] { return call->done; });
+  if (!finished) {
+    PatternOpResult r;
+    r.ok = true;
+    r.pending = true;
+    return r;
+  }
+  return call->res;
+}
+
+// Visible top-level windows. With owned_only, just those that have an owner
+// (message boxes, Save As and other modal dialogs), which UI Automation
+// usually lists under their owner window rather than under the desktop root.
+// The full list is the fallback when the desktop root cannot be enumerated
+// (this happens while another UI Automation call into a busy app is pending).
+std::vector<HWND> top_level_windows(bool owned_only) {
+  struct Ctx {
+    bool owned_only;
+    std::vector<HWND> out;
+  } ctx{owned_only, {}};
+  EnumWindows(
+      [](HWND h, LPARAM lp) -> BOOL {
+        auto* c = reinterpret_cast<Ctx*>(lp);
+        if (IsWindowVisible(h) != FALSE &&
+            (!c->owned_only || GetWindow(h, GW_OWNER) != nullptr)) {
+          c->out.push_back(h);
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&ctx));
+  return ctx.out;
+}
+
+HWND cached_hwnd(IUIAutomationElement* el) {
+  UIA_HWND raw = nullptr;
+  if (el == nullptr || FAILED(el->get_CachedNativeWindowHandle(&raw))) {
+    return nullptr;
+  }
+  return reinterpret_cast<HWND>(raw);
+}
+
 struct RawElementBag {
   std::vector<IUIAutomationElement*> ptrs;
   RawElementBag() = default;
@@ -373,18 +511,30 @@ cpp11::writable::data_frame cpp_uia_list_windows() {
         return out;
       }
       winrpa::ComPtr<IUIAutomationElementArray> arr;
-      if (FAILED(root->FindAllBuildCache(
-              TreeScope_Children, cond.get(), cache_req.get(), arr.put())) ||
-          !arr) {
-        out.error = "Failed to enumerate top-level UIA windows.";
-        return out;
-      }
+      const bool root_ok = SUCCEEDED(root->FindAllBuildCache(
+                               TreeScope_Children, cond.get(), cache_req.get(), arr.put())) &&
+                           arr;
       int len = 0;
-      arr->get_Length(&len);
+      if (root_ok) {
+        arr->get_Length(&len);
+      }
       out.items.reserve(static_cast<std::size_t>(len > 0 ? len : 0));
+      std::vector<HWND> seen;
       for (int i = 0; i < len; ++i) {
         winrpa::ComPtr<IUIAutomationElement> el;
         if (SUCCEEDED(arr->GetElement(i, el.put())) && el) {
+          seen.push_back(winrpa::cached_hwnd(el.get()));
+          out.items.push_back(winrpa::read_cached_node(el.get(), false));
+        }
+      }
+      for (HWND h : winrpa::top_level_windows(root_ok)) {
+        if (std::find(seen.begin(), seen.end(), h) != seen.end()) {
+          continue;
+        }
+        winrpa::ComPtr<IUIAutomationElement> el;
+        if (SUCCEEDED(uia->ElementFromHandleBuildCache(
+                reinterpret_cast<UIA_HWND>(h), cache_req.get(), el.put())) &&
+            el) {
           out.items.push_back(winrpa::read_cached_node(el.get(), false));
         }
       }
@@ -443,7 +593,7 @@ cpp11::writable::data_frame cpp_uia_list_windows() {
   });
 #else
   winrpa::require_windows_or_stop("cpp_uia_list_windows()");
-  return cpp11::writable::data_frame();
+  return cpp11::writable::data_frame(static_cast<SEXP>(cpp11::writable::list()));
 #endif
 }
 
@@ -487,19 +637,38 @@ SEXP cpp_uia_find_window(
         return out;
       }
       winrpa::ComPtr<IUIAutomationElementArray> arr;
-      if (FAILED(root->FindAllBuildCache(
-              TreeScope_Children, cond.get(), cache_req.get(), arr.put())) ||
-          !arr) {
-        out.error = "Failed to enumerate top-level windows.";
-        return out;
-      }
+      const bool root_ok = SUCCEEDED(root->FindAllBuildCache(
+                               TreeScope_Children, cond.get(), cache_req.get(), arr.put())) &&
+                           arr;
       int len = 0;
-      arr->get_Length(&len);
+      if (root_ok) {
+        arr->get_Length(&len);
+      }
       winrpa::ComPtr<IUIAutomationElement> first_any;
-      for (int i = 0; i < len; ++i) {
+      std::vector<HWND> owned;
+      bool owned_loaded = false;
+      for (int i = 0;; ++i) {
         winrpa::ComPtr<IUIAutomationElement> el;
-        if (FAILED(arr->GetElement(i, el.put())) || !el) {
-          continue;
+        if (i < len) {
+          if (FAILED(arr->GetElement(i, el.put())) || !el) {
+            continue;
+          }
+        } else {
+          // Then the owned windows (dialogs), which are not root children;
+          // or every top-level window when the root could not be listed.
+          if (!owned_loaded) {
+            owned = winrpa::top_level_windows(root_ok);
+            owned_loaded = true;
+          }
+          const std::size_t k = static_cast<std::size_t>(i - len);
+          if (k >= owned.size()) {
+            break;
+          }
+          if (FAILED(uia->ElementFromHandleBuildCache(
+                  reinterpret_cast<UIA_HWND>(owned[k]), cache_req.get(), el.put())) ||
+              !el) {
+            continue;
+          }
         }
         const auto info = winrpa::read_cached_node(el.get(), false);
         if (pid > 0 && info.pid != pid) {
@@ -1008,7 +1177,7 @@ cpp11::writable::data_frame cpp_uia_snapshot_tree(
   (void)max_depth;
   (void)max_nodes;
   winrpa::require_windows_or_stop("cpp_uia_snapshot_tree()");
-  return cpp11::writable::data_frame();
+  return cpp11::writable::data_frame(static_cast<SEXP>(cpp11::writable::list()));
 #endif
 }
 
@@ -1028,6 +1197,46 @@ void cpp_uia_set_focus(SEXP elem_xptr) {
 #else
   (void)elem_xptr;
   winrpa::require_windows_or_stop("cpp_uia_set_focus()");
+#endif
+}
+
+// The top-level window that contains `elem` (walking up to the first ancestor
+// with a native window handle), or NULL when there is none.
+[[cpp11::register]]
+SEXP cpp_uia_top_window(SEXP elem_xptr) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  auto found = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation* uia) -> IUIAutomationElement* {
+    winrpa::ComPtr<IUIAutomationTreeWalker> walker;
+    if (FAILED(uia->get_ControlViewWalker(walker.put())) || !walker) {
+      return nullptr;
+    }
+    el_raw->AddRef();
+    winrpa::ComPtr<IUIAutomationElement> cur(el_raw);
+    for (int depth = 0; depth < 64 && cur; ++depth) {
+      HWND h = winrpa::get_element_hwnd(cur.get());
+      if (h != nullptr) {
+        HWND root = GetAncestor(h, GA_ROOT);
+        winrpa::ComPtr<IUIAutomationElement> top;
+        if (root != nullptr &&
+            SUCCEEDED(uia->ElementFromHandle(reinterpret_cast<UIA_HWND>(root), top.put())) && top) {
+          return top.detach();
+        }
+        return nullptr;
+      }
+      winrpa::ComPtr<IUIAutomationElement> parent;
+      if (FAILED(walker->GetParentElement(cur.get(), parent.put()))) {
+        break;
+      }
+      cur = std::move(parent);
+    }
+    return nullptr;
+  });
+  return winrpa::wrap_single_element(found);
+#else
+  (void)elem_xptr;
+  winrpa::require_windows_or_stop("cpp_uia_top_window()");
+  return R_NilValue;
 #endif
 }
 
@@ -1155,28 +1364,33 @@ void cpp_uia_window_state(SEXP elem_xptr, std::string action) {
 }
 
 [[cpp11::register]]
-void cpp_uia_invoke(SEXP elem_xptr) {
+bool cpp_uia_invoke(SEXP elem_xptr, int timeout_ms) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
-  struct OpRes { bool ok = false; std::string error; };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> OpRes {
+  auto res = winrpa::run_pattern_action(el_raw, timeout_ms, [](IUIAutomationElement* el) {
+    winrpa::PatternOpResult out;
     winrpa::ComPtr<IUIAutomationInvokePattern> pat;
-    HRESULT hr = el_raw->GetCurrentPatternAs(
+    HRESULT hr = el->GetCurrentPatternAs(
         UIA_InvokePatternId, IID_IUIAutomationInvokePattern,
         reinterpret_cast<void**>(pat.put()));
     if (FAILED(hr) || !pat) {
-      return {false, "Element does not support UIA InvokePattern."};
+      out.error = "Element does not support UIA InvokePattern.";
+      return out;
     }
-    hr = pat->Invoke();
-    if (FAILED(hr)) {
-      return {false, "InvokePattern::Invoke() failed."};
+    if (FAILED(pat->Invoke())) {
+      out.error = "InvokePattern::Invoke() failed.";
+      return out;
     }
-    return {true, ""};
+    out.ok = true;
+    return out;
   });
   if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  return !res.pending;
 #else
   (void)elem_xptr;
+  (void)timeout_ms;
   winrpa::require_windows_or_stop("cpp_uia_invoke()");
+  return false;
 #endif
 }
 
@@ -1243,88 +1457,101 @@ void cpp_uia_set_value(SEXP elem_xptr, std::string value) {
 }
 
 [[cpp11::register]]
-std::string cpp_uia_toggle(SEXP elem_xptr) {
+std::string cpp_uia_toggle(SEXP elem_xptr, int timeout_ms) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
-  struct TogRes { bool ok = false; std::string error; std::string state; };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> TogRes {
+  auto res = winrpa::run_pattern_action(el_raw, timeout_ms, [](IUIAutomationElement* el) {
+    winrpa::PatternOpResult out;
     winrpa::ComPtr<IUIAutomationTogglePattern> pat;
-    HRESULT hr = el_raw->GetCurrentPatternAs(
+    HRESULT hr = el->GetCurrentPatternAs(
         UIA_TogglePatternId, IID_IUIAutomationTogglePattern,
         reinterpret_cast<void**>(pat.put()));
     if (FAILED(hr) || !pat) {
-      return {false, "Element does not support UIA TogglePattern.", ""};
+      out.error = "Element does not support UIA TogglePattern.";
+      return out;
     }
-    hr = pat->Toggle();
-    if (FAILED(hr)) {
-      return {false, "TogglePattern::Toggle() failed.", ""};
+    if (FAILED(pat->Toggle())) {
+      out.error = "TogglePattern::Toggle() failed.";
+      return out;
     }
     ToggleState st = ToggleState_Indeterminate;
     pat->get_CurrentToggleState(&st);
-    std::string s = "indeterminate";
-    if (st == ToggleState_Off) s = "off";
-    else if (st == ToggleState_On) s = "on";
-    return {true, "", s};
+    out.value = "indeterminate";
+    if (st == ToggleState_Off) out.value = "off";
+    else if (st == ToggleState_On) out.value = "on";
+    out.ok = true;
+    return out;
   });
   if (!res.ok) cpp11::stop("%s", res.error.c_str());
-  return res.state;
+  return res.pending ? std::string("pending") : res.value;
 #else
   (void)elem_xptr;
+  (void)timeout_ms;
   winrpa::require_windows_or_stop("cpp_uia_toggle()");
   return "";
 #endif
 }
 
 [[cpp11::register]]
-void cpp_uia_select(SEXP elem_xptr) {
+bool cpp_uia_select(SEXP elem_xptr, int timeout_ms) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
-  struct OpRes { bool ok = false; std::string error; };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> OpRes {
+  auto res = winrpa::run_pattern_action(el_raw, timeout_ms, [](IUIAutomationElement* el) {
+    winrpa::PatternOpResult out;
     winrpa::ComPtr<IUIAutomationSelectionItemPattern> pat;
-    HRESULT hr = el_raw->GetCurrentPatternAs(
+    HRESULT hr = el->GetCurrentPatternAs(
         UIA_SelectionItemPatternId, IID_IUIAutomationSelectionItemPattern,
         reinterpret_cast<void**>(pat.put()));
     if (FAILED(hr) || !pat) {
-      return {false, "Element does not support UIA SelectionItemPattern."};
+      out.error = "Element does not support UIA SelectionItemPattern.";
+      return out;
     }
-    hr = pat->Select();
-    if (FAILED(hr)) {
-      return {false, "SelectionItemPattern::Select() failed."};
+    if (FAILED(pat->Select())) {
+      out.error = "SelectionItemPattern::Select() failed.";
+      return out;
     }
-    return {true, ""};
+    out.ok = true;
+    return out;
   });
   if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  return !res.pending;
 #else
   (void)elem_xptr;
+  (void)timeout_ms;
   winrpa::require_windows_or_stop("cpp_uia_select()");
+  return false;
 #endif
 }
 
 [[cpp11::register]]
-void cpp_uia_expand_collapse(SEXP elem_xptr, bool expand) {
+bool cpp_uia_expand_collapse(SEXP elem_xptr, bool expand, int timeout_ms) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
-  struct OpRes { bool ok = false; std::string error; };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw, expand](IUIAutomation*) -> OpRes {
+  auto res = winrpa::run_pattern_action(el_raw, timeout_ms, [expand](IUIAutomationElement* el) {
+    winrpa::PatternOpResult out;
     winrpa::ComPtr<IUIAutomationExpandCollapsePattern> pat;
-    HRESULT hr = el_raw->GetCurrentPatternAs(
+    HRESULT hr = el->GetCurrentPatternAs(
         UIA_ExpandCollapsePatternId, IID_IUIAutomationExpandCollapsePattern,
         reinterpret_cast<void**>(pat.put()));
     if (FAILED(hr) || !pat) {
-      return {false, "Element does not support UIA ExpandCollapsePattern."};
+      out.error = "Element does not support UIA ExpandCollapsePattern.";
+      return out;
     }
-    hr = expand ? pat->Expand() : pat->Collapse();
-    if (FAILED(hr)) {
-      return {false, expand ? "Expand() failed." : "Collapse() failed."};
+    if (FAILED(expand ? pat->Expand() : pat->Collapse())) {
+      out.error = expand ? "Expand() failed." : "Collapse() failed.";
+      return out;
     }
-    return {true, ""};
+    out.ok = true;
+    return out;
   });
   if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  return !res.pending;
 #else
   (void)elem_xptr;
   (void)expand;
+  (void)timeout_ms;
   winrpa::require_windows_or_stop("cpp_uia_expand_collapse()");
+  return false;
 #endif
 }
 

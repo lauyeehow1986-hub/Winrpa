@@ -4,11 +4,30 @@
 #' `"invoke"` mode, or scrolls off-screen controls into view and re-queries the
 #' updated bounding-rectangle center before dispatching mouse click injection.
 #'
+#' In `"auto"` mode, list, data-grid and tree items are clicked with the mouse
+#' rather than invoked: for those items `InvokePattern` means "activate"
+#' (the same as a double-click), which opens the item instead of selecting it.
+#'
+#' @section Actions that open a dialog:
+#' Pattern actions (`rpa_click()` by invoke, [rpa_select()], [rpa_toggle()],
+#' [rpa_expand()], [rpa_collapse()]) wait at most
+#' `getOption("winrpa.action_timeout", 2)` seconds for the application to
+#' finish. Many applications answer a click by opening a modal dialog (a
+#' warning, a Save As dialog) and only return from the click once that dialog
+#' closes. When the time limit passes, the action is treated as delivered and
+#' winrpa carries on, so the script can find and answer the dialog with
+#' [rpa_wait_window()].
+#'
 #' @param target A `winrpa_element` object.
 #' @param button Mouse button to use when clicking (`"left"`, `"right"`, or
 #'   `"middle"`).
 #' @param clicks Integer click count (`>= 1`).
 #' @param method Click dispatch strategy: `"auto"`, `"invoke"`, or `"mouse"`.
+#'   Before a mouse click, winrpa checks that the window under the click point belongs to
+#'   the target's process. If another app's window covers it (a firewall or UAC-style
+#'   prompt, a toast, a chat window), the target's window is brought forward once; if it is
+#'   still covered, the click stops with an error of class `winrpa_click_covered` instead of
+#'   clicking the wrong window. `options(winrpa.click_hit_test = FALSE)` turns the check off.
 #'
 #' @return Invisibly returns `target` for pipe chaining.
 #' @export
@@ -29,16 +48,23 @@ rpa_click <- function(target,
   rpa_session_check()
 
   if (method == "invoke") {
-    cpp_uia_invoke(target$ptr)
+    if (!isTRUE(cpp_uia_invoke(target$ptr, action_timeout_ms()))) {
+      warn_action_pending("rpa_click()")
+    }
     return(invisible(target))
   }
 
   info <- cpp_uia_element_info(target$ptr)
   if (method == "auto" && button == "left" && clicks_int == 1L &&
-      "Invoke" %in% info$patterns) {
+      "Invoke" %in% info$patterns &&
+      !identical(info$control_type, "ListItem") &&
+      !identical(info$control_type, "DataItem") &&
+      !identical(info$control_type, "TreeItem")) {
     invoked <- tryCatch(
       {
-        cpp_uia_invoke(target$ptr)
+        if (!isTRUE(cpp_uia_invoke(target$ptr, action_timeout_ms()))) {
+          warn_action_pending("rpa_click()")
+        }
         TRUE
       },
       error = function(e) FALSE
@@ -64,8 +90,48 @@ rpa_click <- function(target,
   }
   cx <- as.integer((info$left + info$right) %/% 2L)
   cy <- as.integer((info$top + info$bottom) %/% 2L)
+  cover <- click_cover(info, cx, cy)
+  if (!is.null(cover)) {
+    # Another app's window (a system prompt, a toast, a chat window) is on top of the click
+    # point. Bring the target's window forward once; if it is still covered, stop rather than
+    # click whatever is on top.
+    try(cpp_uia_window_focus(target$ptr), silent = TRUE)
+    Sys.sleep(0.15)
+    cover <- click_cover(info, cx, cy)
+    if (!is.null(cover)) {
+      if (identical(cover$class_name, "Shell_SystemDim")) {
+        rlang::abort(
+          sprintf(paste0(
+            "Click point (%d, %d) is behind a Windows system prompt (a firewall, UAC or ",
+            "Windows Security dialog has dimmed the screen). Answer that prompt, then try again."),
+            cx, cy),
+          class = "winrpa_click_covered", cover = cover
+        )
+      }
+      rlang::abort(
+        sprintf(paste0(
+          "Click point (%d, %d) is covered by another window: \"%s\" (class %s, pid %d). ",
+          "The target belongs to pid %d. Close or move that window and try again, use ",
+          "method = \"invoke\", or set options(winrpa.click_hit_test = FALSE) to click anyway."),
+          cx, cy, cover$title, cover$class_name, as.integer(cover$pid), as.integer(info$pid)),
+        class = "winrpa_click_covered", cover = cover
+      )
+    }
+  }
   cpp_mouse_click(cx, cy, button, clicks_int, TRUE)
   invisible(target)
+}
+
+# The window under (x, y) when it belongs to a process other than the target's, else NULL.
+# UWP hosts (ApplicationFrameWindow) and the shell's own surfaces are not counted as covering.
+click_cover <- function(info, x, y) {
+  if (isFALSE(getOption("winrpa.click_hit_test", TRUE))) return(NULL)
+  pid <- suppressWarnings(as.numeric(info$pid))
+  if (length(pid) != 1L || is.na(pid) || pid <= 0) return(NULL)
+  hit <- tryCatch(cpp_window_at_point(as.integer(x), as.integer(y)), error = function(e) NULL)
+  if (is.null(hit) || !length(hit$pid) || hit$pid <= 0 || hit$pid == pid) return(NULL)
+  if (hit$class_name %in% c("ApplicationFrameWindow", "Windows.UI.Core.CoreWindow")) return(NULL)
+  hit
 }
 
 #' Type Text Into a UI Element
@@ -242,10 +308,21 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 
 #' Toggle, Select, Expand, Collapse, or Scroll a UI Element
 #'
-#' @param target A `winrpa_element` object.
+#' These use UI Automation patterns, which work on background windows. Each
+#' waits at most `getOption("winrpa.action_timeout", 2)` seconds and then warns
+#' (class `"winrpa_action_pending"`) and carries on: see the "Actions that open
+#' a dialog" section of [rpa_click()].
 #'
-#' @return `rpa_toggle()` returns the updated toggle state (`"off"`, `"on"`, or
-#'   `"indeterminate"`); the other actions invisibly return `target`.
+#' @param target A `winrpa_element` object.
+#' @param method For `rpa_select()`: `"pattern"` uses `SelectionItemPattern`;
+#'   `"mouse"` brings the window to the front and clicks the item; `"auto"`
+#'   (the default) clicks tab items that are on screen and uses the pattern for
+#'   everything else, because a tab change often opens a validation dialog
+#'   and the pattern call does not return until that dialog closes.
+#'
+#' @return `rpa_toggle()` returns the updated toggle state (`"off"`, `"on"`,
+#'   `"indeterminate"`, or `"pending"` when the application did not answer in
+#'   time); the other actions invisibly return `target`.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' wins <- rpa_windows()
@@ -253,15 +330,38 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 rpa_toggle <- function(target) {
   assert_element(target)
   rpa_session_check()
-  cpp_uia_toggle(target$ptr)
+  state <- cpp_uia_toggle(target$ptr, action_timeout_ms())
+  if (identical(state, "pending")) {
+    warn_action_pending("rpa_toggle()")
+  }
+  state
 }
 
 #' @rdname rpa_toggle
 #' @export
-rpa_select <- function(target) {
+rpa_select <- function(target, method = c("auto", "pattern", "mouse")) {
   assert_element(target)
+  method <- match.arg(method)
   rpa_session_check()
-  cpp_uia_select(target$ptr)
+  if (method == "auto") {
+    # Changing tab often runs validation that opens a modal dialog, and the
+    # UIA tab-select call only returns once that dialog closes. A mouse click
+    # (what a user does) returns at once, so tabs on screen are clicked.
+    info <- cpp_uia_element_info(target$ptr)
+    on_screen <- isTRUE(info$right > info$left && info$bottom > info$top)
+    method <- if (identical(info$control_type, "TabItem") && on_screen) "mouse" else "pattern"
+  }
+  if (method == "mouse") {
+    top <- cpp_uia_top_window(target$ptr)
+    if (!is.null(top)) {
+      try(cpp_uia_window_focus(top), silent = TRUE)
+    }
+    rpa_click(target, method = "mouse")
+    return(invisible(target))
+  }
+  if (!isTRUE(cpp_uia_select(target$ptr, action_timeout_ms()))) {
+    warn_action_pending("rpa_select()")
+  }
   invisible(target)
 }
 
@@ -270,7 +370,9 @@ rpa_select <- function(target) {
 rpa_expand <- function(target) {
   assert_element(target)
   rpa_session_check()
-  cpp_uia_expand_collapse(target$ptr, TRUE)
+  if (!isTRUE(cpp_uia_expand_collapse(target$ptr, TRUE, action_timeout_ms()))) {
+    warn_action_pending("rpa_expand()")
+  }
   invisible(target)
 }
 
@@ -279,7 +381,9 @@ rpa_expand <- function(target) {
 rpa_collapse <- function(target) {
   assert_element(target)
   rpa_session_check()
-  cpp_uia_expand_collapse(target$ptr, FALSE)
+  if (!isTRUE(cpp_uia_expand_collapse(target$ptr, FALSE, action_timeout_ms()))) {
+    warn_action_pending("rpa_collapse()")
+  }
   invisible(target)
 }
 
@@ -390,6 +494,50 @@ rpa_mouse_click <- function(x = NULL,
     button,
     as.integer(clicks),
     has_x
+  )
+  invisible(NULL)
+}
+
+#' Drag the mouse from one point to another
+#'
+#' Presses `button` at `(x1, y1)`, moves to `(x2, y2)` in `steps`
+#' interpolated moves, then releases. Use it for sliders, drag-and-drop,
+#' window resizing and text selection, which a move plus a click cannot
+#' reproduce. The button is always released, even if the kill-switch
+#' (`Ctrl+Alt+F12`) or an interrupt stops the drag midway.
+#'
+#' @param x1,y1 Start point in screen pixels (VirtualDesk coordinates).
+#' @param x2,y2 End point in screen pixels.
+#' @param button Mouse button (`"left"`, `"right"`, or `"middle"`).
+#' @param steps Number of intermediate moves (at least 1).
+#' @param step_ms Pause in milliseconds between moves.
+#'
+#' @return Invisibly `NULL`.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' rpa_mouse_drag(400, 300, 600, 300)
+rpa_mouse_drag <- function(x1, y1, x2, y2,
+                           button = c("left", "right", "middle"),
+                           steps = 20L,
+                           step_ms = 10L) {
+  button <- match.arg(button)
+  coords <- list(x1 = x1, y1 = y1, x2 = x2, y2 = y2)
+  for (nm in names(coords)) {
+    v <- coords[[nm]]
+    if (!is.numeric(v) || length(v) != 1L || is.na(v)) {
+      rlang::abort(sprintf("'%s' must be a single numeric coordinate.", nm))
+    }
+  }
+  if (!is.numeric(steps) || length(steps) != 1L || is.na(steps) || steps < 1) {
+    rlang::abort("'steps' must be a positive integer.")
+  }
+  if (!is.numeric(step_ms) || length(step_ms) != 1L || is.na(step_ms) || step_ms < 0) {
+    rlang::abort("'step_ms' must be a non-negative number.")
+  }
+  rpa_session_check()
+  cpp_mouse_drag(
+    as.integer(x1), as.integer(y1), as.integer(x2), as.integer(y2),
+    button, as.integer(steps), as.integer(step_ms)
   )
   invisible(NULL)
 }
@@ -592,7 +740,19 @@ rpa_window_close <- function(target) {
   invisible(NULL)
 }
 
+# Checks the shape of a background-message target without touching Windows, so
+# a bad argument is reported as such on every platform.
+check_bg_target <- function(target) {
+  if (inherits(target, "winrpa_element")) return(invisible(TRUE))
+  if (is.character(target) && length(target) == 1L && !is.na(target) &&
+      grepl("^(0[xX])?[0-9a-fA-F]+$", trimws(target))) {
+    return(invisible(TRUE))
+  }
+  rlang::abort("'target' must be a 'winrpa_element' object or a hexadecimal HWND string.")
+}
+
 resolve_bg_hwnd <- function(target) {
+  check_bg_target(target)
   if (inherits(target, "winrpa_element")) {
     info <- cpp_uia_element_info(target$ptr)
     if (!nzchar(info$hwnd)) {
@@ -600,11 +760,7 @@ resolve_bg_hwnd <- function(target) {
     }
     return(list(hwnd = info$hwnd, info = info))
   }
-  if (is.character(target) && length(target) == 1L && !is.na(target) &&
-      grepl("^(0[xX])?[0-9a-fA-F]+$", trimws(target))) {
-    return(list(hwnd = trimws(target), info = NULL))
-  }
-  rlang::abort("'target' must be a 'winrpa_element' object or a hexadecimal HWND string.")
+  list(hwnd = trimws(target), info = NULL)
 }
 
 #' Post Non-Stealing Click or Text Messages to a Background Win32 Control
@@ -647,6 +803,7 @@ rpa_post_click <- function(target,
     rlang::abort("'x' and 'y' must be single numeric coordinates.")
   }
 
+  check_bg_target(target)
   rpa_session_check(require_interactive = FALSE)
   resolved <- resolve_bg_hwnd(target)
 
@@ -681,6 +838,7 @@ rpa_post_text <- function(target, text, secret = FALSE) {
   if (!is.logical(secret) || length(secret) != 1L || is.na(secret)) {
     rlang::abort("'secret' must be a single non-NA logical value.")
   }
+  check_bg_target(target)
   rpa_session_check(require_interactive = FALSE)
   run_post <- function() {
     resolved <- resolve_bg_hwnd(target)
@@ -697,4 +855,31 @@ rpa_post_text <- function(target, text, secret = FALSE) {
     run_post()
   }
   invisible(target)
+}
+
+# Milliseconds a UIA pattern action may block before winrpa treats it as
+# delivered (the target is most likely showing a modal dialog).
+action_timeout_ms <- function() {
+  t <- getOption("winrpa.action_timeout", 2)
+  if (!is.numeric(t) || length(t) != 1L || is.na(t) || t <= 0) {
+    rlang::abort("Option 'winrpa.action_timeout' must be a positive number of seconds.")
+  }
+  as.integer(ceiling(t * 1000))
+}
+
+warn_action_pending <- function(what) {
+  rlang::warn(
+    c(
+      sprintf(
+        "%s did not finish within %s s; carrying on.",
+        what, format(action_timeout_ms() / 1000)
+      ),
+      i = "The application is probably showing a modal dialog.",
+      i = paste(
+        "Until that dialog closes, UI Automation calls into the application from",
+        "this R session can stall. Use `method = \"mouse\"` for steps that open dialogs."
+      )
+    ),
+    class = "winrpa_action_pending"
+  )
 }

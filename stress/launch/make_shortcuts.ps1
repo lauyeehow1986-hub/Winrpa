@@ -1,0 +1,45 @@
+# Writes desktop-style shortcuts for the CardioSys test apps into this folder, so the stress
+# runner can start each app the way a user does: double-click its icon in Explorer.
+#   powershell -ExecutionPolicy Bypass -File stress\launch\make_shortcuts.ps1 -Chaos 0.4 -Seed 7 -Fast
+param(
+  [double]$Chaos = 0.2,
+  [int]$Seed = 0,
+  [switch]$Fast,
+  [int]$Port = 9233
+)
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $here
+
+$common = @('--chaos', $Chaos.ToString([Globalization.CultureInfo]::InvariantCulture))
+if ($Seed -ne 0) { $common += @('--seed', "$Seed") }
+if ($Fast) { $common += '--fast' }
+
+# Delphi output folder depends on the platform/config chosen in the IDE.
+$delphi = @('Win32\Release', 'Win32\Debug', 'Win64\Release', 'Win64\Debug', '.') |
+  ForEach-Object { Join-Path "$root\pascal" "$_\CardioSysDelphi.exe" } |
+  Where-Object { Test-Path $_ } | Select-Object -First 1
+
+$apps = @(
+  @{ Name = 'CardioSys Electron'; Exe = "$root\electron\node_modules\electron\dist\electron.exe"
+     Args = @("`"$root\electron`"", "--remote-debugging-port=$Port") + $common; Dir = "$root\electron" },
+  @{ Name = 'CardioSys Win32'; Exe = "$root\win32\cardiosys-win32.exe"; Args = $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Pascal'; Exe = "$root\pascal\cardiosys-pascal.exe"; Args = $common; Dir = "$root\pascal" },
+  @{ Name = 'CardioSys Delphi'; Exe = $delphi; Args = $common; Dir = "$root\pascal" }
+)
+
+$shell = New-Object -ComObject WScript.Shell
+foreach ($a in $apps) {
+  $path = Join-Path $here ($a.Name + '.lnk')
+  if (-not $a.Exe -or -not (Test-Path $a.Exe)) {
+    if (Test-Path $path) { Remove-Item $path }
+    Write-Output "skip  $($a.Name) (not built)"
+    continue
+  }
+  $lnk = $shell.CreateShortcut($path)
+  $lnk.TargetPath = $a.Exe
+  $lnk.Arguments = ($a.Args -join ' ')
+  $lnk.WorkingDirectory = $a.Dir
+  $lnk.Save()
+  Write-Output "wrote $($a.Name).lnk  $($lnk.Arguments)"
+}

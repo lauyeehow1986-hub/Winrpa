@@ -10,7 +10,7 @@
 \usage{
 rpa_toggle(target)
 
-rpa_select(target)
+rpa_select(target, method = c("auto", "pattern", "mouse"))
 
 rpa_expand(target)
 
@@ -20,13 +20,23 @@ rpa_scroll_into_view(target)
 }
 \arguments{
 \item{target}{A \code{winrpa_element} object.}
+
+\item{method}{For \code{rpa_select()}: \code{"pattern"} uses \code{SelectionItemPattern};
+\code{"mouse"} brings the window to the front and clicks the item; \code{"auto"}
+(the default) clicks tab items that are on screen and uses the pattern for
+everything else, because a tab change often opens a validation dialog
+and the pattern call does not return until that dialog closes.}
 }
 \value{
-\code{rpa_toggle()} returns the updated toggle state (\code{"off"}, \code{"on"}, or
-\code{"indeterminate"}); the other actions invisibly return \code{target}.
+\code{rpa_toggle()} returns the updated toggle state (\code{"off"}, \code{"on"},
+\code{"indeterminate"}, or \code{"pending"} when the application did not answer in
+time); the other actions invisibly return \code{target}.
 }
 \description{
-Toggle, Select, Expand, Collapse, or Scroll a UI Element
+These use UI Automation patterns, which work on background windows. Each
+waits at most \code{getOption("winrpa.action_timeout", 2)} seconds and then warns
+(class \code{"winrpa_action_pending"}) and carries on: see the "Actions that open
+a dialog" section of \code{\link[=rpa_click]{rpa_click()}}.
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}

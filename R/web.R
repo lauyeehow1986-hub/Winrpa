@@ -222,6 +222,17 @@ print.winrpa_web_element <- function(x, ...) {
 #' @param target_index 1-based page target index to attach to in
 #'   `rpa_web_connect()`.
 #' @param timeout Numeric connection timeout in seconds.
+#' @param profile Optional path to a persistent browser profile directory
+#'   (created if missing). Logins, cookies and local storage survive between
+#'   runs and the folder is never deleted. Use a dedicated folder: Chrome 136+
+#'   refuses remote debugging on the default profile, and pointing automation
+#'   at your everyday profile exposes all of its sessions. `NULL` (default)
+#'   uses a throwaway temporary profile that is removed on close.
+#' @param downloads Optional directory for downloads (created if missing);
+#'   see [rpa_web_download_dir()] and [rpa_web_wait_download()].
+#' @param dialogs How JavaScript dialogs are answered; see
+#'   [rpa_web_dialog_policy()]. `"auto"` (default) accepts `alert()` and
+#'   `beforeunload` but dismisses `confirm()` and `prompt()`.
 #' @param session A `winrpa_web_session` object.
 #'
 #' @return `rpa_web_launch()` and `rpa_web_connect()` return a
@@ -235,7 +246,11 @@ rpa_web_launch <- function(browser = c("auto", "edge", "chrome"),
                            url = "about:blank",
                            port = NULL,
                            args = character(),
-                           timeout = 15) {
+                           timeout = 15,
+                           profile = NULL,
+                           downloads = NULL,
+                           dialogs = c("auto", "accept", "dismiss")) {
+  dialogs <- match.arg(dialogs)
   if (identical(browser, c("auto", "edge", "chrome"))) {
     browser <- "auto"
   }
@@ -258,6 +273,8 @@ rpa_web_launch <- function(browser = c("auto", "edge", "chrome"),
     rlang::abort("'timeout' must be a positive numeric timeout.")
   }
 
+  profile_dir <- web_validate_profile(profile)
+
   rpa_session_check(require_interactive = FALSE)
   res <- cpp_cdp_launch(
     browser,
@@ -265,9 +282,24 @@ rpa_web_launch <- function(browser = c("auto", "edge", "chrome"),
     url,
     if (is.null(port)) 0L else as.integer(port),
     args,
-    as.integer(timeout * 1000)
+    as.integer(timeout * 1000),
+    profile_dir,
+    FALSE
   )
-  structure(res, class = "winrpa_web_session")
+  sess <- structure(res, class = "winrpa_web_session")
+  if (!identical(dialogs, "auto")) {
+    rpa_web_dialog_policy(sess, dialogs)
+  }
+  if (!is.null(downloads)) {
+    tryCatch(
+      rpa_web_download_dir(sess, downloads),
+      error = function(e) {
+        rpa_web_close(sess)
+        rlang::abort(conditionMessage(e))
+      }
+    )
+  }
+  sess
 }
 
 #' @rdname rpa_web_launch
@@ -296,7 +328,14 @@ rpa_web_connect <- function(port = 9222L,
     as.integer(target_index),
     as.integer(timeout * 1000)
   )
-  structure(res, class = "winrpa_web_session")
+  sess <- structure(res, class = "winrpa_web_session")
+  # An Electron app reports itself in its user agent. Marking the session lets the recorder
+  # leave out the app's own start page and attach again instead of launching a browser.
+  ua <- tryCatch(rpa_web_eval(sess, "navigator.userAgent"), error = function(e) "")
+  if (is.character(ua) && length(ua) == 1L && grepl("Electron/", ua, fixed = TRUE)) {
+    sess$browser <- "electron"
+  }
+  sess
 }
 
 #' @rdname rpa_web_launch
@@ -327,6 +366,11 @@ rpa_web_close <- function(session) {
 #'   active HTTP/XHR/fetch requests for `rpa_web_wait_network_idle()`.
 #' @param max_inflight Maximum tolerated in-flight network requests to consider
 #'   network idle (default `0L`).
+#' @param stall_ms For `rpa_web_wait_network_idle()`: after this many
+#'   milliseconds with no network activity at all, the page counts as idle even
+#'   if requests are still open. Analytics beacons, long polling and streamed
+#'   responses can stay open for minutes, so without this the wait would time
+#'   out on such sites. Use `Inf` to require every request to finish.
 #' @param timeout Maximum wait time in seconds.
 #' @param interval Polling interval in seconds.
 #'
@@ -334,8 +378,8 @@ rpa_web_close <- function(session) {
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_goto(s, "about:blank")
+#' rpa_web_close(s)
 rpa_web_goto <- function(session,
                          url,
                          wait = c("load", "domcontentloaded", "none"),
@@ -417,7 +461,8 @@ rpa_web_wait_network_idle <- function(session,
                                       idle_ms = 500L,
                                       max_inflight = 0L,
                                       timeout = 15,
-                                      interval = 0.05) {
+                                      interval = 0.05,
+                                      stall_ms = 3000) {
   assert_web_session(session)
   if (!is.numeric(idle_ms) || length(idle_ms) != 1L || is.na(idle_ms) || idle_ms < 0) {
     rlang::abort("'idle_ms' must be a non-negative integer.")
@@ -425,6 +470,10 @@ rpa_web_wait_network_idle <- function(session,
   if (!is.numeric(max_inflight) || length(max_inflight) != 1L || is.na(max_inflight) || max_inflight < 0) {
     rlang::abort("'max_inflight' must be a non-negative integer.")
   }
+  if (!is.numeric(stall_ms) || length(stall_ms) != 1L || is.na(stall_ms) || stall_ms < 0) {
+    rlang::abort("'stall_ms' must be a non-negative number (or Inf).")
+  }
+  stall_ms <- max(as.numeric(stall_ms), as.numeric(idle_ms))
   rpa_session_check(require_interactive = FALSE)
 
   s0 <- cpp_cdp_event_state(session$ptr)
@@ -443,6 +492,11 @@ rpa_web_wait_network_idle <- function(session,
         }
         if (st$in_flight <= as.integer(max_inflight) &&
             st$ms_since_net_activity >= as.numeric(idle_ms)) {
+          return(TRUE)
+        }
+        # Requests still open but nothing has started or finished for a
+        # while: they are long-lived (beacons, long polls), not page loading.
+        if (st$ms_since_net_activity >= stall_ms) {
           return(TRUE)
         }
         NULL
@@ -488,9 +542,9 @@ rpa_web_wait_network_idle <- function(session,
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_goto(s, "about:blank")
 #' rpa_web_find(s, css = "body")
+#' rpa_web_close(s)
 rpa_web_find <- function(session, css = NULL, xpath = NULL, index = 1L) {
   spec <- validate_web_selector(css, xpath)
   if (!is.numeric(index) || length(index) != 1L || is.na(index) || index < 1) {
@@ -590,6 +644,17 @@ rpa_web_wait_selector <- function(session,
 #' @param xpath Optional XPath selector when `target` is a `winrpa_web_session`.
 #' @param button Mouse button (`"left"`, `"right"`, or `"middle"`).
 #' @param clicks Positive integer click count.
+#' @param wait_navigation Logical scalar; when `TRUE`, `rpa_web_click()` waits
+#'   for the top-level page load the click triggers (link, submit button).
+#' @param timeout Navigation wait timeout in seconds for `wait_navigation`.
+#' @param wait Seconds to auto-wait for the element to become actionable
+#'   before acting. `rpa_web_click()` waits until the element exists, is
+#'   visible, enabled (not `disabled` / `aria-disabled`), has stopped moving
+#'   and is not covered by another element (overlay, spinner, cookie banner).
+#'   `rpa_web_type()` waits until it exists, is visible, enabled and not
+#'   read-only. Use `0` for a single check.
+#' @param force Logical; skip the actionability checks (except existence) and
+#'   act immediately, as earlier winrpa versions did.
 #' @param text Character scalar to insert via `Input.insertText`.
 #' @param clear Logical scalar; if `TRUE`, clears existing input value before
 #'   inserting `text`.
@@ -611,29 +676,28 @@ rpa_web_wait_selector <- function(session,
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' s <- rpa_web_launch(headless = TRUE)
-#' on.exit(rpa_web_close(s), add = TRUE)
 #' rpa_web_eval(s, "1 + 1")
+#' rpa_web_close(s)
 rpa_web_click <- function(target,
                           css = NULL,
                           xpath = NULL,
                           button = c("left", "right", "middle"),
-                          clicks = 1L) {
+                          clicks = 1L,
+                          wait_navigation = FALSE,
+                          timeout = 15,
+                          wait = 10,
+                          force = FALSE) {
   button <- match.arg(button)
   if (!is.numeric(clicks) || length(clicks) != 1L || is.na(clicks) || clicks < 1) {
     rlang::abort("'clicks' must be a positive integer.")
   }
+  validate_wait_navigation(wait_navigation, timeout)
+  validate_actionability_args(wait, force)
   el <- resolve_web_target(target, css, xpath)
   rpa_session_check(require_interactive = FALSE)
 
-  loc_js <- build_locate_js(el$by, el$selector, el$index)
-  coords_js <- sprintf(
-    "(function(){var el=%s;if(!el)return null;var ox=0,oy=0,win=el.ownerDocument?el.ownerDocument.defaultView:null;while(win&&win!==window&&win.frameElement){win.frameElement.scrollIntoView({block:'center',inline:'center',behavior:'instant'});var fr=win.frameElement.getBoundingClientRect();ox+=fr.left;oy+=fr.top;win=win.parent;}el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});var r=el.getBoundingClientRect();return {x:ox+r.left+r.width/2,y:oy+r.top+r.height/2,w:r.width,h:r.height};})()",
-    loc_js
-  )
-  coords <- cdp_eval_raw(el$session, coords_js)$value
-  if (is.null(coords)) {
-    rlang::abort(sprintf("Web element (%s=\"%s\") was not found in the DOM.", el$by, el$selector))
-  }
+  coords <- web_wait_actionable(el, wait = wait, mode = if (isTRUE(force)) "exists" else "click")
+  nav0 <- if (isTRUE(wait_navigation)) cpp_cdp_event_state(el$session$ptr) else NULL
 
   px <- as.numeric(coords$x)
   py <- as.numeric(coords$y)
@@ -662,6 +726,313 @@ rpa_web_click <- function(target,
       )
     )
   }
+  if (!is.null(nav0)) {
+    wait_for_navigation_since(el$session, nav0, timeout)
+  }
+  invisible(target)
+}
+
+validate_actionability_args <- function(wait, force) {
+  if (!is.numeric(wait) || length(wait) != 1L || is.na(wait) || wait < 0) {
+    rlang::abort("'wait' must be a non-negative number of seconds.")
+  }
+  if (!is.logical(force) || length(force) != 1L || is.na(force)) {
+    rlang::abort("'force' must be a single non-NA logical value.")
+  }
+  invisible(TRUE)
+}
+
+# JavaScript actionability probe. Scrolls the element into view and returns
+# {s: status, x, y, w, h} in top-level viewport coordinates (iframe offsets
+# added). Status is "ok", "missing", "hidden", "disabled", "readonly" or
+# "covered:<tag>". `mode` is "exists", "click" (adds the hit test) or "type"
+# (adds the read-only check).
+build_actionability_js <- function(loc_js, mode) {
+  checks <- switch(
+    mode,
+    exists = "",
+    click = paste0(
+      "if(!vis)return R('hidden');if(dis)return R('disabled');",
+      "var root=el.getRootNode?el.getRootNode():doc;",
+      "if(!root||!root.elementFromPoint)root=doc;",
+      "var hit=root.elementFromPoint(lx,ly);",
+      "if(hit){var n=hit,ok=false;while(n){if(n===el){ok=true;break;}",
+      "n=n.parentNode||n.host||null;}",
+      "if(!ok&&!el.contains(hit))return R('covered:'+hit.tagName.toLowerCase()+",
+      "(hit.id?'#'+hit.id:''));}"
+    ),
+    type = paste0(
+      "if(!vis)return R('hidden');if(dis)return R('disabled');",
+      "if(el.readOnly===true)return R('readonly');"
+    )
+  )
+  paste0(
+    "(function(){var el=", loc_js, ";if(!el)return {s:'missing'};",
+    "var doc=el.ownerDocument||document,ox=0,oy=0,",
+    "win=doc.defaultView;",
+    "while(win&&win!==window&&win.frameElement){",
+    "win.frameElement.scrollIntoView({block:'center',inline:'center',behavior:'instant'});",
+    "var fr=win.frameElement.getBoundingClientRect();ox+=fr.left;oy+=fr.top;win=win.parent;}",
+    "if(el.scrollIntoView)el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});",
+    "var r=el.getBoundingClientRect(),lx=r.left+r.width/2,ly=r.top+r.height/2;",
+    "function R(s){return {s:s,x:ox+lx,y:oy+ly,w:r.width,h:r.height};}",
+    "var cs=(doc.defaultView||window).getComputedStyle(el);",
+    "var vis=r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none';",
+    "var dis=(el.matches&&el.matches(':disabled'))||",
+    "(el.getAttribute&&el.getAttribute('aria-disabled')==='true');",
+    checks,
+    "return R('ok');})()"
+  )
+}
+
+web_actionability_message <- function(status) {
+  if (startsWith(status, "covered:")) {
+    return(sprintf("is covered by another element (%s)", sub("^covered:", "", status)))
+  }
+  switch(
+    status,
+    missing = "was not found in the DOM",
+    hidden = "is not visible",
+    disabled = "is disabled",
+    readonly = "is read-only",
+    moving = "is still moving (animating)",
+    status
+  )
+}
+
+# Polls the actionability probe until the element is ready. For clicks the
+# element must also report the same box on two consecutive polls (stable).
+web_wait_actionable <- function(el, wait, mode = c("click", "type", "exists")) {
+  mode <- match.arg(mode)
+  js <- build_actionability_js(build_locate_js(el$by, el$selector, el$index), mode)
+  last <- "missing"
+  prev <- NULL
+  probe <- function() {
+    res <- cdp_eval_raw(el$session, js)$value
+    st <- as.character(res$s %||% "missing")
+    if (!identical(st, "ok")) {
+      last <<- st
+      prev <<- NULL
+      return(NULL)
+    }
+    box <- c(as.numeric(res$x), as.numeric(res$y), as.numeric(res$w), as.numeric(res$h))
+    if (identical(mode, "click") && wait > 0) {
+      stable <- !is.null(prev) && all(abs(box - prev) <= 1)
+      prev <<- box
+      if (!stable) {
+        last <<- "moving"
+        return(NULL)
+      }
+    }
+    res
+  }
+  tryCatch(
+    rpa_wait_for(
+      probe,
+      timeout = wait,
+      interval = 0.05,
+      label = sprintf("web element (%s=\"%s\") to be actionable", el$by, el$selector)
+    ),
+    error = function(e) {
+      if (!grepl("^Timed out", conditionMessage(e))) {
+        stop(e)
+      }
+      hint <- if (identical(last, "missing") || identical(mode, "exists")) {
+        ""
+      } else {
+        " Pass force = TRUE to skip the actionability checks."
+      }
+      rlang::abort(sprintf(
+        "Web element (%s=\"%s\") %s after waiting %.1fs.%s",
+        el$by, el$selector, web_actionability_message(last), wait, hint
+      ))
+    }
+  )
+}
+
+validate_wait_navigation <- function(wait_navigation, timeout) {
+  if (!is.logical(wait_navigation) || length(wait_navigation) != 1L || is.na(wait_navigation)) {
+    rlang::abort("'wait_navigation' must be a single non-NA logical value.")
+  }
+  if (!is.numeric(timeout) || length(timeout) != 1L || is.na(timeout) || timeout <= 0) {
+    rlang::abort("'timeout' must be a positive numeric timeout.")
+  }
+  invisible(TRUE)
+}
+
+# Waits until a top-level page load completes after the event-state snapshot
+# `s0` (taken immediately before the triggering click / key press), so replay
+# never races a stale `document.readyState == "complete"` from the old page.
+wait_for_navigation_since <- function(session, s0, timeout) {
+  rpa_wait_for(
+    function() {
+      cur <- cpp_cdp_event_state(session$ptr)
+      if (cur$load_seq > s0$load_seq) TRUE else NULL
+    },
+    timeout = timeout,
+    interval = 0.03,
+    label = "page navigation triggered by web action"
+  )
+  invisible(session)
+}
+
+web_key_spec <- function(key) {
+  specs <- list(
+    Enter = list(code = "Enter", vk = 13L, text = "\r"),
+    Tab = list(code = "Tab", vk = 9L, text = ""),
+    Escape = list(code = "Escape", vk = 27L, text = ""),
+    Backspace = list(code = "Backspace", vk = 8L, text = ""),
+    Delete = list(code = "Delete", vk = 46L, text = ""),
+    Space = list(code = "Space", vk = 32L, text = " ", key = " "),
+    ArrowUp = list(code = "ArrowUp", vk = 38L, text = ""),
+    ArrowDown = list(code = "ArrowDown", vk = 40L, text = ""),
+    ArrowLeft = list(code = "ArrowLeft", vk = 37L, text = ""),
+    ArrowRight = list(code = "ArrowRight", vk = 39L, text = ""),
+    Home = list(code = "Home", vk = 36L, text = ""),
+    End = list(code = "End", vk = 35L, text = ""),
+    PageUp = list(code = "PageUp", vk = 33L, text = ""),
+    PageDown = list(code = "PageDown", vk = 34L, text = "")
+  )
+  aliases <- c(enter = "Enter", return = "Enter", tab = "Tab", esc = "Escape",
+               escape = "Escape", backspace = "Backspace", delete = "Delete",
+               space = "Space", up = "ArrowUp", down = "ArrowDown",
+               left = "ArrowLeft", right = "ArrowRight", arrowup = "ArrowUp",
+               arrowdown = "ArrowDown", arrowleft = "ArrowLeft",
+               arrowright = "ArrowRight", home = "Home", end = "End",
+               pageup = "PageUp", pagedown = "PageDown")
+  canon <- aliases[[tolower(key)]] %||% NA_character_
+  if (is.na(canon)) {
+    rlang::abort(sprintf(
+      "Unsupported key '%s'. Use one of: %s.", key, paste(names(specs), collapse = ", ")
+    ))
+  }
+  sp <- specs[[canon]]
+  sp$key <- sp$key %||% canon
+  sp
+}
+
+#' Select an Option or Press a Key on a Web Element Over CDP
+#'
+#' `rpa_web_select()` sets a `<select>` element's value (matching an option's
+#' `value`, or its visible text with `by = "label"`) and fires bubbling `input`
+#' and `change` events. `rpa_web_press()` dispatches a *trusted* key press via
+#' CDP `Input.dispatchKeyEvent`, optionally focusing an element first, so
+#' Enter triggers real implicit form submission. Both resolve Shadow DOM and
+#' iframe piercing selectors (`"#host >>> #inner"`) like [rpa_web_click()].
+#'
+#' @param target A `winrpa_web_element` handle or a `winrpa_web_session`
+#'   (paired with `css` or `xpath`). For `rpa_web_press()`, a bare session
+#'   without `css`/`xpath` presses the key on the currently focused element.
+#' @param value Option value (or visible label when `by = "label"`) to select.
+#' @param key Key name: `"Enter"`, `"Tab"`, `"Escape"`, `"Backspace"`,
+#'   `"Delete"`, `"Space"`, arrow keys, `"Home"`, `"End"`, `"PageUp"`, or
+#'   `"PageDown"` (case-insensitive).
+#' @param css Optional CSS selector when `target` is a `winrpa_web_session`.
+#' @param xpath Optional XPath selector when `target` is a `winrpa_web_session`.
+#' @param by Match `value` against option `"value"` attributes or `"label"`
+#'   text.
+#' @param wait_navigation Logical scalar; when `TRUE`, waits for the page load
+#'   triggered by the key press (for example submitting a login form).
+#' @param timeout Navigation wait timeout in seconds.
+#' @param wait Seconds to auto-wait for the element: visible and enabled for
+#'   `rpa_web_select()`, present in the DOM for `rpa_web_press()`. `0` checks
+#'   once.
+#'
+#' @return Invisibly returns `target` for pipe chaining.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' s <- rpa_web_launch(headless = TRUE)
+#' html <- "<select id='c'><option value='a'>A</option><option value='b'>B</option></select>"
+#' rpa_web_goto(s, paste0("data:text/html,", utils::URLencode(html, reserved = TRUE)))
+#' rpa_web_select(s, "b", css = "#c")
+#' rpa_web_press(s, "Tab", css = "#c")
+#' rpa_web_close(s)
+rpa_web_select <- function(target, value, css = NULL, xpath = NULL, by = c("value", "label"),
+                           wait = 10) {
+  if (!is.character(value) || length(value) != 1L || is.na(value)) {
+    rlang::abort("'value' must be a single non-NA character string.")
+  }
+  by <- match.arg(by)
+  validate_actionability_args(wait, FALSE)
+  el <- resolve_web_target(target, css, xpath)
+  rpa_session_check(require_interactive = FALSE)
+  web_wait_actionable(el, wait = wait, mode = "type")
+  loc_js <- build_locate_js(el$by, el$selector, el$index)
+  match_expr <- if (by == "value") "o.value===v" else "(o.label===v||o.text.trim()===v)"
+  js <- sprintf(
+    paste0(
+      "(function(){var el=%s;if(!el)return 'missing';",
+      "if(!el.options)return 'not_select';var v=%s,hit=-1;",
+      "for(var i=0;i<el.options.length;i++){var o=el.options[i];if(%s){hit=i;break;}}",
+      "if(hit<0)return 'no_option';el.selectedIndex=hit;",
+      "el.dispatchEvent(new Event('input',{bubbles:true,composed:true}));",
+      "el.dispatchEvent(new Event('change',{bubbles:true,composed:true}));",
+      "return 'ok';})()"
+    ),
+    loc_js, cdp_json_str(value), match_expr
+  )
+  res <- as.character(cdp_eval_raw(el$session, js)$value %||% "missing")
+  if (!identical(res, "ok")) {
+    msg <- switch(
+      res,
+      not_select = "is not a <select> element",
+      no_option = sprintf("has no option with %s \"%s\"", by, value),
+      "was not found in the DOM"
+    )
+    rlang::abort(sprintf("Web element (%s=\"%s\") %s.", el$by, el$selector, msg))
+  }
+  invisible(target)
+}
+
+#' @rdname rpa_web_select
+#' @export
+rpa_web_press <- function(target,
+                          key,
+                          css = NULL,
+                          xpath = NULL,
+                          wait_navigation = FALSE,
+                          timeout = 15,
+                          wait = 10) {
+  if (!is.character(key) || length(key) != 1L || is.na(key) || !nzchar(key)) {
+    rlang::abort("'key' must be a single non-empty key name such as \"Enter\".")
+  }
+  validate_wait_navigation(wait_navigation, timeout)
+  validate_actionability_args(wait, FALSE)
+  spec <- web_key_spec(key)
+
+  if (inherits(target, "winrpa_web_session") && is.null(css) && is.null(xpath)) {
+    session <- assert_web_session(target)
+  } else {
+    el <- resolve_web_target(target, css, xpath)
+    session <- el$session
+    web_wait_actionable(el, wait = wait, mode = "exists")
+    focus_js <- sprintf(
+      "(function(){var el=%s;if(!el)return false;el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});el.focus();return true;})()",
+      build_locate_js(el$by, el$selector, el$index)
+    )
+    if (!isTRUE(cdp_eval_raw(session, focus_js)$value)) {
+      rlang::abort(sprintf("Web element (%s=\"%s\") could not be focused.", el$by, el$selector))
+    }
+  }
+  rpa_session_check(require_interactive = FALSE)
+  nav0 <- if (isTRUE(wait_navigation)) cpp_cdp_event_state(session$ptr) else NULL
+
+  base <- sprintf(
+    '"key":%s,"code":%s,"windowsVirtualKeyCode":%d,"nativeVirtualKeyCode":%d',
+    cdp_json_str(spec$key), cdp_json_str(spec$code), spec$vk, spec$vk
+  )
+  down <- if (nzchar(spec$text)) {
+    sprintf('{"type":"keyDown",%s,"text":%s,"unmodifiedText":%s}',
+            base, cdp_json_str(spec$text), cdp_json_str(spec$text))
+  } else {
+    sprintf('{"type":"rawKeyDown",%s}', base)
+  }
+  cdp_call(session, "Input.dispatchKeyEvent", down)
+  cdp_call(session, "Input.dispatchKeyEvent", sprintf('{"type":"keyUp",%s}', base))
+
+  if (!is.null(nav0)) {
+    wait_for_navigation_since(session, nav0, timeout)
+  }
   invisible(target)
 }
 
@@ -672,7 +1043,10 @@ rpa_web_type <- function(target,
                          css = NULL,
                          xpath = NULL,
                          clear = FALSE,
-                         secret = FALSE) {
+                         secret = FALSE,
+                         wait = 10,
+                         force = FALSE) {
+  validate_actionability_args(wait, force)
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
     rlang::abort("'text' must be a single non-NA character string.")
   }
@@ -686,6 +1060,7 @@ rpa_web_type <- function(target,
   run_web_type <- function() {
     el <- resolve_web_target(target, css, xpath)
     rpa_session_check(require_interactive = FALSE)
+    web_wait_actionable(el, wait = wait, mode = if (isTRUE(force)) "exists" else "type")
     loc_js <- build_locate_js(el$by, el$selector, el$index)
     focus_js <- sprintf(
       "(function(){var el=%s;if(!el)return false;el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});el.focus();%sreturn true;})()",
@@ -784,7 +1159,7 @@ rpa_web_screenshot <- function(session,
 
 #' @rdname rpa_web_click
 #' @export
-rpa_web_set_files <- function(target, files, css = NULL, xpath = NULL) {
+rpa_web_set_files <- function(target, files, css = NULL, xpath = NULL, wait = 10) {
   if (!is.character(files) || length(files) == 0L || anyNA(files) || any(!nzchar(files))) {
     rlang::abort("'files' must be a non-empty character vector of file paths.")
   }
@@ -792,10 +1167,12 @@ rpa_web_set_files <- function(target, files, css = NULL, xpath = NULL) {
   if (length(missing_files) > 0L) {
     rlang::abort(sprintf("File(s) do not exist: %s", paste(missing_files, collapse = ", ")))
   }
+  validate_actionability_args(wait, FALSE)
   el <- resolve_web_target(target, css, xpath)
   norm_files <- normalizePath(files, winslash = "\\", mustWork = TRUE)
 
   rpa_session_check(require_interactive = FALSE)
+  web_wait_actionable(el, wait = wait, mode = "exists")
   cdp_call(el$session, "DOM.getDocument", '{"depth":0}')
   loc_js <- build_locate_js(el$by, el$selector, el$index)
   eval_res <- cdp_eval_raw(el$session, loc_js, return_by_value = FALSE)

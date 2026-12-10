@@ -25,7 +25,8 @@ rpa_web_wait_network_idle(
   idle_ms = 500L,
   max_inflight = 0L,
   timeout = 15,
-  interval = 0.05
+  interval = 0.05,
+  stall_ms = 3000
 )
 }
 \arguments{
@@ -49,6 +50,12 @@ active HTTP/XHR/fetch requests for \code{rpa_web_wait_network_idle()}.}
 
 \item{max_inflight}{Maximum tolerated in-flight network requests to consider
 network idle (default \code{0L}).}
+
+\item{stall_ms}{For \code{rpa_web_wait_network_idle()}: after this many
+milliseconds with no network activity at all, the page counts as idle even
+if requests are still open. Analytics beacons, long polling and streamed
+responses can stay open for minutes, so without this the wait would time
+out on such sites. Use \code{Inf} to require every request to finish.}
 }
 \value{
 Invisibly returns \code{session} for pipe chaining.
@@ -60,7 +67,7 @@ for true \code{DOMContentLoaded}, \code{load}, or XHR/fetch network-idle events.
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_goto(s, "about:blank")
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

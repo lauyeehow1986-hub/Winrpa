@@ -40,8 +40,8 @@ cpp_cdp_find_browser <- function(preference) {
   .Call(`_winrpa_cpp_cdp_find_browser`, preference)
 }
 
-cpp_cdp_launch <- function(browser, headless, url, port, extra_args, timeout_ms) {
-  .Call(`_winrpa_cpp_cdp_launch`, browser, headless, url, port, extra_args, timeout_ms)
+cpp_cdp_launch <- function(browser, headless, url, port, extra_args, timeout_ms, profile_dir, electron) {
+  .Call(`_winrpa_cpp_cdp_launch`, browser, headless, url, port, extra_args, timeout_ms, profile_dir, electron)
 }
 
 cpp_cdp_connect <- function(host, port, target_index, timeout_ms) {
@@ -76,6 +76,46 @@ cpp_cdp_record_drain <- function(sess_xptr) {
   .Call(`_winrpa_cpp_cdp_record_drain`, sess_xptr)
 }
 
+cpp_cdp_set_download_dir <- function(sess_xptr, dir) {
+  invisible(.Call(`_winrpa_cpp_cdp_set_download_dir`, sess_xptr, dir))
+}
+
+cpp_cdp_downloads <- function(sess_xptr) {
+  .Call(`_winrpa_cpp_cdp_downloads`, sess_xptr)
+}
+
+cpp_cdp_download_claim <- function(sess_xptr, guid) {
+  .Call(`_winrpa_cpp_cdp_download_claim`, sess_xptr, guid)
+}
+
+cpp_cdp_set_dialog_policy <- function(sess_xptr, policy, prompt_text) {
+  invisible(.Call(`_winrpa_cpp_cdp_set_dialog_policy`, sess_xptr, policy, prompt_text))
+}
+
+cpp_cdp_arm_dialog <- function(sess_xptr, accept, prompt_text, has_text) {
+  invisible(.Call(`_winrpa_cpp_cdp_arm_dialog`, sess_xptr, accept, prompt_text, has_text))
+}
+
+cpp_cdp_dialogs <- function(sess_xptr) {
+  .Call(`_winrpa_cpp_cdp_dialogs`, sess_xptr)
+}
+
+cpp_cdp_http_get <- function(host, port, path, timeout_ms) {
+  .Call(`_winrpa_cpp_cdp_http_get`, host, port, path, timeout_ms)
+}
+
+cpp_cdp_connect_ws <- function(ws_url, host, port) {
+  .Call(`_winrpa_cpp_cdp_connect_ws`, ws_url, host, port)
+}
+
+cpp_image_find <- function(template_path, haystack_path, region, threshold, max_results) {
+  .Call(`_winrpa_cpp_image_find`, template_path, haystack_path, region, threshold, max_results)
+}
+
+cpp_capture_region_bmp <- function(x, y, width, height, out_path) {
+  .Call(`_winrpa_cpp_capture_region_bmp`, x, y, width, height, out_path)
+}
+
 cpp_get_display_metrics <- function() {
   .Call(`_winrpa_cpp_get_display_metrics`)
 }
@@ -90,6 +130,14 @@ cpp_mouse_move <- function(x, y) {
 
 cpp_mouse_click <- function(x, y, button, clicks, move_first) {
   invisible(.Call(`_winrpa_cpp_mouse_click`, x, y, button, clicks, move_first))
+}
+
+cpp_message_box <- function(title, text) {
+  .Call(`_winrpa_cpp_message_box`, title, text)
+}
+
+cpp_mouse_drag <- function(x1, y1, x2, y2, button, steps, step_ms) {
+  invisible(.Call(`_winrpa_cpp_mouse_drag`, x1, y1, x2, y2, button, steps, step_ms))
 }
 
 cpp_mouse_scroll <- function(delta, horizontal) {
@@ -128,6 +176,10 @@ cpp_post_text <- function(hwnd_hex, text) {
   invisible(.Call(`_winrpa_cpp_post_text`, hwnd_hex, text))
 }
 
+cpp_window_at_point <- function(x, y) {
+  .Call(`_winrpa_cpp_window_at_point`, x, y)
+}
+
 cpp_shutdown_runtime <- function() {
   invisible(.Call(`_winrpa_cpp_shutdown_runtime`))
 }
@@ -164,8 +216,8 @@ cpp_encode_bmp_test <- function(width, height) {
   .Call(`_winrpa_cpp_encode_bmp_test`, width, height)
 }
 
-cpp_record_start <- function(include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk) {
-  .Call(`_winrpa_cpp_record_start`, include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk)
+cpp_record_start <- function(include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h) {
+  .Call(`_winrpa_cpp_record_start`, include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h)
 }
 
 cpp_record_stop <- function() {
@@ -174,6 +226,10 @@ cpp_record_stop <- function() {
 
 cpp_record_status <- function() {
   .Call(`_winrpa_cpp_record_status`)
+}
+
+cpp_tick_count <- function() {
+  .Call(`_winrpa_cpp_tick_count`)
 }
 
 cpp_record_system_metrics <- function() {
@@ -186,6 +242,18 @@ cpp_record_ring_selftest <- function(n_push) {
 
 cpp_record_vk_selftest <- function() {
   .Call(`_winrpa_cpp_record_vk_selftest`)
+}
+
+cpp_cred_read <- function(target) {
+  .Call(`_winrpa_cpp_cred_read`, target)
+}
+
+cpp_cred_write <- function(target, user, secret, session_only) {
+  .Call(`_winrpa_cpp_cred_write`, target, user, secret, session_only)
+}
+
+cpp_cred_delete <- function(target) {
+  .Call(`_winrpa_cpp_cred_delete`, target)
 }
 
 cpp_uia_list_windows <- function() {
@@ -212,6 +280,10 @@ cpp_uia_set_focus <- function(elem_xptr) {
   invisible(.Call(`_winrpa_cpp_uia_set_focus`, elem_xptr))
 }
 
+cpp_uia_top_window <- function(elem_xptr) {
+  .Call(`_winrpa_cpp_uia_top_window`, elem_xptr)
+}
+
 cpp_uia_window_focus <- function(elem_xptr) {
   invisible(.Call(`_winrpa_cpp_uia_window_focus`, elem_xptr))
 }
@@ -220,8 +292,8 @@ cpp_uia_window_state <- function(elem_xptr, action) {
   invisible(.Call(`_winrpa_cpp_uia_window_state`, elem_xptr, action))
 }
 
-cpp_uia_invoke <- function(elem_xptr) {
-  invisible(.Call(`_winrpa_cpp_uia_invoke`, elem_xptr))
+cpp_uia_invoke <- function(elem_xptr, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_invoke`, elem_xptr, timeout_ms)
 }
 
 cpp_uia_get_value <- function(elem_xptr) {
@@ -232,16 +304,16 @@ cpp_uia_set_value <- function(elem_xptr, value) {
   invisible(.Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value))
 }
 
-cpp_uia_toggle <- function(elem_xptr) {
-  .Call(`_winrpa_cpp_uia_toggle`, elem_xptr)
+cpp_uia_toggle <- function(elem_xptr, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_toggle`, elem_xptr, timeout_ms)
 }
 
-cpp_uia_select <- function(elem_xptr) {
-  invisible(.Call(`_winrpa_cpp_uia_select`, elem_xptr))
+cpp_uia_select <- function(elem_xptr, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_select`, elem_xptr, timeout_ms)
 }
 
-cpp_uia_expand_collapse <- function(elem_xptr, expand) {
-  invisible(.Call(`_winrpa_cpp_uia_expand_collapse`, elem_xptr, expand))
+cpp_uia_expand_collapse <- function(elem_xptr, expand, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_expand_collapse`, elem_xptr, expand, timeout_ms)
 }
 
 cpp_uia_scroll_into_view <- function(elem_xptr) {

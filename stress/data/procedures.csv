@@ -1,0 +1,31 @@
+proc_no,mrn,patient_name,dob,sex,procedure,proc_date,cardiologist,lvef,ao_pressure,lv_edp,cardiac_output,medications,missing_field,signed
+CP-2026-0001,M5144193,Omar Pillai,1959-08-15,M,PCI with stent (LAD),2026-11-10,Dr P. Nair,59,127/81,17,6.9,GTN 0.4 mg SL;Bisoprolol 2.5 mg;Clopidogrel 75 mg,,Y
+CP-2026-0002,M3822219,Aiden Tan,1994-08-14,F,PCI with stent (RCA),2026-11-26,Dr A. Seow,56,157/62,9,4.6,Heparin 5000 IU;Ticagrelor 90 mg;GTN 0.4 mg SL,Access site,Y
+CP-2026-0003,M1109993,Nadia Ng,2000-02-21,F,Left heart catheterisation,2026-11-22,Dr A. Seow,47,153/75,21,4.9,Ramipril 5 mg;Bisoprolol 2.5 mg;Clopidogrel 75 mg,,N
+CP-2026-0004,M5216294,Jia Haddad,1981-04-29,F,Left heart catheterisation,2026-12-08,Dr M. Varga,51,111/71,23,5.3,Ticagrelor 90 mg;Heparin 5000 IU,,Y
+CP-2026-0005,M4785060,Lina Haddad,1982-08-16,F,PCI with stent (RCA),2026-12-01,Dr P. Nair,32,164/75,19,3.6,Ticagrelor 90 mg;Atorvastatin 40 mg;GTN 0.4 mg SL;Aspirin 100 mg,Fluoroscopy time,Y
+CP-2026-0006,M6627465,Bella Lim,1944-09-06,F,Left heart catheterisation,2026-11-09,Dr A. Seow,35,148/78,20,6.8,Heparin 5000 IU;Aspirin 100 mg,,Y
+CP-2026-0007,M3969417,Ivan Haddad,1963-03-25,M,Intravascular ultrasound,2026-11-30,Dr P. Nair,60,109/67,17,7,Clopidogrel 75 mg;Aspirin 100 mg;Ticagrelor 90 mg;GTN 0.4 mg SL,,N
+CP-2026-0008,M7292699,Lina Chua,1960-01-24,M,Coronary angiogram,2026-12-03,Dr P. Nair,45,150/82,10,5.4,Bisoprolol 2.5 mg;GTN 0.4 mg SL,Access site,Y
+CP-2026-0009,M6583825,Bella Lim,1989-09-02,F,PCI with stent (LAD),2026-11-06,Dr K. Hollis,49,162/63,22,5.1,GTN 0.4 mg SL;Aspirin 100 mg;Clopidogrel 75 mg,,Y
+CP-2026-0010,M1445003,Marco Iyer,1959-01-02,M,Fractional flow reserve,2026-11-12,Dr M. Varga,29,163/84,13,6.2,Bisoprolol 2.5 mg;Aspirin 100 mg;Heparin 5000 IU,,Y
+CP-2026-0011,M1265960,Ivan Tan,1971-12-14,F,Left heart catheterisation,2026-12-01,Dr P. Nair,65,156/85,8,4.3,Atorvastatin 40 mg;Bisoprolol 2.5 mg;Ticagrelor 90 mg;Aspirin 100 mg,Contrast volume,N
+CP-2026-0012,M2389219,Bella Ortiz,1949-07-15,F,PCI with stent (LAD),2026-11-26,Dr K. Hollis,26,164/88,17,3.6,Atorvastatin 40 mg;GTN 0.4 mg SL,,Y
+CP-2026-0013,M3742425,Chen Rahman,1951-07-04,F,Right heart catheterisation,2026-12-06,Dr A. Seow,34,160/63,27,3.4,Clopidogrel 75 mg;Bisoprolol 2.5 mg;Heparin 5000 IU;Aspirin 100 mg,,Y
+CP-2026-0014,M8132820,Hana Novak,1940-08-02,M,Intravascular ultrasound,2026-11-22,Dr P. Nair,57,142/64,22,5.6,Heparin 5000 IU;Ticagrelor 90 mg;GTN 0.4 mg SL,Access site,Y
+CP-2026-0015,M5172465,Goh Iyer,1959-09-14,F,Coronary angiogram,2026-12-06,Dr P. Nair,35,128/70,7,6.6,Ramipril 5 mg;Aspirin 100 mg;Atorvastatin 40 mg,,N
+CP-2026-0016,M3872242,Hana Ng,1949-09-05,F,Right heart catheterisation,2026-11-17,Dr M. Varga,50,144/83,23,4,Heparin 5000 IU;Clopidogrel 75 mg;GTN 0.4 mg SL;Ramipril 5 mg,,Y
+CP-2026-0017,M3325595,Jia Novak,1981-03-24,M,Coronary angiogram,2026-11-20,Dr M. Varga,58,150/86,28,6.9,Heparin 5000 IU;Ramipril 5 mg,Contrast volume,Y
+CP-2026-0018,M7153074,Kumar Haddad,1983-03-19,F,Intravascular ultrasound,2026-11-28,Dr M. Varga,37,164/68,14,3.5,Ramipril 5 mg;Bisoprolol 2.5 mg;Heparin 5000 IU,,Y
+CP-2026-0019,M6276762,Divya Tan,2001-01-02,M,Right heart catheterisation,2026-11-27,Dr P. Nair,36,154/87,8,4.6,Heparin 5000 IU;Bisoprolol 2.5 mg;Ramipril 5 mg,,N
+CP-2026-0020,M3345230,Omar Chua,1979-02-18,M,Intravascular ultrasound,2026-11-18,Dr K. Hollis,34,151/65,16,4.1,GTN 0.4 mg SL;Aspirin 100 mg,Contrast volume,Y
+CP-2026-0021,M6344250,Ivan Haddad,1943-02-28,M,PCI with stent (LAD),2026-11-12,Dr P. Nair,62,146/95,24,6.5,Heparin 5000 IU;Ramipril 5 mg,,Y
+CP-2026-0022,M1279874,Bella Chua,2003-05-10,F,PCI with stent (RCA),2026-11-25,Dr P. Nair,46,157/59,27,3.9,Ramipril 5 mg;Atorvastatin 40 mg,,Y
+CP-2026-0023,M1242913,Bella Ng,1991-01-14,M,PCI with stent (RCA),2026-11-21,Dr M. Varga,42,126/80,26,4.8,Clopidogrel 75 mg;Bisoprolol 2.5 mg,Fluoroscopy time,N
+CP-2026-0024,M8512396,Divya Ortiz,1974-09-01,F,Coronary angiogram,2026-11-09,Dr P. Nair,53,155/83,9,6.7,Aspirin 100 mg;Atorvastatin 40 mg,,Y
+CP-2026-0025,M1848316,Goh Rahman,1941-08-03,M,Left heart catheterisation,2026-11-24,Dr A. Seow,32,137/82,24,4.3,GTN 0.4 mg SL;Clopidogrel 75 mg,,Y
+CP-2026-0026,M1564554,Lina Iyer,1950-01-18,M,Coronary angiogram,2026-11-23,Dr K. Hollis,65,146/70,24,4.7,GTN 0.4 mg SL;Heparin 5000 IU;Aspirin 100 mg,Contrast volume,Y
+CP-2026-0027,M4133181,Aiden Reyes,1987-03-23,F,PCI with stent (RCA),2026-11-08,Dr A. Seow,62,125/70,15,6.2,Clopidogrel 75 mg;Bisoprolol 2.5 mg;GTN 0.4 mg SL,,N
+CP-2026-0028,M5653907,Elias Tan,1981-07-18,F,Fractional flow reserve,2026-11-21,Dr A. Seow,65,133/88,17,3.6,Ramipril 5 mg;GTN 0.4 mg SL;Aspirin 100 mg,,Y
+CP-2026-0029,M4530115,Kumar Brooks,1950-08-18,F,Fractional flow reserve,2026-11-12,Dr P. Nair,32,161/68,13,4,Atorvastatin 40 mg;Ticagrelor 90 mg;GTN 0.4 mg SL;Clopidogrel 75 mg,Fluoroscopy time,Y
+CP-2026-0030,M4697584,Nadia Novak,1944-08-17,M,Right heart catheterisation,2026-11-10,Dr A. Seow,64,129/95,7,4.1,Clopidogrel 75 mg;Atorvastatin 40 mg;Ramipril 5 mg,,Y

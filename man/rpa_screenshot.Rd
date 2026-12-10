@@ -6,7 +6,8 @@
 \usage{
 rpa_screenshot(
   target = NULL,
-  path = tempfile(pattern = "winrpa_", fileext = ".bmp")
+  path = tempfile(pattern = "winrpa_", fileext = ".bmp"),
+  region = NULL
 )
 }
 \arguments{
@@ -15,6 +16,9 @@ hexadecimal \code{hwnd} string (such as \code{"0x00010203"}).}
 
 \item{path}{Output \code{.bmp} file path. Defaults to a temporary file in
 \code{tempdir()}.}
+
+\item{region}{Optional screen rectangle \code{c(x, y, width, height)} in pixels
+(VirtualDesk coordinates); cannot be combined with \code{target}.}
 }
 \value{
 Character scalar path to the written BMP file.
@@ -22,12 +26,15 @@ Character scalar path to the written BMP file.
 \description{
 Captures the target window using \code{PrintWindow(..., PW_RENDERFULLCONTENT)}
 (with fallback to \code{BitBlt}), or the entire virtual desktop when
-\code{target = NULL}.
+\code{target = NULL}. With \code{region}, captures that rectangle of the screen
+instead, which is how to cut a template for \code{\link[=rpa_click_image]{rpa_click_image()}}.
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 tmp <- tempfile(fileext = ".bmp")
 on.exit(unlink(tmp), add = TRUE)
 rpa_screenshot(path = tmp)
+# A 120 x 40 template around a button, for rpa_click_image()
+rpa_screenshot(path = tmp, region = c(800, 600, 120, 40))
 \dontshow{\}) # examplesIf}
 }

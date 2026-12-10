@@ -1,0 +1,14 @@
+Name: Record actions (panel)
+Description: Open the winrpa recorder panel. Record clicks and typing in other windows, optionally loop over a CSV file, then insert the generated R code at the cursor.
+Binding: rpa_addin_recorder
+Interactive: true
+
+Name: Start recording
+Description: Start recording mouse and keyboard actions with winrpa.
+Binding: rpa_addin_record_start
+Interactive: false
+
+Name: Stop recording and insert code
+Description: Stop the winrpa recording and insert the generated R code at the cursor.
+Binding: rpa_addin_record_stop
+Interactive: false

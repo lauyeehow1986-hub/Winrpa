@@ -195,6 +195,43 @@ el_key_for_step <- function(step, win_key) {
   )
 }
 
+# Allocates one environment variable per distinct secret context (web origin
+# host or desktop window), so a flow that logs into two systems needs two
+# secrets. The first context keeps the historical `WINRPA_SECRET` name.
+new_secret_namer <- function() {
+  keys <- character()
+  list(
+    name = function(context) {
+      ctx <- as.character(context %||% "")
+      idx <- match(ctx, keys)
+      if (is.na(idx)) {
+        keys <<- c(keys, ctx)
+        idx <- length(keys)
+      }
+      if (idx == 1L) "WINRPA_SECRET" else sprintf("WINRPA_SECRET_%d", idx)
+    },
+    header = function() {
+      if (length(keys) == 0L) {
+        return(character())
+      }
+      vars <- ifelse(seq_along(keys) == 1L, "WINRPA_SECRET", sprintf("WINRPA_SECRET_%d", seq_along(keys)))
+      ctx <- gsub("[\r\n]+", " ", keys)
+      ctx[!nzchar(ctx)] <- "(unnamed)"
+      c(
+        "# Secrets: set these environment variables (never hard-code passwords) before running:",
+        sprintf("#   %s  <- password field(s) in %s", vars, ctx)
+      )
+    }
+  )
+}
+
+insert_after_first <- function(lines, extra) {
+  if (length(extra) == 0L) {
+    return(lines)
+  }
+  c(lines[1L], extra, lines[-1L])
+}
+
 ensure_df_col <- function(df, name, default) {
   if (name %in% names(df)) df[[name]] else rep(default, nrow(df))
 }
@@ -239,6 +276,11 @@ normalize_desktop_steps <- function(df,
   is_pwd <- as.logical(ensure_df_col(df, "is_password", FALSE))
   has_toggle <- as.logical(ensure_df_col(df, "has_toggle", FALSE))
   has_select <- as.logical(ensure_df_col(df, "has_select", FALSE))
+  img_path <- as.character(ensure_df_col(df, "img_path", ""))
+  img_left <- as.integer(ensure_df_col(df, "img_left", 0L))
+  img_top <- as.integer(ensure_df_col(df, "img_top", 0L))
+  img_w <- as.integer(ensure_df_col(df, "img_w", 0L))
+  img_h <- as.integer(ensure_df_col(df, "img_h", 0L))
 
   row_snapshot <- function(i) {
     list(
@@ -266,7 +308,12 @@ normalize_desktop_steps <- function(df,
       el_hwnd = el_hwnd[i],
       is_password = isTRUE(is_pwd[i]),
       has_toggle = isTRUE(has_toggle[i]),
-      has_select = isTRUE(has_select[i])
+      has_select = isTRUE(has_select[i]),
+      img_path = if (is.na(img_path[i])) "" else img_path[i],
+      img_left = img_left[i],
+      img_top = img_top[i],
+      img_w = img_w[i],
+      img_h = img_h[i]
     )
   }
 
@@ -573,6 +620,19 @@ print.winrpa_recording <- function(x, ...) {
 #'   `NULL` to disable.
 #' @param ignore_pids Optional integer vector of extra process IDs to exclude
 #'   when emitting scripts.
+#' @param web Optional `"winrpa_web_session"` (from [rpa_web_launch()] or
+#'   [rpa_electron_launch()]) to record at the same time. Its DOM steps are
+#'   recorded with [rpa_web_record_start()], desktop clicks and keys inside
+#'   that browser window are dropped in their favour, and `rpa_record_stop()`
+#'   merges both into one time-ordered flow (`mode = "hybrid"`), so a flow
+#'   such as "download a report in the browser, then open it in Excel" is one
+#'   recording and one script.
+#' @param image_dir Optional directory for the image fallback. When set, the
+#'   recorder saves a small screen patch (80 x 40 px; change with
+#'   `options(winrpa.image_patch = c(w, h))`) around every click. Clicks that
+#'   UI Automation cannot name (Citrix, canvas apps) then replay with
+#'   [rpa_click_image()] on that patch instead of fixed coordinates, so they
+#'   still work if the window moves. Unused patches are deleted on stop.
 #' @param file Optional output `.R` script path written by [rpa_record_stop()]
 #'   or [rpa_record_save()].
 #' @param coalesce_typing Logical scalar; merge contiguous printable keystrokes
@@ -592,18 +652,30 @@ print.winrpa_recording <- function(x, ...) {
 #'     `elapsed_sec`, `captured_events`, `dropped_events`).
 #'   * `rpa_record_stop()` and `rpa_record_emit()` return an object of class
 #'     `"winrpa_recording"` with elements `script`, `events`, `mode`, `dropped`,
-#'     and `elapsed_sec`.
+#'     `elapsed_sec` and `flow` (a [rpa_flow()] step table to parameterise and
+#'     re-emit with [rpa_flow_emit()], e.g. as a CSV loop). A hybrid recording
+#'     (`web =`) also has `web_events`, the browser's raw events.
 #'   * `rpa_record_save()` invisibly returns the normalized output file path.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' rpa_record_start()
 #' rpa_record_status()
 #' rec <- rpa_record_stop()
+#'
+#' # One recording across the browser and desktop apps
+#' sess <- rpa_web_launch(headless = FALSE)
+#' rpa_record_start(web = sess)
+#' # ... use the browser, then Notepad/Excel, then press Ctrl+Shift+F9 ...
+#' rec <- rpa_record_stop()
+#' rec$flow
+#' rpa_web_close(sess)
 rpa_record_start <- function(ignore_self = TRUE,
                              redact_passwords = TRUE,
                              include_wheel = TRUE,
                              stop_hotkey = c("ctrl", "shift", "f9"),
-                             ignore_pids = integer()) {
+                             ignore_pids = integer(),
+                             web = NULL,
+                             image_dir = NULL) {
   if (!is.logical(ignore_self) || length(ignore_self) != 1L || is.na(ignore_self)) {
     rlang::abort("'ignore_self' must be a single non-NA logical value.")
   }
@@ -616,26 +688,59 @@ rpa_record_start <- function(ignore_self = TRUE,
   if (!is.numeric(ignore_pids) || anyNA(ignore_pids)) {
     rlang::abort("'ignore_pids' must be a numeric/integer vector with no NA values.")
   }
+  if (!is.null(web)) {
+    assert_web_session(web)
+  }
+  if (!is.null(image_dir)) {
+    if (!is.character(image_dir) || length(image_dir) != 1L || is.na(image_dir) || !nzchar(image_dir)) {
+      rlang::abort("'image_dir' must be NULL or a single directory path.")
+    }
+    dir.create(image_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(image_dir)) {
+      rlang::abort(sprintf("Cannot create 'image_dir' '%s'.", image_dir))
+    }
+    image_dir <- normalizePath(image_dir, winslash = "/", mustWork = TRUE)
+  }
+  patch <- as.integer(getOption("winrpa.image_patch", c(80L, 40L)))
+  if (length(patch) != 2L || anyNA(patch) || any(patch < 8L)) {
+    patch <- c(80L, 40L)
+  }
 
   hk <- parse_stop_hotkey_spec(stop_hotkey)
   rpa_session_check(require_interactive = TRUE)
   try(rpa_try_enable_dpi_awareness(), silent = TRUE)
 
+  if (!is.null(web)) {
+    rpa_web_record_start(web, redact_passwords = redact_passwords)
+  }
+
+  # Hook timestamps count ms since boot; the web recorder uses wall-clock
+  # epoch ms. One anchor taken here converts the first to the second.
   .winrpa_env$desktop_recorder_opts <- list(
     ignore_self = isTRUE(ignore_self),
     redact_passwords = isTRUE(redact_passwords),
     include_wheel = isTRUE(include_wheel),
     ignore_pids = as.integer(ignore_pids),
-    stop_hotkey = stop_hotkey
+    stop_hotkey = stop_hotkey,
+    web = web,
+    image_dir = image_dir,
+    tick0 = cpp_tick_count(),
+    epoch0 = as.numeric(Sys.time()) * 1000
   )
 
+  started <- FALSE
+  on.exit(if (!started && !is.null(web)) try(rpa_web_record_stop(web), silent = TRUE), add = TRUE)
   cpp_record_start(
     isTRUE(include_wheel),
     isTRUE(redact_passwords),
     isTRUE(hk$enabled),
     as.integer(hk$mods),
-    as.integer(hk$vk)
+    as.integer(hk$vk),
+    image_dir %||% "",
+    patch[[1L]],
+    patch[[2L]]
   )
+  started <- TRUE
   invisible(TRUE)
 }
 
@@ -672,6 +777,26 @@ rpa_record_stop <- function(file = NULL,
   use_wheel <- if (is.null(include_wheel)) isTRUE(opts$include_wheel) else isTRUE(include_wheel)
 
   raw <- cpp_record_stop()
+  web <- opts$web
+  .winrpa_env$desktop_recorder_opts$web <- NULL
+  web_rec <- NULL
+  if (!is.null(web)) {
+    web_rec <- tryCatch(
+      rpa_web_record_stop(
+        web,
+        coalesce_typing = coalesce_typing,
+        wait_threshold_ms = wait_threshold_ms,
+        redact_passwords = use_redact
+      ),
+      error = function(e) {
+        rlang::warn(paste0(
+          "The browser recording could not be collected (", conditionMessage(e),
+          "); returning the desktop steps only."
+        ))
+        NULL
+      }
+    )
+  }
   rec <- rpa_record_emit(
     recording = raw$events,
     coalesce_typing = coalesce_typing,
@@ -679,8 +804,13 @@ rpa_record_stop <- function(file = NULL,
     redact_passwords = use_redact,
     include_wheel = use_wheel,
     ignore_self = use_ignore_self,
-    ignore_pids = opts$ignore_pids %||% integer()
+    # The browser's own window is recorded through the DOM instead.
+    ignore_pids = c(opts$ignore_pids %||% integer(), if (!is.null(web)) as.integer(web$pid %||% 0L))
   )
+  if (!is.null(web_rec)) {
+    rec <- hybrid_recording(rec, web_rec, opts, web, wait_threshold_ms)
+  }
+  prune_click_images(raw$events, rec$flow)
   rec$dropped <- as.integer(raw$dropped %||% 0L)
   rec$elapsed_sec <- as.numeric(raw$elapsed_sec %||% 0)
   rec$stopped_by_hotkey <- isTRUE(raw$stopped_by_hotkey)
@@ -777,212 +907,13 @@ rpa_record_emit <- function(recording,
     drag_px = dpx
   )
 
-  lines <- c(
-    "library(winrpa)",
-    "rpa_try_enable_dpi_awareness()",
-    "rpa_enable_killswitch()"
-  )
-
-  current_win_key <- NULL
-  current_el_key <- NULL
-  current_el_var <- NULL
-  el_counter <- 0L
-  prev_ts <- NA_real_
-  win_info_emitted <- FALSE
-
-  emit_window_if_needed <- function(st) {
-    wtitle <- clean_window_title(st$win_title)
-    wclass <- as.character(st$win_class %||% "")
-    if (!nzchar(wtitle) && !nzchar(wclass)) {
-      return(FALSE)
-    }
-    wkey <- win_key_for_row(st)
-    if (identical(wkey, current_win_key)) {
-      return(FALSE)
-    }
-    flyout <- is_shell_flyout_window(wtitle, wclass)
-    wargs <- list()
-    if (flyout) {
-      if (nzchar(wtitle)) {
-        wargs$title <- paste0("^", escape_regex_literal(wtitle), "$")
-        if (nzchar(wclass)) {
-          wargs$class_name <- wclass
-        }
-        wargs$regex <- TRUE
-      } else {
-        wargs$class_name <- wclass
-      }
-    } else {
-      if (nzchar(wtitle)) {
-        wargs$title <- wtitle
-      } else if (nzchar(wclass)) {
-        wargs$class_name <- wclass
-      }
-    }
-    if (length(wargs) > 0L) {
-      lines <<- c(
-        lines,
-        sprintf("win <- rpa_wait_window(%s)", format_named_call_args(wargs))
-      )
-      if (!flyout) {
-        lines <<- c(lines, "rpa_window_focus(win)")
-      }
-    }
-    current_win_key <<- wkey
-    current_el_key <<- NULL
-    current_el_var <<- NULL
-    win_info_emitted <<- FALSE
-    TRUE
-  }
-
-  for (st in steps) {
-    win_changed <- emit_window_if_needed(st)
-    delta_ms <- if (is.na(prev_ts)) 0 else (st$timestamp_ms - prev_ts)
-    use_wait <- isTRUE(win_changed) || (delta_ms > wait_threshold_ms)
-
-    if (identical(st$type, "wheel")) {
-      if (isTRUE(st$win_has_rect)) {
-        if (!win_info_emitted) {
-          lines <- c(lines, "win_info <- rpa_element_info(win)")
-          win_info_emitted <- TRUE
-        }
-        lines <- c(
-          lines,
-          sprintf("rpa_mouse_move(win_info$left + %dL, win_info$top + %dL)", st$rel_x, st$rel_y)
-        )
-      } else {
-        lines <- c(lines, sprintf("rpa_mouse_move(%dL, %dL)", st$x, st$y))
-      }
-      if (isTRUE(st$horizontal)) {
-        lines <- c(lines, sprintf("rpa_mouse_scroll(delta = %dL, horizontal = TRUE)", st$wheel_delta))
-      } else {
-        lines <- c(lines, sprintf("rpa_mouse_scroll(delta = %dL)", st$wheel_delta))
-      }
-      prev_ts <- st$timestamp_ms
-      next
-    }
-
-    if (identical(st$type, "key_chord")) {
-      chord <- st$chord
-      if (length(chord) == 1L) {
-        lines <- c(lines, sprintf("rpa_key_chord(%s)", r_quote_str(chord)))
-      } else {
-        quoted <- paste(vapply(chord, r_quote_str, character(1L)), collapse = ", ")
-        lines <- c(lines, sprintf("rpa_key_chord(c(%s))", quoted))
-      }
-      if (identical(tolower(chord), "win") || identical(tolower(chord), c("win", "s"))) {
-        lines <- c(lines, "Sys.sleep(0.4)")
-      }
-      prev_ts <- st$timestamp_ms
-      next
-    }
-
-    if (identical(st$type, "drag")) {
-      if (delta_ms > wait_threshold_ms) {
-        lines <- c(lines, sprintf("Sys.sleep(%.2f)", delta_ms / 1000))
-      }
-      if (isTRUE(st$win_has_rect)) {
-        if (!win_info_emitted) {
-          lines <- c(lines, "win_info <- rpa_element_info(win)")
-          win_info_emitted <- TRUE
-        }
-        lines <- c(
-          lines,
-          sprintf(
-            "# Drag %s from (win_info$left + %dL, win_info$top + %dL) to (win_info$left + %dL, win_info$top + %dL)",
-            st$button, st$rel_x, st$rel_y, st$to_rel_x, st$to_rel_y
-          ),
-          sprintf("rpa_mouse_move(win_info$left + %dL, win_info$top + %dL)", st$rel_x, st$rel_y),
-          sprintf("rpa_mouse_click(win_info$left + %dL, win_info$top + %dL, button = %s)", st$to_rel_x, st$to_rel_y, r_quote_str(st$button))
-        )
-      } else {
-        lines <- c(
-          lines,
-          sprintf("rpa_mouse_move(%dL, %dL)", st$x, st$y),
-          sprintf("rpa_mouse_click(%dL, %dL, button = %s)", st$to_x, st$to_y, r_quote_str(st$button))
-        )
-      }
-      prev_ts <- st$timestamp_ms
-      next
-    }
-
-    sel <- pick_desktop_selector(st)
-    if (is.null(sel)) {
-      if (identical(st$type, "click")) {
-        if (delta_ms > wait_threshold_ms) {
-          lines <- c(lines, sprintf("Sys.sleep(%.2f)", delta_ms / 1000))
-        }
-        extra <- character()
-        if (!identical(st$button, "left")) {
-          extra <- c(extra, sprintf("button = %s", r_quote_str(st$button)))
-        }
-        if (as.integer(st$clicks) > 1L) {
-          extra <- c(extra, sprintf("clicks = %dL", as.integer(st$clicks)))
-        }
-        suffix <- if (length(extra) > 0L) paste0(", ", paste(extra, collapse = ", ")) else ""
-        if (isTRUE(st$win_has_rect)) {
-          if (!win_info_emitted) {
-            lines <- c(lines, "win_info <- rpa_element_info(win)")
-            win_info_emitted <- TRUE
-          }
-          lines <- c(lines, sprintf(
-            "rpa_mouse_click(x = win_info$left + %dL, y = win_info$top + %dL%s)",
-            st$rel_x, st$rel_y, suffix
-          ))
-        } else {
-          lines <- c(lines, sprintf("rpa_mouse_click(x = %dL, y = %dL%s)", st$x, st$y, suffix))
-        }
-      }
-      prev_ts <- st$timestamp_ms
-      next
-    }
-
-    wkey <- win_key_for_row(st)
-    ekey <- el_key_for_step(st, wkey)
-    if (!identical(ekey, current_el_key)) {
-      el_counter <- el_counter + 1L
-      current_el_var <- sprintf("el_%d", el_counter)
-      current_el_key <- ekey
-      find_fn <- if (use_wait) "rpa_wait_find" else "rpa_find"
-      lines <- c(
-        lines,
-        sprintf("%s <- %s(win, %s)", current_el_var, find_fn, format_named_call_args(sel$args))
-      )
-    }
-
-    if (identical(st$type, "click")) {
-      if (isTRUE(st$has_toggle) && identical(st$el_control_type, "CheckBox") &&
-          identical(st$button, "left") && as.integer(st$clicks) == 1L) {
-        lines <- c(lines, sprintf("rpa_toggle(%s)", current_el_var))
-      } else if (isTRUE(st$has_select) && identical(st$el_control_type, "RadioButton") &&
-                 identical(st$button, "left") && as.integer(st$clicks) == 1L) {
-        lines <- c(lines, sprintf("rpa_select(%s)", current_el_var))
-      } else {
-        c_args <- character()
-        if (!identical(st$button, "left")) {
-          c_args <- c(c_args, sprintf("button = %s", r_quote_str(st$button)))
-        }
-        if (as.integer(st$clicks) > 1L) {
-          c_args <- c(c_args, sprintf("clicks = %dL", as.integer(st$clicks)))
-        }
-        if (length(c_args) == 0L) {
-          lines <- c(lines, sprintf("rpa_click(%s)", current_el_var))
-        } else {
-          lines <- c(lines, sprintf("rpa_click(%s, %s)", current_el_var, paste(c_args, collapse = ", ")))
-        }
-      }
-    } else if (identical(st$type, "type_secret")) {
-      lines <- c(lines, sprintf("rpa_type(%s, Sys.getenv(\"WINRPA_SECRET\"), secret = TRUE)", current_el_var))
-    } else if (identical(st$type, "type")) {
-      lines <- c(lines, sprintf("rpa_type(%s, %s)", current_el_var, r_quote_str(st$text)))
-    }
-
-    prev_ts <- st$timestamp_ms
-  }
+  flow <- flow_from_desktop_steps(steps)
+  lines <- rpa_flow_emit(flow, wait_threshold_ms = wait_threshold_ms, generalize_titles = FALSE)
 
   structure(
     list(
       script = lines,
+      flow = flow,
       events = filtered_df,
       mode = "desktop",
       dropped = if (inherits(recording, "winrpa_recording")) (recording$dropped %||% 0L) else 0L,
@@ -992,4 +923,23 @@ rpa_record_emit <- function(recording,
     ),
     class = "winrpa_recording"
   )
+}
+
+# The recorder saves a patch for every mouse-down; keep only those a flow step
+# replays (clicks that had no usable UIA selector).
+prune_click_images <- function(events, flow) {
+  saved <- as.character(events$img_path %||% character())
+  saved <- unique(saved[!is.na(saved) & nzchar(saved)])
+  if (length(saved) == 0L) {
+    return(invisible(character()))
+  }
+  used <- character()
+  if (!is.null(flow) && nrow(flow) > 0L) {
+    used <- unlist(lapply(seq_len(nrow(flow)), function(i) {
+      if (identical(flow$action[i], "image_click")) flow$target[[i]]$image else NULL
+    }))
+  }
+  drop <- setdiff(saved, used)
+  unlink(drop)
+  invisible(drop)
 }

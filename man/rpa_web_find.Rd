@@ -48,8 +48,8 @@ handles or waiting until a selector becomes present and visible.
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_goto(s, "about:blank")
 rpa_web_find(s, css = "body")
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

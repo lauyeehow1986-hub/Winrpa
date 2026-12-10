@@ -1,0 +1,17 @@
+node_modules/
+out/
+*.exe
+*.o
+*.res
+*.ppu
+*.compiled
+lib/
+backup/
+__history/
+Win32/
+Win64/
+*.dcu
+*.identcache
+*.local
+launch/*.lnk
+*.dproj

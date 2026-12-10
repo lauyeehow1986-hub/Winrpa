@@ -76,10 +76,10 @@ extern "C" SEXP _winrpa_cpp_cdp_find_browser(SEXP preference) {
   END_CPP11
 }
 // cdp_client.cpp
-cpp11::writable::list cpp_cdp_launch(std::string browser, bool headless, std::string url, int port, cpp11::strings extra_args, int timeout_ms);
-extern "C" SEXP _winrpa_cpp_cdp_launch(SEXP browser, SEXP headless, SEXP url, SEXP port, SEXP extra_args, SEXP timeout_ms) {
+cpp11::writable::list cpp_cdp_launch(std::string browser, bool headless, std::string url, int port, cpp11::strings extra_args, int timeout_ms, std::string profile_dir, bool electron);
+extern "C" SEXP _winrpa_cpp_cdp_launch(SEXP browser, SEXP headless, SEXP url, SEXP port, SEXP extra_args, SEXP timeout_ms, SEXP profile_dir, SEXP electron) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_cdp_launch(cpp11::as_cpp<cpp11::decay_t<std::string>>(browser), cpp11::as_cpp<cpp11::decay_t<bool>>(headless), cpp11::as_cpp<cpp11::decay_t<std::string>>(url), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_args), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
+    return cpp11::as_sexp(cpp_cdp_launch(cpp11::as_cpp<cpp11::decay_t<std::string>>(browser), cpp11::as_cpp<cpp11::decay_t<bool>>(headless), cpp11::as_cpp<cpp11::decay_t<std::string>>(url), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_args), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms), cpp11::as_cpp<cpp11::decay_t<std::string>>(profile_dir), cpp11::as_cpp<cpp11::decay_t<bool>>(electron)));
   END_CPP11
 }
 // cdp_client.cpp
@@ -140,6 +140,79 @@ extern "C" SEXP _winrpa_cpp_cdp_record_drain(SEXP sess_xptr) {
     return cpp11::as_sexp(cpp_cdp_record_drain(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr)));
   END_CPP11
 }
+// cdp_client.cpp
+void cpp_cdp_set_download_dir(SEXP sess_xptr, std::string dir);
+extern "C" SEXP _winrpa_cpp_cdp_set_download_dir(SEXP sess_xptr, SEXP dir) {
+  BEGIN_CPP11
+    cpp_cdp_set_download_dir(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(dir));
+    return R_NilValue;
+  END_CPP11
+}
+// cdp_client.cpp
+cpp11::writable::list cpp_cdp_downloads(SEXP sess_xptr);
+extern "C" SEXP _winrpa_cpp_cdp_downloads(SEXP sess_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_downloads(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr)));
+  END_CPP11
+}
+// cdp_client.cpp
+bool cpp_cdp_download_claim(SEXP sess_xptr, std::string guid);
+extern "C" SEXP _winrpa_cpp_cdp_download_claim(SEXP sess_xptr, SEXP guid) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_download_claim(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(guid)));
+  END_CPP11
+}
+// cdp_client.cpp
+void cpp_cdp_set_dialog_policy(SEXP sess_xptr, std::string policy, std::string prompt_text);
+extern "C" SEXP _winrpa_cpp_cdp_set_dialog_policy(SEXP sess_xptr, SEXP policy, SEXP prompt_text) {
+  BEGIN_CPP11
+    cpp_cdp_set_dialog_policy(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(policy), cpp11::as_cpp<cpp11::decay_t<std::string>>(prompt_text));
+    return R_NilValue;
+  END_CPP11
+}
+// cdp_client.cpp
+void cpp_cdp_arm_dialog(SEXP sess_xptr, bool accept, std::string prompt_text, bool has_text);
+extern "C" SEXP _winrpa_cpp_cdp_arm_dialog(SEXP sess_xptr, SEXP accept, SEXP prompt_text, SEXP has_text) {
+  BEGIN_CPP11
+    cpp_cdp_arm_dialog(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(accept), cpp11::as_cpp<cpp11::decay_t<std::string>>(prompt_text), cpp11::as_cpp<cpp11::decay_t<bool>>(has_text));
+    return R_NilValue;
+  END_CPP11
+}
+// cdp_client.cpp
+cpp11::writable::list cpp_cdp_dialogs(SEXP sess_xptr);
+extern "C" SEXP _winrpa_cpp_cdp_dialogs(SEXP sess_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_dialogs(cpp11::as_cpp<cpp11::decay_t<SEXP>>(sess_xptr)));
+  END_CPP11
+}
+// cdp_client.cpp
+std::string cpp_cdp_http_get(std::string host, int port, std::string path, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_cdp_http_get(SEXP host, SEXP port, SEXP path, SEXP timeout_ms) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_http_get(cpp11::as_cpp<cpp11::decay_t<std::string>>(host), cpp11::as_cpp<cpp11::decay_t<int>>(port), cpp11::as_cpp<cpp11::decay_t<std::string>>(path), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
+  END_CPP11
+}
+// cdp_client.cpp
+cpp11::writable::list cpp_cdp_connect_ws(std::string ws_url, std::string host, int port);
+extern "C" SEXP _winrpa_cpp_cdp_connect_ws(SEXP ws_url, SEXP host, SEXP port) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cdp_connect_ws(cpp11::as_cpp<cpp11::decay_t<std::string>>(ws_url), cpp11::as_cpp<cpp11::decay_t<std::string>>(host), cpp11::as_cpp<cpp11::decay_t<int>>(port)));
+  END_CPP11
+}
+// image_match.cpp
+cpp11::writable::list cpp_image_find(std::string template_path, std::string haystack_path, cpp11::integers region, double threshold, int max_results);
+extern "C" SEXP _winrpa_cpp_image_find(SEXP template_path, SEXP haystack_path, SEXP region, SEXP threshold, SEXP max_results) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_image_find(cpp11::as_cpp<cpp11::decay_t<std::string>>(template_path), cpp11::as_cpp<cpp11::decay_t<std::string>>(haystack_path), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(region), cpp11::as_cpp<cpp11::decay_t<double>>(threshold), cpp11::as_cpp<cpp11::decay_t<int>>(max_results)));
+  END_CPP11
+}
+// image_match.cpp
+std::string cpp_capture_region_bmp(int x, int y, int width, int height, std::string out_path);
+extern "C" SEXP _winrpa_cpp_capture_region_bmp(SEXP x, SEXP y, SEXP width, SEXP height, SEXP out_path) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_capture_region_bmp(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y), cpp11::as_cpp<cpp11::decay_t<int>>(width), cpp11::as_cpp<cpp11::decay_t<int>>(height), cpp11::as_cpp<cpp11::decay_t<std::string>>(out_path)));
+  END_CPP11
+}
 // input_dpi.cpp
 cpp11::writable::list cpp_get_display_metrics();
 extern "C" SEXP _winrpa_cpp_get_display_metrics() {
@@ -167,6 +240,21 @@ void cpp_mouse_click(int x, int y, std::string button, int clicks, bool move_fir
 extern "C" SEXP _winrpa_cpp_mouse_click(SEXP x, SEXP y, SEXP button, SEXP clicks, SEXP move_first) {
   BEGIN_CPP11
     cpp_mouse_click(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y), cpp11::as_cpp<cpp11::decay_t<std::string>>(button), cpp11::as_cpp<cpp11::decay_t<int>>(clicks), cpp11::as_cpp<cpp11::decay_t<bool>>(move_first));
+    return R_NilValue;
+  END_CPP11
+}
+// input_dpi.cpp
+int cpp_message_box(std::string title, std::string text);
+extern "C" SEXP _winrpa_cpp_message_box(SEXP title, SEXP text) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_message_box(cpp11::as_cpp<cpp11::decay_t<std::string>>(title), cpp11::as_cpp<cpp11::decay_t<std::string>>(text)));
+  END_CPP11
+}
+// input_dpi.cpp
+void cpp_mouse_drag(int x1, int y1, int x2, int y2, std::string button, int steps, int step_ms);
+extern "C" SEXP _winrpa_cpp_mouse_drag(SEXP x1, SEXP y1, SEXP x2, SEXP y2, SEXP button, SEXP steps, SEXP step_ms) {
+  BEGIN_CPP11
+    cpp_mouse_drag(cpp11::as_cpp<cpp11::decay_t<int>>(x1), cpp11::as_cpp<cpp11::decay_t<int>>(y1), cpp11::as_cpp<cpp11::decay_t<int>>(x2), cpp11::as_cpp<cpp11::decay_t<int>>(y2), cpp11::as_cpp<cpp11::decay_t<std::string>>(button), cpp11::as_cpp<cpp11::decay_t<int>>(steps), cpp11::as_cpp<cpp11::decay_t<int>>(step_ms));
     return R_NilValue;
   END_CPP11
 }
@@ -239,6 +327,13 @@ extern "C" SEXP _winrpa_cpp_post_text(SEXP hwnd_hex, SEXP text) {
     return R_NilValue;
   END_CPP11
 }
+// input_dpi.cpp
+cpp11::writable::list cpp_window_at_point(int x, int y);
+extern "C" SEXP _winrpa_cpp_window_at_point(SEXP x, SEXP y) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_window_at_point(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y)));
+  END_CPP11
+}
 // mta_worker.cpp
 void cpp_shutdown_runtime();
 extern "C" SEXP _winrpa_cpp_shutdown_runtime() {
@@ -306,10 +401,10 @@ extern "C" SEXP _winrpa_cpp_encode_bmp_test(SEXP width, SEXP height) {
   END_CPP11
 }
 // recorder.cpp
-bool cpp_record_start(bool include_wheel, bool redact_passwords, bool install_stop_hotkey, int stop_mods, int stop_vk);
-extern "C" SEXP _winrpa_cpp_record_start(SEXP include_wheel, SEXP redact_passwords, SEXP install_stop_hotkey, SEXP stop_mods, SEXP stop_vk) {
+bool cpp_record_start(bool include_wheel, bool redact_passwords, bool install_stop_hotkey, int stop_mods, int stop_vk, std::string image_dir, int patch_w, int patch_h);
+extern "C" SEXP _winrpa_cpp_record_start(SEXP include_wheel, SEXP redact_passwords, SEXP install_stop_hotkey, SEXP stop_mods, SEXP stop_vk, SEXP image_dir, SEXP patch_w, SEXP patch_h) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_record_start(cpp11::as_cpp<cpp11::decay_t<bool>>(include_wheel), cpp11::as_cpp<cpp11::decay_t<bool>>(redact_passwords), cpp11::as_cpp<cpp11::decay_t<bool>>(install_stop_hotkey), cpp11::as_cpp<cpp11::decay_t<int>>(stop_mods), cpp11::as_cpp<cpp11::decay_t<int>>(stop_vk)));
+    return cpp11::as_sexp(cpp_record_start(cpp11::as_cpp<cpp11::decay_t<bool>>(include_wheel), cpp11::as_cpp<cpp11::decay_t<bool>>(redact_passwords), cpp11::as_cpp<cpp11::decay_t<bool>>(install_stop_hotkey), cpp11::as_cpp<cpp11::decay_t<int>>(stop_mods), cpp11::as_cpp<cpp11::decay_t<int>>(stop_vk), cpp11::as_cpp<cpp11::decay_t<std::string>>(image_dir), cpp11::as_cpp<cpp11::decay_t<int>>(patch_w), cpp11::as_cpp<cpp11::decay_t<int>>(patch_h)));
   END_CPP11
 }
 // recorder.cpp
@@ -324,6 +419,13 @@ cpp11::writable::list cpp_record_status();
 extern "C" SEXP _winrpa_cpp_record_status() {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_record_status());
+  END_CPP11
+}
+// recorder.cpp
+double cpp_tick_count();
+extern "C" SEXP _winrpa_cpp_tick_count() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_tick_count());
   END_CPP11
 }
 // recorder.cpp
@@ -345,6 +447,27 @@ cpp11::writable::list cpp_record_vk_selftest();
 extern "C" SEXP _winrpa_cpp_record_vk_selftest() {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_record_vk_selftest());
+  END_CPP11
+}
+// secrets.cpp
+cpp11::sexp cpp_cred_read(std::string target);
+extern "C" SEXP _winrpa_cpp_cred_read(SEXP target) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cred_read(cpp11::as_cpp<cpp11::decay_t<std::string>>(target)));
+  END_CPP11
+}
+// secrets.cpp
+bool cpp_cred_write(std::string target, std::string user, std::string secret, bool session_only);
+extern "C" SEXP _winrpa_cpp_cred_write(SEXP target, SEXP user, SEXP secret, SEXP session_only) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cred_write(cpp11::as_cpp<cpp11::decay_t<std::string>>(target), cpp11::as_cpp<cpp11::decay_t<std::string>>(user), cpp11::as_cpp<cpp11::decay_t<std::string>>(secret), cpp11::as_cpp<cpp11::decay_t<bool>>(session_only)));
+  END_CPP11
+}
+// secrets.cpp
+bool cpp_cred_delete(std::string target);
+extern "C" SEXP _winrpa_cpp_cred_delete(SEXP target) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_cred_delete(cpp11::as_cpp<cpp11::decay_t<std::string>>(target)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -391,6 +514,13 @@ extern "C" SEXP _winrpa_cpp_uia_set_focus(SEXP elem_xptr) {
   END_CPP11
 }
 // uia_engine.cpp
+SEXP cpp_uia_top_window(SEXP elem_xptr);
+extern "C" SEXP _winrpa_cpp_uia_top_window(SEXP elem_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_top_window(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+  END_CPP11
+}
+// uia_engine.cpp
 void cpp_uia_window_focus(SEXP elem_xptr);
 extern "C" SEXP _winrpa_cpp_uia_window_focus(SEXP elem_xptr) {
   BEGIN_CPP11
@@ -407,11 +537,10 @@ extern "C" SEXP _winrpa_cpp_uia_window_state(SEXP elem_xptr, SEXP action) {
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_invoke(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_invoke(SEXP elem_xptr) {
+bool cpp_uia_invoke(SEXP elem_xptr, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_invoke(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
-    cpp_uia_invoke(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_invoke(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -430,26 +559,24 @@ extern "C" SEXP _winrpa_cpp_uia_set_value(SEXP elem_xptr, SEXP value) {
   END_CPP11
 }
 // uia_engine.cpp
-std::string cpp_uia_toggle(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_toggle(SEXP elem_xptr) {
+std::string cpp_uia_toggle(SEXP elem_xptr, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_toggle(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_uia_toggle(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+    return cpp11::as_sexp(cpp_uia_toggle(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_select(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_select(SEXP elem_xptr) {
+bool cpp_uia_select(SEXP elem_xptr, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_select(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
-    cpp_uia_select(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_select(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_expand_collapse(SEXP elem_xptr, bool expand);
-extern "C" SEXP _winrpa_cpp_uia_expand_collapse(SEXP elem_xptr, SEXP expand) {
+bool cpp_uia_expand_collapse(SEXP elem_xptr, bool expand, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_expand_collapse(SEXP elem_xptr, SEXP expand, SEXP timeout_ms) {
   BEGIN_CPP11
-    cpp_uia_expand_collapse(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(expand));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_expand_collapse(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(expand), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -471,23 +598,35 @@ extern "C" SEXP _winrpa_cpp_uia_read_table(SEXP elem_xptr) {
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_abort_triggered",               (DL_FUNC) &_winrpa_cpp_abort_triggered,               0},
+    {"_winrpa_cpp_capture_region_bmp",            (DL_FUNC) &_winrpa_cpp_capture_region_bmp,            5},
     {"_winrpa_cpp_capture_window_bmp",            (DL_FUNC) &_winrpa_cpp_capture_window_bmp,            2},
+    {"_winrpa_cpp_cdp_arm_dialog",                (DL_FUNC) &_winrpa_cpp_cdp_arm_dialog,                4},
     {"_winrpa_cpp_cdp_base64_selftest",           (DL_FUNC) &_winrpa_cpp_cdp_base64_selftest,           1},
     {"_winrpa_cpp_cdp_close",                     (DL_FUNC) &_winrpa_cpp_cdp_close,                     1},
     {"_winrpa_cpp_cdp_connect",                   (DL_FUNC) &_winrpa_cpp_cdp_connect,                   4},
+    {"_winrpa_cpp_cdp_connect_ws",                (DL_FUNC) &_winrpa_cpp_cdp_connect_ws,                3},
+    {"_winrpa_cpp_cdp_dialogs",                   (DL_FUNC) &_winrpa_cpp_cdp_dialogs,                   1},
+    {"_winrpa_cpp_cdp_download_claim",            (DL_FUNC) &_winrpa_cpp_cdp_download_claim,            2},
+    {"_winrpa_cpp_cdp_downloads",                 (DL_FUNC) &_winrpa_cpp_cdp_downloads,                 1},
     {"_winrpa_cpp_cdp_event_state",               (DL_FUNC) &_winrpa_cpp_cdp_event_state,               1},
     {"_winrpa_cpp_cdp_find_browser",              (DL_FUNC) &_winrpa_cpp_cdp_find_browser,              1},
+    {"_winrpa_cpp_cdp_http_get",                  (DL_FUNC) &_winrpa_cpp_cdp_http_get,                  4},
     {"_winrpa_cpp_cdp_json_selftest",             (DL_FUNC) &_winrpa_cpp_cdp_json_selftest,             0},
-    {"_winrpa_cpp_cdp_launch",                    (DL_FUNC) &_winrpa_cpp_cdp_launch,                    6},
+    {"_winrpa_cpp_cdp_launch",                    (DL_FUNC) &_winrpa_cpp_cdp_launch,                    8},
     {"_winrpa_cpp_cdp_network_filter_selftest",   (DL_FUNC) &_winrpa_cpp_cdp_network_filter_selftest,   0},
     {"_winrpa_cpp_cdp_parse_json",                (DL_FUNC) &_winrpa_cpp_cdp_parse_json,                1},
     {"_winrpa_cpp_cdp_record_drain",              (DL_FUNC) &_winrpa_cpp_cdp_record_drain,              1},
     {"_winrpa_cpp_cdp_record_set_active",         (DL_FUNC) &_winrpa_cpp_cdp_record_set_active,         4},
     {"_winrpa_cpp_cdp_send",                      (DL_FUNC) &_winrpa_cpp_cdp_send,                      4},
+    {"_winrpa_cpp_cdp_set_dialog_policy",         (DL_FUNC) &_winrpa_cpp_cdp_set_dialog_policy,         3},
+    {"_winrpa_cpp_cdp_set_download_dir",          (DL_FUNC) &_winrpa_cpp_cdp_set_download_dir,          2},
     {"_winrpa_cpp_cdp_write_base64_file",         (DL_FUNC) &_winrpa_cpp_cdp_write_base64_file,         2},
     {"_winrpa_cpp_clipboard_get_text",            (DL_FUNC) &_winrpa_cpp_clipboard_get_text,            0},
     {"_winrpa_cpp_clipboard_sequence_number",     (DL_FUNC) &_winrpa_cpp_clipboard_sequence_number,     0},
     {"_winrpa_cpp_clipboard_set_text",            (DL_FUNC) &_winrpa_cpp_clipboard_set_text,            1},
+    {"_winrpa_cpp_cred_delete",                   (DL_FUNC) &_winrpa_cpp_cred_delete,                   1},
+    {"_winrpa_cpp_cred_read",                     (DL_FUNC) &_winrpa_cpp_cred_read,                     1},
+    {"_winrpa_cpp_cred_write",                    (DL_FUNC) &_winrpa_cpp_cred_write,                    4},
     {"_winrpa_cpp_disable_killswitch",            (DL_FUNC) &_winrpa_cpp_disable_killswitch,            0},
     {"_winrpa_cpp_enable_killswitch",             (DL_FUNC) &_winrpa_cpp_enable_killswitch,             2},
     {"_winrpa_cpp_encode_bmp_test",               (DL_FUNC) &_winrpa_cpp_encode_bmp_test,               2},
@@ -495,9 +634,12 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_hook_drain",                    (DL_FUNC) &_winrpa_cpp_hook_drain,                    0},
     {"_winrpa_cpp_hook_start",                    (DL_FUNC) &_winrpa_cpp_hook_start,                    0},
     {"_winrpa_cpp_hook_stop",                     (DL_FUNC) &_winrpa_cpp_hook_stop,                     0},
+    {"_winrpa_cpp_image_find",                    (DL_FUNC) &_winrpa_cpp_image_find,                    5},
     {"_winrpa_cpp_is_interactive_desktop",        (DL_FUNC) &_winrpa_cpp_is_interactive_desktop,        0},
     {"_winrpa_cpp_key_chord",                     (DL_FUNC) &_winrpa_cpp_key_chord,                     2},
+    {"_winrpa_cpp_message_box",                   (DL_FUNC) &_winrpa_cpp_message_box,                   2},
     {"_winrpa_cpp_mouse_click",                   (DL_FUNC) &_winrpa_cpp_mouse_click,                   5},
+    {"_winrpa_cpp_mouse_drag",                    (DL_FUNC) &_winrpa_cpp_mouse_drag,                    7},
     {"_winrpa_cpp_mouse_move",                    (DL_FUNC) &_winrpa_cpp_mouse_move,                    2},
     {"_winrpa_cpp_mouse_position",                (DL_FUNC) &_winrpa_cpp_mouse_position,                0},
     {"_winrpa_cpp_mouse_scroll",                  (DL_FUNC) &_winrpa_cpp_mouse_scroll,                  2},
@@ -505,7 +647,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_post_click",                    (DL_FUNC) &_winrpa_cpp_post_click,                    5},
     {"_winrpa_cpp_post_text",                     (DL_FUNC) &_winrpa_cpp_post_text,                     2},
     {"_winrpa_cpp_record_ring_selftest",          (DL_FUNC) &_winrpa_cpp_record_ring_selftest,          1},
-    {"_winrpa_cpp_record_start",                  (DL_FUNC) &_winrpa_cpp_record_start,                  5},
+    {"_winrpa_cpp_record_start",                  (DL_FUNC) &_winrpa_cpp_record_start,                  8},
     {"_winrpa_cpp_record_status",                 (DL_FUNC) &_winrpa_cpp_record_status,                 0},
     {"_winrpa_cpp_record_stop",                   (DL_FUNC) &_winrpa_cpp_record_stop,                   0},
     {"_winrpa_cpp_record_system_metrics",         (DL_FUNC) &_winrpa_cpp_record_system_metrics,         0},
@@ -514,25 +656,28 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_ring_buffer_selftest",          (DL_FUNC) &_winrpa_cpp_ring_buffer_selftest,          1},
     {"_winrpa_cpp_shutdown_runtime",              (DL_FUNC) &_winrpa_cpp_shutdown_runtime,              0},
     {"_winrpa_cpp_test_modifier_guard_lifecycle", (DL_FUNC) &_winrpa_cpp_test_modifier_guard_lifecycle, 2},
+    {"_winrpa_cpp_tick_count",                    (DL_FUNC) &_winrpa_cpp_tick_count,                    0},
     {"_winrpa_cpp_trigger_abort",                 (DL_FUNC) &_winrpa_cpp_trigger_abort,                 0},
     {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    0},
     {"_winrpa_cpp_type_text",                     (DL_FUNC) &_winrpa_cpp_type_text,                     3},
     {"_winrpa_cpp_uia_element_info",              (DL_FUNC) &_winrpa_cpp_uia_element_info,              1},
-    {"_winrpa_cpp_uia_expand_collapse",           (DL_FUNC) &_winrpa_cpp_uia_expand_collapse,           2},
+    {"_winrpa_cpp_uia_expand_collapse",           (DL_FUNC) &_winrpa_cpp_uia_expand_collapse,           3},
     {"_winrpa_cpp_uia_find_elements",             (DL_FUNC) &_winrpa_cpp_uia_find_elements,             9},
     {"_winrpa_cpp_uia_find_window",               (DL_FUNC) &_winrpa_cpp_uia_find_window,               4},
     {"_winrpa_cpp_uia_get_value",                 (DL_FUNC) &_winrpa_cpp_uia_get_value,                 1},
-    {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    1},
+    {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    2},
     {"_winrpa_cpp_uia_list_windows",              (DL_FUNC) &_winrpa_cpp_uia_list_windows,              0},
     {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                1},
     {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          1},
-    {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    1},
+    {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    2},
     {"_winrpa_cpp_uia_set_focus",                 (DL_FUNC) &_winrpa_cpp_uia_set_focus,                 1},
     {"_winrpa_cpp_uia_set_value",                 (DL_FUNC) &_winrpa_cpp_uia_set_value,                 2},
     {"_winrpa_cpp_uia_snapshot_tree",             (DL_FUNC) &_winrpa_cpp_uia_snapshot_tree,             3},
-    {"_winrpa_cpp_uia_toggle",                    (DL_FUNC) &_winrpa_cpp_uia_toggle,                    1},
+    {"_winrpa_cpp_uia_toggle",                    (DL_FUNC) &_winrpa_cpp_uia_toggle,                    2},
+    {"_winrpa_cpp_uia_top_window",                (DL_FUNC) &_winrpa_cpp_uia_top_window,                1},
     {"_winrpa_cpp_uia_window_focus",              (DL_FUNC) &_winrpa_cpp_uia_window_focus,              1},
     {"_winrpa_cpp_uia_window_state",              (DL_FUNC) &_winrpa_cpp_uia_window_state,              2},
+    {"_winrpa_cpp_window_at_point",               (DL_FUNC) &_winrpa_cpp_window_at_point,               2},
     {NULL, NULL, 0}
 };
 }

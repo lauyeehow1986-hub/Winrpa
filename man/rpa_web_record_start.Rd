@@ -46,7 +46,8 @@ future timing waits and parity with \code{\link[=rpa_record_stop]{rpa_record_sto
 \itemize{
 \item \code{rpa_web_record_start()} invisibly returns \code{TRUE}.
 \item \code{rpa_web_record_stop()} and \code{rpa_web_record_emit()} return an object of
-class \code{"winrpa_recording"} (\code{mode = "web"}).
+class \code{"winrpa_recording"} (\code{mode = "web"}) whose \code{flow} element is a
+\code{\link[=rpa_flow]{rpa_flow()}} step table for \code{\link[=rpa_flow_parameterize]{rpa_flow_parameterize()}} / \code{\link[=rpa_flow_emit]{rpa_flow_emit()}}.
 }
 }
 \description{
@@ -60,8 +61,8 @@ DOM path).
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_record_start(s)
 rec <- rpa_web_record_stop(s)
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

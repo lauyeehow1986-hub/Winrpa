@@ -2,12 +2,15 @@
 #'
 #' Captures the target window using `PrintWindow(..., PW_RENDERFULLCONTENT)`
 #' (with fallback to `BitBlt`), or the entire virtual desktop when
-#' `target = NULL`.
+#' `target = NULL`. With `region`, captures that rectangle of the screen
+#' instead, which is how to cut a template for [rpa_click_image()].
 #'
 #' @param target `NULL` (full virtual desktop), a `winrpa_element`, or a
 #'   hexadecimal `hwnd` string (such as `"0x00010203"`).
 #' @param path Output `.bmp` file path. Defaults to a temporary file in
 #'   `tempdir()`.
+#' @param region Optional screen rectangle `c(x, y, width, height)` in pixels
+#'   (VirtualDesk coordinates); cannot be combined with `target`.
 #'
 #' @return Character scalar path to the written BMP file.
 #' @export
@@ -15,10 +18,25 @@
 #' tmp <- tempfile(fileext = ".bmp")
 #' on.exit(unlink(tmp), add = TRUE)
 #' rpa_screenshot(path = tmp)
+#' # A 120 x 40 template around a button, for rpa_click_image()
+#' rpa_screenshot(path = tmp, region = c(800, 600, 120, 40))
 rpa_screenshot <- function(target = NULL,
-                           path = tempfile(pattern = "winrpa_", fileext = ".bmp")) {
+                           path = tempfile(pattern = "winrpa_", fileext = ".bmp"),
+                           region = NULL) {
   if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
     rlang::abort("'path' must be a non-empty file path string.")
+  }
+  if (!is.null(region)) {
+    if (!is.null(target)) {
+      rlang::abort("Use either 'target' or 'region', not both.")
+    }
+    if (!is.numeric(region) || length(region) != 4L || anyNA(region) || any(region[3:4] <= 0)) {
+      rlang::abort("'region' must be c(x, y, width, height) with positive width and height.")
+    }
+    rpa_session_check()
+    try(rpa_try_enable_dpi_awareness(), silent = TRUE)
+    r <- as.integer(round(region))
+    return(cpp_capture_region_bmp(r[[1L]], r[[2L]], r[[3L]], r[[4L]], path))
   }
   rpa_session_check()
 

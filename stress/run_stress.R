@@ -1,0 +1,131 @@
+# CardioSys stress runner for winrpa.
+#
+#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|all> [rounds] [options]
+#
+# Options:
+#   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
+#   --seed <int>       app random seed (default: app picks one)
+#   --fast             0.3 s splash instead of 2-6 s
+#   --answer-no-once   answer No to the first "Record not filled" warning, then recover
+#   --direct           start the exe directly instead of double-clicking its shortcut
+#   --limit <n>        only the first n rows of the run list
+#
+# For every app it logs in, then for each procedure number in data/run_list.csv: search, open,
+# walk the tabs, answer the warnings, Export PDF, Save As into out/<app>/, and go back Home.
+# It writes out/<app>/results.csv, dialogs.csv and steps.csv, and cross-checks its own results
+# against the app's event log.
+
+suppressPackageStartupMessages(library(winrpa))
+
+file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R")) source(file.path(root, "R", f))
+
+args <- commandArgs(TRUE)
+opt <- function(name, default = NULL) {
+  i <- match(name, args)
+  if (is.na(i)) default else args[[i + 1L]]
+}
+flag <- function(name) name %in% args
+positional <- args[!startsWith(args, "--") & !args %in% c(opt("--chaos", ""), opt("--seed", ""), opt("--limit", ""))]
+which_app <- if (length(positional) >= 1) positional[[1]] else "win32"
+rounds <- if (length(positional) >= 2) as.integer(positional[[2]]) else 1L
+chaos <- as.numeric(opt("--chaos", "0.2"))
+seed <- as.integer(opt("--seed", NA))
+fast <- flag("--fast")
+direct <- flag("--direct")
+limit <- as.integer(opt("--limit", NA))
+
+apps <- if (which_app == "all") c("win32", "pascal", "electron") else which_app
+stopifnot(all(apps %in% names(cis_titles)))
+run_list <- read.csv(file.path(root, "data", "run_list.csv"), stringsAsFactors = FALSE)$proc_no
+if (!is.na(limit)) run_list <- head(run_list, limit)
+
+exe_of <- function(app) switch(app,
+  electron = file.path(root, "electron/node_modules/electron/dist/electron.exe"),
+  win32 = file.path(root, "win32/cardiosys-win32.exe"),
+  pascal = file.path(root, "pascal/cardiosys-pascal.exe"),
+  delphi = Filter(file.exists, file.path(root, "pascal", c("Win32/Release", "Win32/Debug", "Win64/Release", "Win64/Debug", "."), "CardioSysDelphi.exe"))[1]
+)
+
+if (!direct) {
+  cat("Writing shortcuts\n")
+  cis_make_shortcuts(root, chaos, seed, fast)
+}
+
+summary_rows <- list()
+for (app in apps) {
+  if (nrow(rpa_windows()[grepl("^CardioSys", rpa_windows()$name), , drop = FALSE])) {
+    stop("A CardioSys window is already open; close it first so the runner can tell apps apart.")
+  }
+  out_dir <- file.path(root, "out", app)
+  log_dir <- file.path(out_dir, "steps")
+  dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+  ctx <- cis_ctx(app, out_dir, log_dir, answer_no_once = flag("--answer-no-once"))
+  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(), pascal = , delphi = pascal_adapter())
+  rpa_run_log(reset = TRUE)
+  started <- Sys.time()
+  cat(sprintf("\n== %s: %d round(s) x %d procedures, chaos %.2f%s\n", app, rounds, length(run_list),
+              chaos, if (direct) ", direct launch" else ", shortcut launch"))
+
+  results <- list()
+  tryCatch({
+    t0 <- Sys.time()
+    if (direct) {
+      a <- c(if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
+             "--chaos", format(chaos), if (!is.na(seed)) c("--seed", seed), if (fast) "--fast")
+      rpa_launch(exe_of(app), args = a)
+    } else {
+      cis_launch_shortcut(ctx, root)
+    }
+    ad$login(ctx)
+    img <- system2("tasklist", c("/FI", shQuote(paste("PID eq", ctx$pid)), "/FO", "CSV", "/NH"), stdout = TRUE)
+    cat(sprintf("  logged in after %.1f s (pid %d, %s)\n", secs(t0), ctx$pid, sub('^"([^"]+)".*', "\\1", img[1])))
+    for (r in seq_len(rounds)) {
+      for (p in run_list) {
+        row <- cis_do_one(ctx, ad, p)
+        row$round <- r
+        results[[length(results) + 1L]] <- row
+        cat(sprintf("  [%d] %-13s %-9s %5.1fs %s\n", r, p, row$status, row$seconds,
+                    if (nzchar(row$error)) substr(row$error, 1, 90) else ""))
+      }
+    }
+  }, error = function(e) {
+    cat("  RUN ABORTED:", conditionMessage(e), "\n")
+  }, finally = {
+    if (!is.null(ctx$web)) try(rpa_web_close(ctx$web), silent = TRUE)
+    cis_close_explorer(ctx)
+    if (!is.na(ctx$pid)) try(tools::pskill(ctx$pid), silent = TRUE)
+  })
+
+  res <- if (length(results)) do.call(rbind, results) else data.frame()
+  dlg <- if (length(ctx$dialogs)) do.call(rbind, ctx$dialogs) else data.frame()
+  steps <- rpa_run_log()
+  utils::write.csv(res, file.path(out_dir, "results.csv"), row.names = FALSE)
+  utils::write.csv(dlg, file.path(out_dir, "dialogs.csv"), row.names = FALSE)
+  utils::write.csv(steps[, setdiff(names(steps), "started")], file.path(out_dir, "steps.csv"), row.names = FALSE)
+
+  ev <- cis_events(ctx$kind, started)
+  if (nrow(res)) {
+    xc <- cis_cross_check(res, ev)
+    mismatch <- xc[xc$runner_ok != xc$app_saved, , drop = FALSE]
+    retried <- sum(steps$attempts > 1)
+    ok <- res[res$status == "ok", ]
+    summary_rows[[app]] <- data.frame(
+      app = app, attempted = nrow(res), ok = nrow(ok),
+      not_found = sum(res$status == "not_found"), failed = sum(res$status == "failed"),
+      mean_s = round(mean(ok$seconds), 1), max_s = round(max(c(0, ok$seconds)), 1),
+      dialogs = nrow(dlg), retried_steps = retried,
+      log_mismatch = nrow(mismatch), pdfs_valid = sum(ok$pdf_ok)
+    )
+    if (nrow(mismatch)) { cat("  event-log mismatches:\n"); print(mismatch) }
+    if (nrow(dlg)) { cat("  dialogs answered:\n"); print(as.data.frame(table(kind = dlg$kind, answer = dlg$answer, text = substr(dlg$text, 1, 40))) |> subset(Freq > 0), row.names = FALSE) }
+  }
+}
+
+if (length(summary_rows)) {
+  cat("\n== summary\n")
+  s <- do.call(rbind, summary_rows)
+  print(s, row.names = FALSE)
+  utils::write.csv(s, file.path(root, "out", "summary.csv"), row.names = FALSE)
+}

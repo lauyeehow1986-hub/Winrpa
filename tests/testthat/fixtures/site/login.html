@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>winrpa fixture: login</title></head>
+<body>
+<form id="login" action="done.html" method="get">
+  <input id="user" name="user">
+  <input id="pwd" name="pwd" type="password">
+  <select id="role" name="role">
+    <option value="viewer">Viewer</option>
+    <option value="admin">Admin</option>
+  </select>
+  <button id="go" type="submit">Log in</button>
+</form>
+<p>
+  <a id="next" href="done.html?via=link">Next page</a>
+  <a id="popup" href="done.html?via=popup" target="_blank">Open in a new tab</a>
+</p>
+<button id="dl" type="button">Download report</button>
+<!-- A React-style generated id that changes on every page load. -->
+<button id="react-aria5512345-_r_9_" type="button">Get file (2 B)</button>
+<button id="ask" type="button">Confirm</button>
+<!-- An id with a random suffix, as some apps make on every load. -->
+<button id="btn-k3x9qa" type="button">Show more</button>
+<div id="out"></div>
+<div id="host"></div>
+<script>
+  function download() {
+    var blob = new Blob(['a,b\n1,2\n'], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'report.csv';
+    document.body.appendChild(a);
+    a.click();
+  }
+  document.getElementById('dl').addEventListener('click', download);
+  document.getElementById('react-aria5512345-_r_9_').addEventListener('click', download);
+  document.getElementById('ask').addEventListener('click', function () {
+    document.getElementById('out').textContent = confirm('Proceed?') ? 'yes' : 'no';
+  });
+  document.getElementById('btn-k3x9qa').addEventListener('click', function () {
+    document.getElementById('out').textContent = 'more';
+  });
+  var root = document.getElementById('host').attachShadow({ mode: 'open' });
+  root.innerHTML = '<select id="inner"><option value="a">A</option><option value="b">B</option></select>';
+</script>
+</body>
+</html>

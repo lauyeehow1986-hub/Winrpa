@@ -12,7 +12,10 @@ rpa_web_launch(
   url = "about:blank",
   port = NULL,
   args = character(),
-  timeout = 15
+  timeout = 15,
+  profile = NULL,
+  downloads = NULL,
+  dialogs = c("auto", "accept", "dismiss")
 )
 
 rpa_web_connect(
@@ -39,6 +42,20 @@ loopback port automatically).}
 \item{args}{Character vector of extra Chromium CLI flags.}
 
 \item{timeout}{Numeric connection timeout in seconds.}
+
+\item{profile}{Optional path to a persistent browser profile directory
+(created if missing). Logins, cookies and local storage survive between
+runs and the folder is never deleted. Use a dedicated folder: Chrome 136+
+refuses remote debugging on the default profile, and pointing automation
+at your everyday profile exposes all of its sessions. \code{NULL} (default)
+uses a throwaway temporary profile that is removed on close.}
+
+\item{downloads}{Optional directory for downloads (created if missing);
+see \code{\link[=rpa_web_download_dir]{rpa_web_download_dir()}} and \code{\link[=rpa_web_wait_download]{rpa_web_wait_download()}}.}
+
+\item{dialogs}{How JavaScript dialogs are answered; see
+\code{\link[=rpa_web_dialog_policy]{rpa_web_dialog_policy()}}. \code{"auto"} (default) accepts \code{alert()} and
+\code{beforeunload} but dismisses \code{confirm()} and \code{prompt()}.}
 
 \item{host}{Remote debugging host (\code{"127.0.0.1"} by default).}
 

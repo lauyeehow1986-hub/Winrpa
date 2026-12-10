@@ -15,7 +15,11 @@ rpa_web_click(
   css = NULL,
   xpath = NULL,
   button = c("left", "right", "middle"),
-  clicks = 1L
+  clicks = 1L,
+  wait_navigation = FALSE,
+  timeout = 15,
+  wait = 10,
+  force = FALSE
 )
 
 rpa_web_type(
@@ -24,7 +28,9 @@ rpa_web_type(
   css = NULL,
   xpath = NULL,
   clear = FALSE,
-  secret = FALSE
+  secret = FALSE,
+  wait = 10,
+  force = FALSE
 )
 
 rpa_web_text(target, css = NULL, xpath = NULL, attr = NULL)
@@ -37,7 +43,7 @@ rpa_web_screenshot(
   full_page = FALSE
 )
 
-rpa_web_set_files(target, files, css = NULL, xpath = NULL)
+rpa_web_set_files(target, files, css = NULL, xpath = NULL, wait = 10)
 
 rpa_web_window(session)
 }
@@ -52,6 +58,21 @@ rpa_web_window(session)
 \item{button}{Mouse button (\code{"left"}, \code{"right"}, or \code{"middle"}).}
 
 \item{clicks}{Positive integer click count.}
+
+\item{wait_navigation}{Logical scalar; when \code{TRUE}, \code{rpa_web_click()} waits
+for the top-level page load the click triggers (link, submit button).}
+
+\item{timeout}{Navigation wait timeout in seconds for \code{wait_navigation}.}
+
+\item{wait}{Seconds to auto-wait for the element to become actionable
+before acting. \code{rpa_web_click()} waits until the element exists, is
+visible, enabled (not \code{disabled} / \code{aria-disabled}), has stopped moving
+and is not covered by another element (overlay, spinner, cookie banner).
+\code{rpa_web_type()} waits until it exists, is visible, enabled and not
+read-only. Use \code{0} for a single check.}
+
+\item{force}{Logical; skip the actionability checks (except existence) and
+act immediately, as earlier winrpa versions did.}
 
 \item{text}{Character scalar to insert via \code{Input.insertText}.}
 
@@ -91,7 +112,7 @@ and desktop UIA handoff (\code{rpa_web_window()}).
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 s <- rpa_web_launch(headless = TRUE)
-on.exit(rpa_web_close(s), add = TRUE)
 rpa_web_eval(s, "1 + 1")
+rpa_web_close(s)
 \dontshow{\}) # examplesIf}
 }

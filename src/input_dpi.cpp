@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -550,6 +552,104 @@ void cpp_mouse_click(int x, int y, std::string button, int clicks, bool move_fir
 }
 
 [[cpp11::register]]
+int cpp_message_box(std::string title, std::string text) {
+#ifdef _WIN32
+  const auto to_wide = [](const std::string& s) {
+    if (s.empty()) {
+      return std::wstring();
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n > 0 ? n : 0), L'\0');
+    if (n > 0) {
+      MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    }
+    return w;
+  };
+  const std::wstring wt = to_wide(title);
+  const std::wstring wx = to_wide(text);
+  // Topmost + foreground so the prompt is visible above a fronted browser.
+  const int rc = MessageBoxW(
+      nullptr, wx.c_str(), wt.c_str(),
+      MB_OKCANCEL | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND | MB_SYSTEMMODAL);
+  return rc == IDOK ? 1 : 0;
+#else
+  (void)title;
+  (void)text;
+  winrpa::require_windows_or_stop("cpp_message_box()");
+  return 0;
+#endif
+}
+
+[[cpp11::register]]
+void cpp_mouse_drag(int x1, int y1, int x2, int y2, std::string button, int steps, int step_ms) {
+#ifdef _WIN32
+  winrpa::check_abort_or_interrupt();
+  DWORD down_flag = MOUSEEVENTF_LEFTDOWN;
+  DWORD up_flag = MOUSEEVENTF_LEFTUP;
+  if (button == "right") {
+    down_flag = MOUSEEVENTF_RIGHTDOWN;
+    up_flag = MOUSEEVENTF_RIGHTUP;
+  } else if (button == "middle") {
+    down_flag = MOUSEEVENTF_MIDDLEDOWN;
+    up_flag = MOUSEEVENTF_MIDDLEUP;
+  } else if (button != "left") {
+    cpp11::stop("Unsupported mouse button: '%s'.", button.c_str());
+  }
+  if (steps < 1) {
+    steps = 1;
+  }
+  if (step_ms < 0) {
+    step_ms = 0;
+  }
+
+  winrpa::send_mouse_abs_move(x1, y1);
+  Sleep(30U);
+  INPUT down{};
+  down.type = INPUT_MOUSE;
+  down.mi.dwFlags = down_flag;
+  winrpa::send_single_input_or_stop(down);
+
+  // Always release the button, even if the kill-switch / interrupt fires
+  // mid-drag, so the user's mouse is never left stuck "held down".
+  auto release = [up_flag]() {
+    INPUT up{};
+    up.type = INPUT_MOUSE;
+    up.mi.dwFlags = up_flag;
+    SendInput(1U, &up, sizeof(INPUT));
+  };
+  try {
+    // Many drag targets (sliders, DnD, selection) need a short hold and
+    // intermediate moves before they recognise a drag gesture.
+    Sleep(60U);
+    for (int i = 1; i <= steps; ++i) {
+      winrpa::check_abort_or_interrupt();
+      const double t = static_cast<double>(i) / static_cast<double>(steps);
+      const int x = x1 + static_cast<int>(std::lround(t * (x2 - x1)));
+      const int y = y1 + static_cast<int>(std::lround(t * (y2 - y1)));
+      winrpa::send_mouse_abs_move(x, y);
+      if (step_ms > 0) {
+        Sleep(static_cast<DWORD>(step_ms));
+      }
+    }
+    Sleep(40U);
+  } catch (...) {
+    release();
+    throw;
+  }
+  release();
+#else
+  (void)x1;
+  (void)y1;
+  (void)x2;
+  (void)y2;
+  (void)button;
+  (void)steps;
+  (void)step_ms;
+  winrpa::require_windows_or_stop("cpp_mouse_drag()");
+#endif
+}
+
+[[cpp11::register]]
 void cpp_mouse_scroll(int delta, bool horizontal) {
 #ifdef _WIN32
   winrpa::check_abort_or_interrupt();
@@ -868,5 +968,42 @@ void cpp_post_text(std::string hwnd_hex, std::string text) {
   (void)hwnd_hex;
   (void)text;
   winrpa::require_windows_or_stop("cpp_post_text()");
+#endif
+}
+
+// Top-level window under a screen point, for the pre-click hit test in rpa_click(). Uses the
+// same physical-pixel coordinates as cpp_mouse_click().
+[[cpp11::register]]
+cpp11::writable::list cpp_window_at_point(int x, int y) {
+  using namespace cpp11::literals;
+#ifdef _WIN32
+  POINT pt{x, y};
+  HWND hit = WindowFromPoint(pt);
+  HWND root = hit != nullptr ? GetAncestor(hit, GA_ROOT) : nullptr;
+  if (root == nullptr) root = hit;
+  DWORD pid = 0;
+  std::string title, cls;
+  char hex[32] = {0};
+  if (root != nullptr) {
+    GetWindowThreadProcessId(root, &pid);
+    wchar_t buf[512] = {0};
+    const int n = GetWindowTextW(root, buf, 511);
+    if (n > 0) title = winrpa::wide_to_utf8(buf, n);
+    const int c = GetClassNameW(root, buf, 511);
+    if (c > 0) cls = winrpa::wide_to_utf8(buf, c);
+    std::snprintf(hex, sizeof(hex), "0x%llX",
+                  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(root)));
+  }
+  return cpp11::writable::list({
+      "pid"_nm = static_cast<double>(pid),
+      "hwnd"_nm = std::string(hex),
+      "title"_nm = title,
+      "class_name"_nm = cls
+  });
+#else
+  (void)x;
+  (void)y;
+  winrpa::require_windows_or_stop("cpp_window_at_point()");
+  return cpp11::writable::list();
 #endif
 }
