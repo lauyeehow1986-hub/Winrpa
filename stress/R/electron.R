@@ -20,6 +20,7 @@ electron_adapter <- function(port = 9233L) {
   }
 
   list(
+    access_path = "cdp+uia",
     login = function(ctx) {
       w <- rpa_wait_window(cis_signin, timeout = 40)
       ctx$pid <- info(w)$pid

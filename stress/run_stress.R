@@ -27,7 +27,7 @@ opt <- function(name, default = NULL) {
   if (is.na(i)) default else args[[i + 1L]]
 }
 flag <- function(name) name %in% args
-positional <- args[!startsWith(args, "--") & !args %in% c(opt("--chaos", ""), opt("--seed", ""), opt("--limit", ""))]
+positional <- args[!startsWith(args, "--") & !args %in% c(opt("--chaos", ""), opt("--seed", ""), opt("--limit", ""), opt("--rounds-min", ""))]
 which_app <- if (length(positional) >= 1) positional[[1]] else "win32"
 rounds <- if (length(positional) >= 2) as.integer(positional[[2]]) else 1L
 chaos <- as.numeric(opt("--chaos", "0.2"))
@@ -35,6 +35,8 @@ seed <- as.integer(opt("--seed", NA))
 fast <- flag("--fast")
 direct <- flag("--direct")
 limit <- as.integer(opt("--limit", NA))
+# --rounds-min 9: at least 9 rounds (about 100 found rows), enough for the S-pass verdict below.
+rounds <- max(rounds, as.integer(opt("--rounds-min", "0")))
 
 apps <- if (which_app == "all") c("win32", "pascal", "electron", "wpf", "webview2", "qt") else which_app
 stopifnot(all(apps %in% names(cis_titles)))
@@ -75,7 +77,9 @@ for (app in apps) {
   results <- list()
   tryCatch({
     t0 <- Sys.time()
-    if (direct) {
+    if (!is.null(ad$launch)) {
+      ad$launch(ctx, root, direct)   # AUMID, console host, pythonw, ...
+    } else if (direct) {
       a <- c(if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
              if (app == "webview2") c("--cdp-port", "9234"),
              if (app == "qt-qtdialog") "--qt-dialog",
@@ -122,7 +126,9 @@ for (app in apps) {
       not_found = sum(res$status == "not_found"), failed = sum(res$status == "failed"),
       mean_s = round(mean(ok$seconds), 1), max_s = round(max(c(0, ok$seconds)), 1),
       dialogs = nrow(dlg), retried_steps = retried,
-      log_mismatch = nrow(mismatch), pdfs_valid = sum(ok$pdf_ok)
+      log_mismatch = nrow(mismatch), pdfs_valid = sum(ok$pdf_ok),
+      access_path = if (is.null(ad$access_path)) "uia" else ad$access_path,
+      spass = spass_verdict(res, steps, mismatch, rounds)
     )
     if (nrow(mismatch)) { cat("  event-log mismatches:\n"); print(mismatch) }
     if (nrow(dlg)) { cat("  dialogs answered:\n"); print(as.data.frame(table(kind = dlg$kind, answer = dlg$answer, text = substr(dlg$text, 1, 40))) |> subset(Freq > 0), row.names = FALSE) }

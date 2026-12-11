@@ -360,11 +360,14 @@ cis_do_one <- function(ctx, ad, proc_no) {
     if (!found) {
       list(status = "not_found")
     } else {
-      ad$open(ctx)
-      for (t in c("Procedure", "Haemodynamics", "Medications", "Reports")) ad$tab(ctx, t)
-      ad$export(ctx)
-      cis_save_as(ctx, target)
-      ad$home(ctx)
+      verify <- function(step) if (!is.null(ad$verify)) ad$verify(ctx, step)
+      verify("search")
+      ad$open(ctx); verify("open")
+      for (t in c("Procedure", "Haemodynamics", "Medications", "Reports")) { ad$tab(ctx, t); verify(paste("tab", t)) }
+      ad$export(ctx); verify("export")
+      # Adapters whose app draws its own file dialog (Swing, Dear PyGui, ...) supply save_as.
+      (if (is.null(ad$save_as)) cis_save_as else ad$save_as)(ctx, target); verify("save")
+      ad$home(ctx); verify("home")
       list(status = "ok")
     }
   }, error = function(e) {
@@ -421,3 +424,16 @@ cis_cross_check <- function(results, ev) {
   )
 }
 `%|na|%` <- function(x, y) ifelse(is.na(x), y, x)
+
+# ---- standard-pass verdict -----------------------------------------------------------------
+# S-pass (reports/Uncovered Windows app types for winrpa.md): every round ends with all found rows
+# ok and only the planted CP-2026-9999 not found, 0 event-log mismatches, every PDF valid, and no
+# step needing more than one retry. With n found rows and 0 failures, the 95% upper bound on the
+# failure rate is about 3/n (rule of three); S-pass asks for n >= ~100, i.e. 9 rounds.
+spass_verdict <- function(res, steps, mismatch, rounds) {
+  ok <- res[res$status == "ok", , drop = FALSE]
+  clean <- !any(res$status == "failed") && all(res$proc_no[res$status == "not_found"] == "CP-2026-9999") &&
+    !nrow(mismatch) && all(ok$pdf_ok) && all(steps$attempts <= 2)
+  bound <- sprintf("<%.1f%%", 100 * 3 / max(1, nrow(ok)))
+  if (!clean) "fail" else if (nrow(ok) >= 99) paste("pass", bound) else paste("clean", bound)
+}
