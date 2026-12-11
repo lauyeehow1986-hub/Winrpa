@@ -216,6 +216,14 @@ cpp_encode_bmp_test <- function(width, height) {
   .Call(`_winrpa_cpp_encode_bmp_test`, width, height)
 }
 
+cpp_ocr <- function(image_path, region, scale, language, interp) {
+  .Call(`_winrpa_cpp_ocr`, image_path, region, scale, language, interp)
+}
+
+cpp_region_signature <- function(region, step) {
+  .Call(`_winrpa_cpp_region_signature`, region, step)
+}
+
 cpp_record_start <- function(include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h) {
   .Call(`_winrpa_cpp_record_start`, include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h)
 }

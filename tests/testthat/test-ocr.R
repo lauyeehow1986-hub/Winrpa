@@ -1,0 +1,87 @@
+# OCR fallback. The phrase matcher is pure R; recognition needs Windows'
+# built-in OCR engine but runs on image files, so no live screen is needed.
+
+fake_words <- function() {
+  data.frame(
+    text = c("Report", "Export", "PDF--", "Sign", "report", "CP-2026-0003"),
+    line = c(1L, 2L, 2L, 2L, 2L, 3L),
+    x = c(10L, 10L, 60L, 100L, 140L, 10L),
+    y = c(5L, 30L, 30L, 30L, 30L, 60L),
+    width = c(40L, 45L, 30L, 30L, 40L, 90L),
+    height = c(12L, 12L, 12L, 12L, 12L, 12L),
+    center_x = 0L, center_y = 0L,
+    stringsAsFactors = FALSE
+  )
+}
+
+test_that("ocr_match finds words and phrases with box unions", {
+  w <- fake_words()
+  m <- ocr_match(w, "Export PDF...")
+  expect_equal(nrow(m), 1L)
+  expect_equal(m$text, "Export PDF--")
+  expect_equal(c(m$x, m$y, m$width, m$height), c(10L, 30L, 80L, 12L))
+  expect_equal(m$center_x, 50L)
+
+  # Case-insensitive, whole words, ordered top to bottom.
+  m <- ocr_match(w, "report")
+  expect_equal(nrow(m), 2L)
+  expect_equal(m$line, c(1L, 2L))
+  expect_equal(nrow(ocr_match(w, "port")), 0L)
+  expect_equal(nrow(ocr_match(w, "report", ignore_case = FALSE)), 1L)
+
+  # Regex matches inside a line.
+  m <- ocr_match(w, "CP-\\d{4}-\\d{4}", regex = TRUE)
+  expect_equal(m$text, "CP-2026-0003")
+  expect_equal(nrow(ocr_match(w[0, ], "x")), 0L)
+})
+
+test_that("OCR argument checks", {
+  expect_error(ocr_check_scale(0.5), "between 1 and 4")
+  expect_error(ocr_check_language(""), "BCP-47")
+  expect_identical(ocr_check_language(NULL), "")
+  expect_error(ocr_check_text("  "), "non-empty")
+  expect_error(rpa_screen_changed(1, 2), "rpa_screen_signature")
+})
+
+test_that("rpa_screen_changed compares block signatures", {
+  sig <- function(px) structure(list(px = px, width = 2L, height = 2L, region = c(0L, 0L, 16L, 16L),
+                                     block = 8L, source = NULL), class = "winrpa_screen_signature")
+  a <- sig(c(10, 10, 10, 10))
+  expect_false(rpa_screen_changed(a, sig(c(15, 10, 10, 10))))
+  ch <- rpa_screen_changed(a, sig(c(200, 10, 10, 10)))
+  expect_true(ch)
+  expect_equal(attr(ch, "fraction"), 0.25)
+})
+
+test_that("rpa_ocr reads text from an image with the Windows OCR engine", {
+  skip_on_cran()
+  skip_if_not(.Platform$OS.type == "windows")
+  f <- tempfile(fileext = ".png")
+  on.exit(unlink(f), add = TRUE)
+  grDevices::png(f, width = 600, height = 160, res = 96, bg = "white")
+  graphics::par(mar = c(0, 0, 0, 0))
+  graphics::plot.new()
+  graphics::text(0.02, 0.75, "Procedure no. CP-2026-0003", adj = 0, cex = 1.2)
+  graphics::text(0.02, 0.35, "Export PDF... Sign report", adj = 0, cex = 1.2)
+  grDevices::dev.off()
+
+  words <- tryCatch(rpa_ocr(image = f), error = function(e) {
+    if (grepl("language pack|Activating", conditionMessage(e))) skip(conditionMessage(e))
+    stop(e)
+  })
+  expect_s3_class(words, "data.frame")
+  expect_true(all(c("text", "line", "x", "y", "width", "height") %in% names(words)))
+  expect_true(any(words$text == "CP-2026-0003"))
+  expect_true(nzchar(attr(words, "language")))
+
+  m <- rpa_find_text("Export PDF", image = f)
+  expect_equal(nrow(m), 1L)
+  expect_true(m$y > 60 && m$y < 140)
+  expect_equal(nrow(rpa_find_text("nonexistent words", image = f)), 0L)
+
+  # A region limits the search and keeps image coordinates.
+  m2 <- rpa_find_text("Sign report", image = f, region = c(0, 80, 600, 80))
+  expect_equal(nrow(m2), 1L)
+  expect_true(m2$y >= 80)
+  expect_match(rpa_ocr_text(image = f), "Procedure")
+})

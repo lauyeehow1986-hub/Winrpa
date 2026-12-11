@@ -400,6 +400,20 @@ extern "C" SEXP _winrpa_cpp_encode_bmp_test(SEXP width, SEXP height) {
     return cpp11::as_sexp(cpp_encode_bmp_test(cpp11::as_cpp<cpp11::decay_t<int>>(width), cpp11::as_cpp<cpp11::decay_t<int>>(height)));
   END_CPP11
 }
+// ocr.cpp
+cpp11::writable::list cpp_ocr(std::string image_path, cpp11::integers region, double scale, std::string language, int interp);
+extern "C" SEXP _winrpa_cpp_ocr(SEXP image_path, SEXP region, SEXP scale, SEXP language, SEXP interp) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_ocr(cpp11::as_cpp<cpp11::decay_t<std::string>>(image_path), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(region), cpp11::as_cpp<cpp11::decay_t<double>>(scale), cpp11::as_cpp<cpp11::decay_t<std::string>>(language), cpp11::as_cpp<cpp11::decay_t<int>>(interp)));
+  END_CPP11
+}
+// ocr.cpp
+cpp11::writable::list cpp_region_signature(cpp11::integers region, int step);
+extern "C" SEXP _winrpa_cpp_region_signature(SEXP region, SEXP step) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_region_signature(cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(region), cpp11::as_cpp<cpp11::decay_t<int>>(step)));
+  END_CPP11
+}
 // recorder.cpp
 bool cpp_record_start(bool include_wheel, bool redact_passwords, bool install_stop_hotkey, int stop_mods, int stop_vk, std::string image_dir, int patch_w, int patch_h);
 extern "C" SEXP _winrpa_cpp_record_start(SEXP include_wheel, SEXP redact_passwords, SEXP install_stop_hotkey, SEXP stop_mods, SEXP stop_vk, SEXP image_dir, SEXP patch_w, SEXP patch_h) {
@@ -644,6 +658,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_mouse_position",                (DL_FUNC) &_winrpa_cpp_mouse_position,                0},
     {"_winrpa_cpp_mouse_scroll",                  (DL_FUNC) &_winrpa_cpp_mouse_scroll,                  2},
     {"_winrpa_cpp_normalize_virtual_coords",      (DL_FUNC) &_winrpa_cpp_normalize_virtual_coords,      6},
+    {"_winrpa_cpp_ocr",                           (DL_FUNC) &_winrpa_cpp_ocr,                           5},
     {"_winrpa_cpp_post_click",                    (DL_FUNC) &_winrpa_cpp_post_click,                    5},
     {"_winrpa_cpp_post_text",                     (DL_FUNC) &_winrpa_cpp_post_text,                     2},
     {"_winrpa_cpp_record_ring_selftest",          (DL_FUNC) &_winrpa_cpp_record_ring_selftest,          1},
@@ -652,6 +667,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_record_stop",                   (DL_FUNC) &_winrpa_cpp_record_stop,                   0},
     {"_winrpa_cpp_record_system_metrics",         (DL_FUNC) &_winrpa_cpp_record_system_metrics,         0},
     {"_winrpa_cpp_record_vk_selftest",            (DL_FUNC) &_winrpa_cpp_record_vk_selftest,            0},
+    {"_winrpa_cpp_region_signature",              (DL_FUNC) &_winrpa_cpp_region_signature,              2},
     {"_winrpa_cpp_reset_abort",                   (DL_FUNC) &_winrpa_cpp_reset_abort,                   0},
     {"_winrpa_cpp_ring_buffer_selftest",          (DL_FUNC) &_winrpa_cpp_ring_buffer_selftest,          1},
     {"_winrpa_cpp_shutdown_runtime",              (DL_FUNC) &_winrpa_cpp_shutdown_runtime,              0},
