@@ -30,7 +30,9 @@ $apps = @(
   @{ Name = 'CardioSys WebView2'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
      Args = @('--cdp-port', "$($Port + 1)") + $common; Dir = "$root\webview2" },
   @{ Name = 'CardioSys WebView2 no CDP'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
-     Args = $common; Dir = "$root\webview2" }
+     Args = $common; Dir = "$root\webview2" },
+  @{ Name = 'CardioSys Qt'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = $common; Dir = "$root\qt" },
+  @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" }
 )
 
 $shell = New-Object -ComObject WScript.Shell

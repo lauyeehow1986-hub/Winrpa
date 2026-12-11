@@ -12,13 +12,16 @@ cis_titles <- c(
   delphi = paste("CardioSys", EM, "Pascal"),
   wpf = paste("CardioSys", EM, "WPF"),
   webview2 = paste("CardioSys", EM, "WebView2"),
-  `webview2-uia` = paste("CardioSys", EM, "WebView2")
+  `webview2-uia` = paste("CardioSys", EM, "WebView2"),
+  qt = paste("CardioSys", EM, "Qt"),
+  `qt-qtdialog` = paste("CardioSys", EM, "Qt")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    pascal = "CardioSys Pascal", delphi = "CardioSys Delphi",
                    wpf = "CardioSys WPF", webview2 = "CardioSys WebView2",
-                   `webview2-uia` = "CardioSys WebView2 no CDP")
+                   `webview2-uia` = "CardioSys WebView2 no CDP",
+                   qt = "CardioSys Qt", `qt-qtdialog` = "CardioSys Qt dialog")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -33,7 +36,7 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", app)
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -72,12 +75,38 @@ cis_note_dialog <- function(ctx, kind, text, answer) {
   )
 }
 
-# Native modal windows (#32770) that belong to the app: message boxes, TaskDialogs, the
-# "Confirm Save As" replace prompt. The Save As dialog itself is handled by cis_save_as().
+# Modal windows that belong to the app: native message boxes, TaskDialogs and the "Confirm
+# Save As" replace prompt (#32770), plus Qt's own QMessageBox, which Qt draws itself (UIA class
+# "QMessageBox"; it is no #32770). Qt's file dialog asks "replace?" in a QMessageBox captioned
+# "Save report as", so that name is only skipped for #32770. The Save As dialog itself is
+# handled by cis_save_as().
 cis_native_dialogs <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & w$class_name == "#32770" & w$name != "Save report as", , drop = FALSE]
+  w[w$pid == pid & ((w$class_name == "#32770" & w$name != "Save report as") |
+                      w$class_name == "QMessageBox"), , drop = FALSE]
+}
+
+# File dialogs: the shell's (#32770, also what Qt shows by default) and Qt's own QFileDialog.
+cis_file_dialog_classes <- c("#32770", "QFileDialog")
+file_dialog_parts <- function(sv, class_name) {
+  if (identical(class_name, "QFileDialog")) {
+    list(name = rpa_wait_find(sv, automation_id = "fileNameEdit$", control_type = "Edit", regex = TRUE, timeout = 5),
+         ok = function() rpa_find(sv, name = "Save", control_type = "Button", exact = TRUE),
+         cancel = function() rpa_find(sv, name = "Cancel", control_type = "Button", exact = TRUE))
+  } else {
+    list(name = rpa_wait_find(sv, automation_id = "1001", control_type = "Edit", timeout = 5),
+         ok = function() rpa_find(sv, automation_id = "1", control_type = "Button"),
+         cancel = function() rpa_find(sv, automation_id = "2", control_type = "Button"))
+  }
+}
+save_as_window <- function(pid) {
+  w <- save_as_windows(pid)
+  if (!nrow(w)) return(NULL)
+  el <- tryCatch(rpa_window("Save report as", class_name = w$class_name[1], pid = pid),
+                 error = function(e) NULL)
+  if (!is.null(el)) attr(el, "cis_class") <- w$class_name[1]
+  el
 }
 
 cis_known_prompt <- function(text) {
@@ -90,9 +119,10 @@ cis_known_prompt <- function(text) {
 cis_answer_native <- function(ctx) {
   d <- cis_native_dialogs(ctx$pid)
   if (!nrow(d)) return(FALSE)
-  el <- tryCatch(rpa_window(title = d$name[1], class_name = "#32770", pid = ctx$pid),
+  el <- tryCatch(rpa_window(title = d$name[1], class_name = d$class_name[1], pid = ctx$pid),
                  error = function(e) NULL)
   if (is.null(el)) return(FALSE)
+  kind <- if (d$class_name[1] == "QMessageBox") "qt" else "native"
   tr <- rpa_inspect_tree(el, max_depth = 4)
   texts <- tr$name[tr$control_type == "Text" & nzchar(tr$name)]
   text <- if (length(texts)) texts[[which.max(nchar(texts))]] else d$name[1]
@@ -108,7 +138,7 @@ cis_answer_native <- function(ctx) {
   ans <- cis_choose(ctx, text, buttons)
   btn <- rpa_find(el, name = ans, control_type = "Button", exact = TRUE)
   rpa_click(btn, method = "mouse")
-  cis_note_dialog(ctx, "native", text, ans)
+  cis_note_dialog(ctx, kind, text, ans)
   hwnd <- d$hwnd[1]
   tryCatch(rpa_wait_for(function() !hwnd %in% cis_native_dialogs(ctx$pid)$hwnd,
                         timeout = 5, label = "dialog to close"),
@@ -266,26 +296,24 @@ cis_login_native <- function(ctx, timeout = 40) {
 cis_save_as <- function(ctx, path) {
   sv <- NULL
   cis_until(ctx, function() {
-    sv <<- tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                    error = function(e) NULL)
+    sv <<- save_as_window(ctx$pid)
     !is.null(sv)
   }, timeout = 15, label = "Save As dialog")
   started <- Sys.time()
-  name_box <- rpa_wait_find(sv, automation_id = "1001", control_type = "Edit", timeout = 5)
-  rpa_type(name_box, normalizePath(path, winslash = "\\", mustWork = FALSE))
-  rpa_click(rpa_find(sv, automation_id = "1", control_type = "Button"), method = "mouse")
-  # The "already exists. Replace it?" prompt is a #32770 owned by Save As; cis_until answers it.
+  parts <- file_dialog_parts(sv, attr(sv, "cis_class"))
+  rpa_type(parts$name, normalizePath(path, winslash = "\\", mustWork = FALSE))
+  rpa_click(parts$ok(), method = "mouse")
+  # The "already exists. Replace it?" prompt (a #32770 owned by the shell dialog, or a
+  # QMessageBox from Qt's dialog) is answered by cis_until.
   cis_until(ctx, function() {
-    file.exists(path) && file.mtime(path) >= started - 1 &&
-      is.null(tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                       error = function(e) NULL))
+    file.exists(path) && file.mtime(path) >= started - 1 && !nrow(save_as_windows(ctx$pid))
   }, timeout = 15, label = "PDF on disk")
 }
 
 save_as_windows <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & w$class_name == "#32770" & w$name == "Save report as", , drop = FALSE]
+  w[w$pid == pid & w$class_name %in% cis_file_dialog_classes & w$name == "Save report as", , drop = FALSE]
 }
 
 # Cancel every Save As the app has open (a failed step can leave more than one).
@@ -294,9 +322,8 @@ cis_cancel_save_as <- function(ctx) {
     w <- save_as_windows(ctx$pid)
     if (!nrow(w)) return(invisible(TRUE))
     for (i in seq_len(nrow(w))) {
-      sv <- tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                     error = function(e) NULL)
-      if (!is.null(sv)) try(rpa_click(rpa_find(sv, automation_id = "2", control_type = "Button"),
+      sv <- save_as_window(ctx$pid)
+      if (!is.null(sv)) try(rpa_click(file_dialog_parts(sv, attr(sv, "cis_class"))$cancel(),
                                       method = "mouse"), silent = TRUE)
       Sys.sleep(0.4)
       try(cis_answer_native(ctx), silent = TRUE)

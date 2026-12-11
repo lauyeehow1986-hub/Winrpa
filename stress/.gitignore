@@ -17,3 +17,4 @@ launch/*.lnk
 *.dproj
 bin/
 obj/
+qt/build/

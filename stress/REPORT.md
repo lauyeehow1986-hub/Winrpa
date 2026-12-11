@@ -3,10 +3,12 @@
 winrpa was run against several builds of the same synthetic cardiology information system
 (see [DESIGN.md](DESIGN.md)): **Electron** (driven over CDP, with native dialogs over UI Automation),
 **plain Win32 C++**, **Object Pascal** built twice (Lazarus LCL and Delphi 13 Community Edition
-VCL), **WPF** on .NET 10, and a **WinForms host with an embedded WebView2** page. The WebView2
+VCL), **WPF** on .NET 10, a **WinForms host with an embedded WebView2** page, and **Qt 6 Widgets**
+in C++. The WebView2
 build was driven two ways: over CDP, and over UI Automation alone. The last two builds came out of
 a framework survey, [Windows UI frameworks for winrpa testing](../reports/Windows%20UI%20frameworks%20for%20winrpa%20testing.md),
-which ranks the stacks hospital software actually runs on.
+which ranks the stacks hospital software actually runs on. The Qt build is the first one from the
+follow-up survey of app types not yet covered.
 
 Each run does the following for every procedure number in `data/run_list.csv`:
 1. Double-click the app's shortcut in Explorer.
@@ -44,6 +46,10 @@ full run should end with 11 ok and 1 not found.
 | chaos 0.4, seed 31, 2 rounds | WebView2 over CDP | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 4.7 |
 | chaos 0.3, seed 31, 2 rounds | **WebView2 over UIA only** | 22 / 2 / 0 | 66 | 0 | 0 | 22 | 4.8 |
 | chaos 0.4, seed 31, 2 rounds | WebView2 over UIA only | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 5.0 |
+| chaos 0.3, seed 31, 2 rounds | **Qt 6 Widgets**, shell Save As | 22 / 2 / 0 | 80 (incl. 17 "replace?") | 0 | 0 | 22 | 3.7 |
+| chaos 0.4, seed 31, 2 rounds | Qt 6 Widgets, shell Save As | 22 / 2 / 0 | 92 (incl. 22 "replace?") | 0 | 0 | 22 | 3.7 |
+| chaos 0.3, seed 31, 2 rounds | **Qt 6 Widgets, Qt's own QFileDialog** | 22 / 2 / 0 | 80 (incl. 17 "replace?") | 0 | 0 | 22 | 2.8 |
+| chaos 0.4, seed 31, 2 rounds | Qt 6 Widgets, QFileDialog | 22 / 2 / 0 | 92 (incl. 22 "replace?") | 0 | 0 | 22 | 3.0 |
 <!-- RESULTS -->
 
 The WPF rows above were run before winrpa fixes 10 and 11. Rerun on the committed build with the
@@ -143,6 +149,37 @@ The first UIA run failed every row: winrpa refused every mouse click on the page
 After the fix, the first diagnosis was slowed by failure dumps that stopped above the page
 (fix 11).
 
+### Qt 6 Widgets: no Win32 controls, still easy
+Qt was the first pick of the follow-up survey,
+[Uncovered Windows app types for winrpa](../reports/Uncovered%20Windows%20app%20types%20for%20winrpa.md).
+The build ([qt/](qt/README.md)) is one C++17 file against Qt 6.12 with MSVC. Qt draws every
+control itself, so nothing in the window is a Win32 control, and UIA sees it only through Qt's
+own bridge in `qwindows.dll`. The bridge turned out to be good, and the adapter
+([R/qt.R](R/qt.R)) is the shortest one so far:
+- **AutomationIds are the objectName chain**, e.g. `QApplication.MainWindow.pages.homePage.procEdit`.
+  Any widget with an objectName, which every Designer form gives, can be found by id. The adapter
+  matches the end of the chain, so it survives a renamed parent. The unnamed login edits and the
+  icon-only Home button are found that way.
+- **UIA ClassName is the Qt class**, not the Win32 window class: `QMainWindow`, `QMessageBox`,
+  `QFileDialog`. The shared dialog code only knew `#32770`, so it now also answers
+  `QMessageBox` windows (the "kind qt" rows in each run's dialog log) and fills in either kind of
+  Save As. By default Qt shows the shell's Save As, so a `#32770` with the usual ids (`1001`, `1`,
+  `2`). With `--qt-dialog` it is a `QFileDialog` with a `fileNameEdit`, Save and Cancel, and its
+  "replace?" prompt is a `QMessageBox` with the same caption as the dialog.
+- **The table is easy.** QTableView cells are DataItems named after their text, and clicking the
+  procedure-number cell selects the row. Tabs are TabItems that `rpa_select()` switches, and the
+  menu's items appear inside the main window's subtree as soon as the menu opens, with no fade to
+  wait out (unlike WPF's popup).
+- **Hidden pages leave the tree**, as with WPF and WebView2, so "Summary is gone" is a reliable
+  check that the app went Home.
+
+**One problem, in the test app, not in winrpa.** In the first smoke runs every row after the first
+failed with "UIA subtree query failed". The app had died: it deleted the record tabs' child
+widgets while walking the list of children, corrupted its heap and exited (`0xc0000374` in the
+Application event log). Rebuilding each tab inside a fresh container widget fixed it. The finding
+for winrpa is the message: once the window's process has gone, `rpa_find()` still reports a
+failed UIA query instead of saying the process exited. That is noted, not fixed.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -206,5 +243,7 @@ Rscript stress/record_electron.R
 Rscript stress/replay_electron.R edited
 Rscript stress/run_stress.R wpf 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R webview2-uia 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R qt 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R qt-qtdialog 2 --fast --chaos 0.4 --seed 31
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
