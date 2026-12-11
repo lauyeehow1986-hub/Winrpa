@@ -46,6 +46,14 @@ full run should end with 11 ok and 1 not found.
 | chaos 0.4, seed 31, 2 rounds | WebView2 over UIA only | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 5.0 |
 <!-- RESULTS -->
 
+The WPF rows above were run before winrpa fixes 10 and 11. Rerun on the committed build with the
+same seed, they came out the same: 22 / 2 / 0 at both chaos levels, 73 and 80 dialogs, 0 retries,
+0 log mismatches, 22 valid PDFs each. The rows took about twice as long (12.0 and 12.4 s), but a
+no-chaos WPF run timed the same on the old and new builds (11.4–11.6 s against 11.0–11.2 s), and a
+WebView2 run on the unchanged new build had slowed in the same hour. The slowdown came from the
+machine, not from winrpa. The cause wasn't found: CPU was idle, the laptop was on mains power at
+full clock, and no test apps were left running.
+
 The first chaos 0.4 attempt failed from Win32 row 2 on, and the later apps never got past the
 shortcut double-click. A Windows firewall prompt for an unrelated program came up mid-run and
 dimmed the screen, and winrpa's mouse clicks went into the dimming layer (fixed, item 9 below). With the prompt answered, the same seed ran clean on all four
