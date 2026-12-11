@@ -58,6 +58,11 @@ rpa_screenshot <- function(target = NULL,
   cpp_capture_window_bmp(hwnd_hex, path)
 }
 
+# How much of the UIA tree failure dumps keep. Web content inside a WebView2 or Electron window
+# starts four levels down, so a shallow dump shows only empty panes.
+debug_tree_depth <- function() as.integer(getOption("winrpa.debug_tree_depth", 12L))
+debug_tree_nodes <- function() as.integer(getOption("winrpa.debug_tree_nodes", 400L))
+
 dump_debug_artifacts <- function(debug_dir, label, debug_window = NULL) {
   tryCatch(
     {
@@ -74,7 +79,7 @@ dump_debug_artifacts <- function(debug_dir, label, debug_window = NULL) {
           rpa_is_interactive_desktop() && !rpa_abort_triggered()) {
         if (inherits(debug_window, "winrpa_element")) {
           tree <- tryCatch(
-            utils::head(rpa_inspect_tree(debug_window, max_depth = 3L, max_nodes = 80L), 80L),
+            rpa_inspect_tree(debug_window, max_depth = debug_tree_depth(), max_nodes = debug_tree_nodes()),
             error = function(e) NULL
           )
           if (!is.null(tree)) {

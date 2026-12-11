@@ -124,12 +124,16 @@ rpa_click <- function(target,
 
 # The window under (x, y) when it belongs to a process other than the target's, else NULL.
 # UWP hosts (ApplicationFrameWindow) and the shell's own surfaces are not counted as covering.
+# Nor is a window whose chain from the hit child up to its root includes the target's process:
+# that is the target's own content embedded in another app's window (WebView2, CEF), where the
+# element belongs to msedgewebview2.exe but the top-level window to the host app.
 click_cover <- function(info, x, y) {
   if (isFALSE(getOption("winrpa.click_hit_test", TRUE))) return(NULL)
   pid <- suppressWarnings(as.numeric(info$pid))
   if (length(pid) != 1L || is.na(pid) || pid <= 0) return(NULL)
   hit <- tryCatch(cpp_window_at_point(as.integer(x), as.integer(y)), error = function(e) NULL)
   if (is.null(hit) || !length(hit$pid) || hit$pid <= 0 || hit$pid == pid) return(NULL)
+  if (pid %in% hit$chain_pids) return(NULL)
   if (hit$class_name %in% c("ApplicationFrameWindow", "Windows.UI.Core.CoreWindow")) return(NULL)
   hit
 }

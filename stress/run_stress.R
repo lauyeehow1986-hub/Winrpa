@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -19,7 +19,7 @@ suppressPackageStartupMessages(library(winrpa))
 
 file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
-for (f in c("common.R", "win32.R", "pascal.R", "electron.R")) source(file.path(root, "R", f))
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "wpf.R", "webview2.R")) source(file.path(root, "R", f))
 
 args <- commandArgs(TRUE)
 opt <- function(name, default = NULL) {
@@ -36,7 +36,7 @@ fast <- flag("--fast")
 direct <- flag("--direct")
 limit <- as.integer(opt("--limit", NA))
 
-apps <- if (which_app == "all") c("win32", "pascal", "electron") else which_app
+apps <- if (which_app == "all") c("win32", "pascal", "electron", "wpf", "webview2") else which_app
 stopifnot(all(apps %in% names(cis_titles)))
 run_list <- read.csv(file.path(root, "data", "run_list.csv"), stringsAsFactors = FALSE)$proc_no
 if (!is.na(limit)) run_list <- head(run_list, limit)
@@ -45,6 +45,8 @@ exe_of <- function(app) switch(app,
   electron = file.path(root, "electron/node_modules/electron/dist/electron.exe"),
   win32 = file.path(root, "win32/cardiosys-win32.exe"),
   pascal = file.path(root, "pascal/cardiosys-pascal.exe"),
+  wpf = file.path(root, "wpf/bin/Release/net10.0-windows/CardioSysWpf.exe"),
+  webview2 = , `webview2-uia` = file.path(root, "webview2/bin/Release/net10.0-windows/CardioSysWebView2.exe"),
   delphi = Filter(file.exists, file.path(root, "pascal", c("Win32/Release", "Win32/Debug", "Win64/Release", "Win64/Debug", "."), "CardioSysDelphi.exe"))[1]
 )
 
@@ -62,7 +64,8 @@ for (app in apps) {
   log_dir <- file.path(out_dir, "steps")
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
   ctx <- cis_ctx(app, out_dir, log_dir, answer_no_once = flag("--answer-no-once"))
-  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(), pascal = , delphi = pascal_adapter())
+  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
+               webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter())
   rpa_run_log(reset = TRUE)
   started <- Sys.time()
   cat(sprintf("\n== %s: %d round(s) x %d procedures, chaos %.2f%s\n", app, rounds, length(run_list),
@@ -73,6 +76,7 @@ for (app in apps) {
     t0 <- Sys.time()
     if (direct) {
       a <- c(if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
+             if (app == "webview2") c("--cdp-port", "9234"),
              "--chaos", format(chaos), if (!is.na(seed)) c("--seed", seed), if (fast) "--fast")
       rpa_launch(exe_of(app), args = a)
     } else {

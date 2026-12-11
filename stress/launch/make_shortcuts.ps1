@@ -25,7 +25,12 @@ $apps = @(
      Args = @("`"$root\electron`"", "--remote-debugging-port=$Port") + $common; Dir = "$root\electron" },
   @{ Name = 'CardioSys Win32'; Exe = "$root\win32\cardiosys-win32.exe"; Args = $common; Dir = "$root\win32" },
   @{ Name = 'CardioSys Pascal'; Exe = "$root\pascal\cardiosys-pascal.exe"; Args = $common; Dir = "$root\pascal" },
-  @{ Name = 'CardioSys Delphi'; Exe = $delphi; Args = $common; Dir = "$root\pascal" }
+  @{ Name = 'CardioSys Delphi'; Exe = $delphi; Args = $common; Dir = "$root\pascal" },
+  @{ Name = 'CardioSys WPF'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WebView2'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
+     Args = @('--cdp-port', "$($Port + 1)") + $common; Dir = "$root\webview2" },
+  @{ Name = 'CardioSys WebView2 no CDP'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
+     Args = $common; Dir = "$root\webview2" }
 )
 
 $shell = New-Object -ComObject WScript.Shell

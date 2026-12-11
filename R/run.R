@@ -26,7 +26,10 @@
 #' @param log_dir Folder for failure diagnostics. Defaults to
 #'   `getOption("winrpa.log_dir")`, else a `winrpa_runs` folder in
 #'   [tempdir()]. Page HTML can contain personal data; treat the folder
-#'   accordingly.
+#'   accordingly. The UI Automation tree is written to
+#'   `getOption("winrpa.debug_tree_depth", 12)` levels and
+#'   `getOption("winrpa.debug_tree_nodes", 400)` nodes, deep enough to reach
+#'   the page inside a WebView2 or Electron window.
 #' @param envir Environment `expr` is evaluated in.
 #'
 #' @return `rpa_step()` returns the value of `expr` invisibly, or `NULL` for
@@ -189,7 +192,7 @@ step_failure_artifacts <- function(label, attempt, envir, session, window, log_d
   shot <- tryCatch(rpa_screenshot(window, path = paste0(base, ".bmp")), error = function(e) NULL)
   if (!is.null(shot)) out$screenshot <- as.character(shot)
   if (inherits(window, "winrpa_element")) {
-    tree <- tryCatch(rpa_inspect_tree(window, max_depth = 3L, max_nodes = 80L), error = function(e) NULL)
+    tree <- tryCatch(rpa_inspect_tree(window, max_depth = debug_tree_depth(), max_nodes = debug_tree_nodes()), error = function(e) NULL)
     if (!is.null(tree)) {
       path <- paste0(base, "_uia.txt")
       ok <- tryCatch({

@@ -1,5 +1,5 @@
 # Shared helpers for the CardioSys stress runner. Only winrpa's public API is used.
-# Each app adapter (electron.R, win32.R, pascal.R) supplies login/search/open/tab/export/home
+# Each app adapter (electron.R, win32.R, pascal.R, wpf.R) supplies login/search/open/tab/export/home
 # actions and the checks that prove each one worked; this file supplies everything else:
 # launching by shortcut, answering dialogs, Save As, step retries, results and the event-log
 # cross-check.
@@ -9,11 +9,16 @@ cis_titles <- c(
   electron = paste("CardioSys", EM, "Electron"),
   win32 = paste("CardioSys", EM, "Win32"),
   pascal = paste("CardioSys", EM, "Pascal"),
-  delphi = paste("CardioSys", EM, "Pascal")
+  delphi = paste("CardioSys", EM, "Pascal"),
+  wpf = paste("CardioSys", EM, "WPF"),
+  webview2 = paste("CardioSys", EM, "WebView2"),
+  `webview2-uia` = paste("CardioSys", EM, "WebView2")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
-                   pascal = "CardioSys Pascal", delphi = "CardioSys Delphi")
+                   pascal = "CardioSys Pascal", delphi = "CardioSys Delphi",
+                   wpf = "CardioSys WPF", webview2 = "CardioSys WebView2",
+                   `webview2-uia` = "CardioSys WebView2 no CDP")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -28,7 +33,7 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- if (app == "delphi") "pascal" else app
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -75,6 +80,13 @@ cis_native_dialogs <- function(pid) {
   w[w$pid == pid & w$class_name == "#32770" & w$name != "Save report as", , drop = FALSE]
 }
 
+cis_known_prompt <- function(text) {
+  grepl(paste(c("No procedure found", "Record not filled", "Unsigned report", "Session (will expire|timed out)",
+                "(Invalid|Wrong) user ID or password",
+                # Save As replacing the runner's own output file (never a folder)
+                "_cath_report\\.pdf'? already exists"), collapse = "|"), text)
+}
+
 cis_answer_native <- function(ctx) {
   d <- cis_native_dialogs(ctx$pid)
   if (!nrow(d)) return(FALSE)
@@ -86,6 +98,13 @@ cis_answer_native <- function(ctx) {
   text <- if (length(texts)) texts[[which.max(nchar(texts))]] else d$name[1]
   buttons <- unique(tr$name[tr$control_type == "Button" & nzchar(tr$name) &
                               !tr$name %in% c("Close", "Minimize", "Maximize")])
+  # Only ever answer CardioSys's own prompts. Shell dialogs (folder merge, file in use, ...)
+  # run in the app's process too, and a blind "Yes" there changes the user's files.
+  all_text <- paste(c(d$name[1], tr$name[nzchar(tr$name)]), collapse = " ")
+  if (!cis_known_prompt(all_text)) {
+    stop(sprintf("A dialog is still open in the app ('%s': %s); it is not one of CardioSys's prompts, so it was left for a person to answer.",
+                 d$name[1], substr(text, 1, 120)), call. = FALSE)
+  }
   ans <- cis_choose(ctx, text, buttons)
   btn <- rpa_find(el, name = ans, control_type = "Button", exact = TRUE)
   rpa_click(btn, method = "mouse")
@@ -97,10 +116,41 @@ cis_answer_native <- function(ctx) {
   TRUE
 }
 
+# .NET's SaveFileDialog (WinForms and WPF) asks "<file> already exists. Do you want to
+# replace it?" itself, in a message box captioned with the dialog's own title. So there are
+# two #32770 windows called "Save report as", and only one of them is the file dialog. Find
+# the one without the File name box (automation id 1001) and answer it.
+cis_answer_save_as_prompt <- function(ctx) {
+  if (nrow(save_as_windows(ctx$pid)) < 2L) return(FALSE)
+  cands <- tryCatch(rpa_find_all(NULL, name = "Save report as", control_type = "Window"),
+                    error = function(e) list())
+  for (el in cands) {
+    i <- tryCatch(info(el), error = function(e) NULL)
+    if (is.null(i) || !identical(as.numeric(i$pid), as.numeric(ctx$pid))) next
+    tr <- rpa_inspect_tree(el, max_depth = 3)
+    if ("1001" %in% tr$automation_id) next
+    texts <- tr$name[tr$control_type == "Text" & nzchar(tr$name)]
+    if (!length(texts)) next
+    text <- texts[[which.max(nchar(texts))]]
+    if (!cis_known_prompt(text)) {
+      stop(sprintf("A dialog is still open in the app ('Save report as': %s); it is not one of CardioSys's prompts, so it was left for a person to answer.",
+                   substr(text, 1, 120)), call. = FALSE)
+    }
+    buttons <- unique(tr$name[tr$control_type == "Button" & nzchar(tr$name) & tr$name != "Close"])
+    ans <- cis_choose(ctx, text, buttons)
+    rpa_click(rpa_find(el, name = ans, control_type = "Button", exact = TRUE), method = "mouse")
+    cis_note_dialog(ctx, "native", text, ans)
+    tryCatch(rpa_wait_for(function() nrow(save_as_windows(ctx$pid)) < 2L, timeout = 5,
+                          label = "replace prompt to close"), error = function(e) NULL)
+    return(TRUE)
+  }
+  FALSE
+}
+
 cis_answer_all <- function(ctx) {
   n <- 0L
   while (n < 6L) {
-    hit <- cis_answer_native(ctx) ||
+    hit <- cis_answer_native(ctx) || cis_answer_save_as_prompt(ctx) ||
       (!is.null(ctx$answer_inpage) && isTRUE(ctx$answer_inpage(ctx)))
     if (!hit) break
     n <- n + 1L
@@ -232,11 +282,42 @@ cis_save_as <- function(ctx, path) {
   }, timeout = 15, label = "PDF on disk")
 }
 
+save_as_windows <- function(pid) {
+  w <- tryCatch(rpa_windows(), error = function(e) NULL)
+  if (is.null(w) || is.na(pid)) return(data.frame())
+  w[w$pid == pid & w$class_name == "#32770" & w$name == "Save report as", , drop = FALSE]
+}
+
+# Cancel every Save As the app has open (a failed step can leave more than one).
 cis_cancel_save_as <- function(ctx) {
-  sv <- tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                 error = function(e) NULL)
-  if (!is.null(sv)) try(rpa_click(rpa_find(sv, automation_id = "2", control_type = "Button"),
-                                  method = "mouse"), silent = TRUE)
+  for (k in 1:3) {
+    w <- save_as_windows(ctx$pid)
+    if (!nrow(w)) return(invisible(TRUE))
+    for (i in seq_len(nrow(w))) {
+      sv <- tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
+                     error = function(e) NULL)
+      if (!is.null(sv)) try(rpa_click(rpa_find(sv, automation_id = "2", control_type = "Button"),
+                                      method = "mouse"), silent = TRUE)
+      Sys.sleep(0.4)
+      try(cis_answer_native(ctx), silent = TRUE)
+    }
+  }
+  invisible(!nrow(save_as_windows(ctx$pid)))
+}
+
+# Never type into the app while a file dialog or message box of its own is open. Some UI
+# frameworks (WPF) list owned dialogs inside the main window's UIA subtree, so a search box
+# found "in the main window" can be the Save As dialog's file list. Typing there renames
+# the user's files. Answer what can be answered, cancel Save As, and stop if anything is left.
+cis_guard_dialogs <- function(ctx) {
+  cis_answer_all(ctx)
+  if (nrow(save_as_windows(ctx$pid))) cis_cancel_save_as(ctx)
+  left <- rbind(save_as_windows(ctx$pid), cis_native_dialogs(ctx$pid))
+  if (nrow(left)) {
+    stop(sprintf("A dialog is still open in the app ('%s'); stopping rather than typing into it.",
+                 left$name[1]), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 # ---- one procedure -------------------------------------------------------------------------
@@ -247,6 +328,7 @@ cis_do_one <- function(ctx, ad, proc_no) {
   t0 <- Sys.time()
   target <- file.path(ctx$out_dir, paste0(proc_no, "_cath_report.pdf"))
   res <- tryCatch({
+    cis_guard_dialogs(ctx)
     found <- ad$search(ctx, proc_no)
     if (!found) {
       list(status = "not_found")
@@ -264,6 +346,9 @@ cis_do_one <- function(ctx, ad, proc_no) {
     covered <- if (inherits(e, "winrpa_click_covered")) e else
       if (inherits(e$parent, "winrpa_click_covered")) e$parent else NULL
     if (!is.null(covered)) stop(conditionMessage(covered), call. = FALSE)
+    msgs <- c(conditionMessage(e), if (!is.null(e$parent)) conditionMessage(e$parent))
+    stuck <- grep("^A dialog is still open", msgs, value = TRUE)
+    if (length(stuck)) stop(stuck[1], call. = FALSE)
     list(status = "failed", error = conditionMessage(e), parent = if (!is.null(e$parent)) conditionMessage(e$parent) else "")
   })
   if (identical(res$status, "failed")) {

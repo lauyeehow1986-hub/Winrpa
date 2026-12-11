@@ -59,7 +59,7 @@ async function doLogin() {
     $('splash-step').textContent = steps[Math.min(steps.length - 1, Math.floor(f * steps.length))];
     await sleep(50);
   }
-  document.title = 'CardioSys — Electron';
+  document.title = 'CardioSys — ' + (cfg.build || 'Electron');
   goHome();
 }
 
