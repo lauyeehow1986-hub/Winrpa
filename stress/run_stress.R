@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -47,7 +47,7 @@ exe_of <- function(app) switch(app,
   electron = file.path(root, "electron/node_modules/electron/dist/electron.exe"),
   win32 = file.path(root, "win32/cardiosys-win32.exe"),
   pascal = file.path(root, "pascal/cardiosys-pascal.exe"),
-  wpf = file.path(root, "wpf/bin/Release/net10.0-windows/CardioSysWpf.exe"),
+  wpf = , `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = file.path(root, "wpf/bin/Release/net10.0-windows/CardioSysWpf.exe"),
   webview2 = , `webview2-uia` = file.path(root, "webview2/bin/Release/net10.0-windows/CardioSysWebView2.exe"),
   qt = , `qt-qtdialog` = file.path(root, "qt/build/CardioSysQt.exe"),
   winforms = file.path(root, "winforms/build/net48/CardioSysWinForms.exe"),
@@ -72,7 +72,10 @@ for (app in apps) {
   log_dir <- file.path(out_dir, "steps")
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
   ctx <- cis_ctx(app, out_dir, log_dir, answer_no_once = flag("--answer-no-once"))
+  ctx$run_first <- run_list[1]
   ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
+               `wpf-20k` = , `wpf-20k-group` = wpf20k_adapter(route = "item"), `wpf-20k-typenames` = wpf20k_adapter(route = "row"),
+               `wpf-20k-novirt` = wpf20k_adapter(route = "row", held = "cell", read = FALSE, points = TRUE),
                webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter(), qt = , `qt-qtdialog` = qt_adapter(), dearpygui = dpg_adapter(root),
                winforms = , `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = winforms_adapter(root, cells = app %in% c("winforms-net10", "winforms-noscroll")),
                swing = swing_adapter(root), `swing-jab` = , `swing-jab-off` = swing_jab_adapter(root))
@@ -93,6 +96,10 @@ for (app in apps) {
              if (app == "qt-qtdialog") "--qt-dialog",
              if (app == "winforms-noscroll") "--no-scroll",
              if (app %in% c("swing", "swing-jab-off")) "--no-jab",
+             if (startsWith(app, "wpf-20k")) c("--rows", "20000"),
+             if (app %in% c("wpf-20k", "wpf-20k-group", "wpf-20k-novirt")) "--row-names",
+             if (app == "wpf-20k-group") "--group",
+             if (app == "wpf-20k-novirt") "--no-virtualize",
              "--chaos", format(chaos), if (!is.na(seed)) c("--seed", seed), if (fast) "--fast")
       rpa_launch(exe_of(app), args = a)
     } else {
@@ -118,6 +125,7 @@ for (app in apps) {
     if (!is.na(ctx$pid)) try(tools::pskill(ctx$pid), silent = TRUE)
   })
 
+  if (!is.null(ad$report)) try(ad$report(ctx), silent = FALSE)
   res <- if (length(results)) do.call(rbind, results) else data.frame()
   dlg <- if (length(ctx$dialogs)) do.call(rbind, ctx$dialogs) else data.frame()
   steps <- rpa_run_log()

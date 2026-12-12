@@ -411,6 +411,155 @@ OCR adapter, not winrpa.
   and every later row failed behind it. The adapter now closes a leftover Save dialog before
   search and Home. The read-back now copies up to three times and retypes once before giving up.
 
+### WPF with 20,000 rows: virtualization, stale elements, and reading it all
+Task 4 of the follow-up survey. The WPF build gained `--rows N`: the home view becomes a
+worklist `DataGrid` with N rows (synthetic filler `CP-2025-nnnnn` plus the 30 real procedures,
+the first at row 7,342), row virtualization on, `VirtualizationMode=Recycling`. Variants:
+`--standard` uses WPF's default non-recycling mode, `--group` groups by cardiologist with
+`IsVirtualizingWhenGrouping`, `--no-virtualize` is the control, and `--row-names` names rows after
+the procedure number. Without it a row is named after its .NET type, "CardioSysWpf.ProcRow", as
+in most WPF apps. Search reports "Found at row N. Select it, then Open." but neither selects nor
+scrolls, so the robot has to reach the row and click it. A click on the wrong row shows up as
+"Selected <other proc>." in the status bar.
+
+**What UIA sees.** GridPattern reports 20,000 rows; about 19 DataItems exist in the tree. A search
+by name finds nothing until the row is on screen. `GridPattern.GetItem(r, c)` makes the grid
+scroll row r into view and returns the cell (0.03 s for row 7,342). A cell held from before a
+scroll goes dead rather than being reused: its name turns into "Item: CardioSysWpf.ProcRow,
+Column Display Index: 0" with an empty rectangle. WPF peers belong to the item, not the
+recycled container, so the held element never names another row. TablePattern returns no
+column headers; the HeaderItem children carry them. Two more traps:
+- UIA answers `GridItem.Row` and `GridItem.Column` with 0 for an element that has no GridItem
+  pattern, so header text blocks and column-resize thumbs look like cell (0, 0).
+- A row realised by `FindItemByProperty` and `Realize` has an empty rectangle and no cells for
+  about 0.1 s. Its cells can keep the placeholder name for up to 0.5 s.
+
+**New in winrpa**
+- `rpa_find_item(container, value, property)`: ItemContainerPattern `FindItemByProperty`, then
+  `VirtualizedItem.Realize` and `ScrollItem.ScrollIntoView`. It reaches rows that are off screen,
+  then waits (`settle`, 2 s at most) until the row has been laid out. Its `how` attribute says
+  what it did.
+- `rpa_click(expect_name =)`: after scrolling the element into view, its name is read again. If
+  it is not `expect_name`, the click is refused with a `winrpa_stale_element` error.
+- `rpa_read_table()` reads every row GridPattern reports, not the visible slice. It asks
+  `GetItem` for the row a page below the first missing one (the grid scrolls that page into view),
+  waits for that row's rectangle to hold still, then reads the rows and their cells in one cached
+  call (children of the grid, then children of each row) and repeats. Only elements with the
+  GridItem pattern count as cells; rows, group items and headers never do. A cell a recycled row
+  still reports with no rectangle is skipped, and an empty value never replaces text already
+  read. If a row cannot be read it stops with an error. The scroll position is put back
+  afterwards. `rows =` reads a range; the `ms` attribute splits time between `GetItem` and the
+  batched reads. `rpa_grid_info()` also falls back to HeaderItems.
+
+**Reading 20,000 rows.** Three designs were timed on the recycling grid:
+
+| Read | Rows 7000–7400 | All 20,000 | Note |
+|---|---|---|---|
+| one `GetItem` per cell | | about 7.5 min (estimate, 3.75 ms a cell) | |
+| `GetItem` on the first missing row, then a cached descendants search | 23.8 s | stopped at row 7,713 | each page was 1 new row; the run ended with "GetItem returned no cell" |
+| `GetItem` a page ahead, cached descendants search | 5.0 s | 372 s | correct, but the descendants search also walked each cell's text element |
+| `GetItem` a page ahead, cached children of grid and rows (shipped) | 5.6 s | 194–197 s | 1,886–1,898 batch reads, 0 single cells, 0 duplicates, 0 empty cells |
+
+Almost all the time is WPF realising rows: about 10 ms a row. The shipped read on each variant:
+
+| Variant | Rows 7000–7400 | All 20,000 | Result |
+|---|---|---|---|
+| recycling | 5.6 s | 194–197 s | correct |
+| standard (non-recycling) | 10.8 s | 332 s, 1,147 batch reads | correct, 0 duplicates, 0 empty, 30 CP-2026 rows |
+| grouped by cardiologist | 8.4 s | 239 s, 1,156 batch reads | correct |
+| no virtualization | 1,413 s | not run (hours) | correct for the range |
+
+The first grouped read took 1,707 s and was wrong: 1 duplicate, 31 CP-2026 rows, and row 7,342
+held another procedure. Recycled containers had overwritten good values with placeholders, and
+header text blocks had been read as cell (0, 0). Walking into the headers also tripled the batch
+reads. In standard mode a batch read straight after `GetItem` found only a few rows laid out (75
+ms a row); waiting for the realised row's rectangle to hold still brought it to about 17 ms.
+
+**No virtualization is the slow case, not the easy one.** The app takes 90 s to start and holds
+5.5 GB. WPF finds each next row by listing all 20,000 of them, so a walk of the grid grows with
+the square of the row count. `rpa_find_all(grid, control_type = "DataItem")` times out after 66 s
+(UIA's transaction timeout, `0x80131505`; the error now says so). `rpa_read_table()` raises that
+timeout to 2 minutes for its own calls; when the walk still times out it reads cell by cell. Rows
+7000–7400 took 1,413 s, measured with a 10-minute limit, so up to 10 of those minutes were the
+walk that timed out. `rpa_find_item()` (0.4 s) and `rpa_grid_cell()` (0.7 s) stay quick, so that build's
+adapter opens rows through those and skips the full read.
+
+**S-pass, 9 rounds each** (`--fast --chaos 0.2 --seed 11`; round 5 sorts the grid by
+Cardiologist, which moves every row; every round starts with a held-element probe):
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| wpf-20k | 99 / 9 / 0 | 320 | 0 | 0 | 99 | 9.3 / 10.4 | pass |
+| wpf-20k-typenames | 99 / 9 / 0 | 320 | 0 | 0 | 99 | 9.4 / 11.3 | pass |
+| wpf-20k-group | 99 / 9 / 0 | 320 | 0 | 0 | 99 | 13.1 / 18.6 | pass |
+| wpf-20k-novirt | 99 / 9 / 0 | 322 | 3 | 0 | 99 | 47.2 / 604.5 | pass |
+
+Logins took 146.0 s, 149.0 s, 246.8 s and 163.5 s: the app builds its 20,000 rows before the
+sign-in window answers. On wpf-20k, `rpa_read_table()` read all 20,000 rows in 144 s at the
+end of the run.
+
+The adapter ([R/wpf.R](R/wpf.R), `wpf20k_adapter`) opens a row by `rpa_find_item` where rows
+carry the procedure number. For type-named rows, and for the no-virtualization build, it uses
+`rpa_grid_cell(grid, N, 1)` with N from the status text, then checks the cell's name. Both
+routes click with `expect_name` and then require "Selected <proc>." in the status bar. The
+probe holds the top visible cell (on the no-virtualization build, cell (1, 1)), scrolls to row
+15,000 or 20, and clicks the held element again: winrpa scrolls it back into view, reads its
+name, and clicks it only if it still names the same row.
+
+The first S-pass round found two problems in the test app and harness rather than winrpa. Row 1
+started out selected: an explicit `ListCollectionView` as `ItemsSource` syncs the current item,
+so clicking row 1 changed nothing and the round-1 probe saw "no selection". The app now sets
+`IsSynchronizedWithCurrentItem = false`. On the recycling build 59 of 108 opens needed a retry,
+because the row had been realised but not yet laid out; `rpa_find_item()` now waits for that.
+
+**With a record open, the no-virtualization window stops answering.** The first 9-round run on
+that build failed its first search three times, at about 2 minutes an attempt. The adapter's
+searches for the overlay, the Open button and the absent Summary tab had no depth limit. UIA's
+`FindFirst` searches depth-first, so a search for anything that comes after the grid in tree order,
+or for something that is not there, walks all of the grid's ~140,000 elements. The window's panels
+have no automation peers, so these controls are children of the window (the tabs one level down),
+and `max_depth = 1` or `2` fixed the home view. The record view stayed stuck: the Open check
+failed twice, at 4–5 minutes an attempt, while the screenshot showed the record open. With a
+record open, the home view is Collapsed but still holds its 20,000 realised rows, and WPF then
+took 65 s to list the window's children. On Home the same depth-1 walk takes 0.0 s. A bounded
+search of the window took 183–196 s and found nothing, and managed UIA's `FindAll(Children)` hit
+the timeout. Every search scoped to the window lists those children first. In the same state,
+`ElementFromPoint` stayed instant, and so did walking up from the hit and listing the tab
+control's children.
+
+So winrpa gained `rpa_element_at(x, y, control_type =)`: the element at a screen point, or its
+nearest ancestor of a given type, found by a hit test and a walk up the parents, never by listing
+a container. With `points = TRUE` the adapter finds the status bar, the toolbar and the Actions
+menu once on Home and holds them. It finds the tab control from the window's centre: in record
+view that point lies in the open tab page, whose ancestors are its TabItem and the Tab, and on
+Home it lies in the worklist, which has no Tab above it. With the overlay up, the hit at the
+centre is either its text or the window itself (the card and the dimmed backdrop have no peers),
+so only then does the adapter scan a column of points for the text, then the row below it for the
+Yes and No buttons. The UIA timeout error now points to `rpa_element_at()` too.
+
+The next 9-round run stalled in the runner, not the adapter. The trial's PDFs were still in the
+output folder, so the export asked "... already exists. Do you want to replace it?". The runner
+looked for that prompt with `rpa_find_all()` from the desktop root, and that search descends into
+the app window. It never found the prompt in time, and row 1 failed after 19 minutes. The runner
+now reaches the prompt by its window: `rpa_window()` returns the top owned window, and a hit test
+at each dialog's centre covers the case where it does not. A 3-row trial then answered all three
+replace prompts.
+
+The run after that failed once, in round 5, where the worklist is sorted by Cardiologist. The
+sort found the column header by listing the grid's children, which on this build are the 20,000
+realised rows, so UIA timed out (491 s). In points mode the adapter now takes the grid from the
+point at the window's centre, and finds the header by hit tests along the grid's top edge. After
+the sort, the unvirtualized grid re-lays out every row: `GetItem` returned no cell for 85.6 s, so
+the sort step waits until cell (1, 1) comes back with its text.
+
+The fourth run passed. The sort row (round 5, CP-2026-0001) took 604.5 s, which includes the
+93 s wait for the grid. The probe straight after the sort raised an error rather than a wrong
+click: the held cell (1, 1), CP-2026-0030 after the sort, was clicked, but the status bar kept
+"No match." from the last search and the row was not selected. The other 8 probes clicked the
+right row. On the grouped build 1 of 9 probes also raised an error: `rpa_click()` refused the
+click because another window covered the point (item 9 below). No probe on any build clicked a
+wrong row.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -429,6 +578,12 @@ OCR adapter, not winrpa.
 | 11 | WebView2, Electron | Failure dumps (`rpa_step()` and `rpa_wait_for()`) kept 3 levels of the UIA tree. Web content starts 4 levels down, so a dump from a web-hosted app showed only empty panes. | Dumps go 12 levels and 400 nodes deep, settable with `options(winrpa.debug_tree_depth, winrpa.debug_tree_nodes)`. |
 | 12 | WinForms | `rpa_scroll_into_view()` needs ScrollItemPattern, which DataGridView cells don't have, so a found row left out of view stayed out of view. | It falls back to LegacyIAccessiblePattern `accSelect` (take focus and select), which makes the cell current and scrolls the grid to it. |
 | 13 | Dear PyGui | Windows OCR splits a word where two glyphs nearly touch ("Haemodynami cs", "Medi cati ons"). `rpa_find_text("Haemodynamics")` matched whole words only, so it found nothing and the tab click failed. | When the whole-word search finds nothing, it tries again with the spaces between OCR words dropped. The match must still start and end on word edges, so "dynamics" or "Medicat" don't match. The row returned spans the joined words. |
+| 14 | WPF, 20,000 rows | Off-screen rows of a virtualizing grid have no UIA element. `rpa_find()` could not reach them, and `rpa_read_table()` read only the rows on screen. | New `rpa_find_item()`: ItemContainerPattern, `Realize`, then a wait until the row is laid out. `rpa_read_table()` reads page by page through `GridPattern.GetItem`. |
+| 15 | WPF, 20,000 rows | An element held from before a scroll could be clicked without checking it still named the same row. | `rpa_click(expect_name =)` scrolls the element in, waits for its rectangle to hold still, reads the name again, and refuses a mismatch with `winrpa_stale_element`. |
+| 16 | WPF, grouped grid | The batched read took header text blocks and resize thumbs as cell (0, 0), because UIA answers `GridItem.Row` with 0 for elements without the pattern. Recycled placeholders also overwrote values. Result: 1,707 s, 1 duplicate, 31 CP-2026 rows. | Only elements with the GridItem pattern count as cells; rows, groups and headers never do. Cells with no rectangle are skipped, the first non-empty text is kept, and headers are not walked: 239 s, correct. |
+| 17 | WPF, standard virtualization | Reads ran at about 75 ms a row: rows are laid out after `GetItem` returns, so each batch found only a few. | Wait until the realised row's rectangle holds still: about 17 ms a row. |
+| 18 | WPF, no virtualization | `rpa_find_all()` over the grid failed with a bare "UIA subtree query failed.", and `rpa_read_table()` retried a timed-out walk of the whole grid twice for every row. | Subtree errors give the HRESULT and say when it is UIA's timeout. `rpa_read_table()` raises that timeout to 2 minutes for its own calls and reads cell by cell after a walk times out. |
+| 19 | WPF, no virtualization | With a record open, every UIA search scoped to the window first listed its children, which took 65 s and passed UIA's timeout; a search of the grid listed its 20,000 realised rows. | New `rpa_element_at(x, y, control_type =)`: the element at a screen point, or its nearest ancestor of a type, by hit test and parent walk. It never lists a container. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -482,5 +637,9 @@ Rscript stress/run_stress.R dearpygui 9 --fast --chaos 0.3 --seed 21 --answer-no
 Rscript stress/run_stress.R swing 9 --fast --chaos 0.3 --seed 21 --answer-no-once
 Rscript stress/run_stress.R swing-jab 9 --fast --chaos 0.3 --seed 21 --answer-no-once
 Rscript stress/run_stress.R swing-jab-off 1 --limit 2 --fast
+Rscript stress/run_stress.R wpf-20k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpf-20k-typenames 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpf-20k-group 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpf-20k-novirt 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

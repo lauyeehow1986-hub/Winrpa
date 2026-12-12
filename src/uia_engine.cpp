@@ -8,10 +8,13 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <cstdint>
 #include <cstring>
 #include <queue>
@@ -177,6 +180,10 @@ ComPtr<IUIAutomationCacheRequest> make_standard_cache_request(
     req->AddPattern(UIA_GridPatternId);
     req->AddPattern(UIA_TablePatternId);
     req->AddPattern(UIA_WindowPatternId);
+    req->AddPattern(UIA_ScrollPatternId);
+    req->AddPattern(UIA_SelectionPatternId);
+    req->AddPattern(UIA_ItemContainerPatternId);
+    req->AddPattern(UIA_VirtualizedItemPatternId);
   }
   return req;
 }
@@ -289,7 +296,11 @@ CachedNodeData read_cached_node(IUIAutomationElement* el, bool read_patterns) {
         {UIA_ScrollItemPatternId, "ScrollItem"},
         {UIA_GridPatternId, "Grid"},
         {UIA_TablePatternId, "Table"},
-        {UIA_WindowPatternId, "Window"}
+        {UIA_WindowPatternId, "Window"},
+        {UIA_ScrollPatternId, "Scroll"},
+        {UIA_SelectionPatternId, "Selection"},
+        {UIA_ItemContainerPatternId, "ItemContainer"},
+        {UIA_VirtualizedItemPatternId, "VirtualizedItem"}
     };
     for (const auto& p : kPats) {
       ComPtr<IUnknown> pat;
@@ -485,6 +496,24 @@ SEXP wrap_single_element(IUIAutomationElement* raw_ptr) {
 
 }  // namespace winrpa
 
+#endif  // _WIN32
+
+#ifdef _WIN32
+namespace {
+// A failed subtree search, in words. UIA gives up on one cross-process call after its
+// transaction timeout (20 s by default); a grid with every row realised can exceed it.
+std::string subtree_error(HRESULT hr) {
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "HRESULT 0x%08lX", static_cast<unsigned long>(hr));
+  if (hr == static_cast<HRESULT>(0x80131505L)) {
+    return std::string("UIA subtree query timed out (") + buf + "): the app took longer than UI " +
+           "Automation's transaction timeout to answer. Search a smaller container, or for a " +
+           "large grid or list use rpa_find_item(), rpa_grid_cell() or rpa_read_table(). To reach " +
+           "one control without listing its container, use rpa_element_at().";
+  }
+  return std::string("UIA subtree query failed (") + buf + ").";
+}
+}  // namespace
 #endif  // _WIN32
 
 [[cpp11::register]]
@@ -903,7 +932,7 @@ cpp11::writable::list cpp_uia_find_elements(
         const HRESULT hr = scope_root->FindFirstBuildCache(
             TreeScope_SubTree, cond.get(), cache_req.get(), found.put());
         if (FAILED(hr)) {
-          out.error = "UIA subtree query failed.";
+          out.error = subtree_error(hr);
           return out;
         }
         if (found) {
@@ -914,10 +943,10 @@ cpp11::writable::list cpp_uia_find_elements(
       }
 
       winrpa::ComPtr<IUIAutomationElementArray> arr;
-      if (FAILED(scope_root->FindAllBuildCache(
-              TreeScope_SubTree, cond.get(), cache_req.get(), arr.put())) ||
-          !arr) {
-        out.error = "UIA subtree query failed.";
+      const HRESULT hr_all = scope_root->FindAllBuildCache(
+          TreeScope_SubTree, cond.get(), cache_req.get(), arr.put());
+      if (FAILED(hr_all) || !arr) {
+        out.error = subtree_error(hr_all);
         return out;
       }
 
@@ -1598,22 +1627,54 @@ std::string cpp_uia_scroll_into_view(SEXP elem_xptr, bool fallback) {
 #endif
 }
 
+// Reads a GridPattern element into nrow x ncol strings. rows_from/rows_to are 0-based, half-open
+// (-1 = to the end). On a virtualizing grid (WPF DataGrid, WinUI ListView, ...) most rows have no
+// UIA element until they are scrolled into view, and a walk of the tree sees only the visible
+// slice. So this reads page by page: GridPattern::GetItem(r, 0) realises row r (WPF scrolls to it),
+// then one FindAllBuildCache over the grid fetches every realised cell with its GridItem row,
+// column, Name and Value in a single cross-process call. Rows the batch could not place are read
+// cell by cell with GetItem; a row that still has no cell is an error, never a silent gap.
+// The grid's scroll position is put back afterwards.
 [[cpp11::register]]
-cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr) {
+cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr, int rows_from, int rows_to) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
 
   struct TableRes {
     bool ok = false;
     std::string error;
-    int nrow = 0;
+    int nrow = 0;      // rows in the grid
     int ncol = 0;
+    int first = 0;     // first row read (0-based)
+    int count = 0;     // rows read
+    int pages = 0;     // batched FindAll calls
+    int single = 0;    // cells read one by one
+    int ms_getitem = 0;
+    int ms_batch = 0;
     std::vector<std::string> headers;
     std::vector<std::string> cells;
   };
 
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> TableRes {
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, rows_from, rows_to](IUIAutomation* uia) -> TableRes {
     TableRes out;
+    // A grid with every row realised (WPF without virtualization) can take longer than UIA's
+    // 20 s transaction timeout to answer one batched walk of all its rows: WPF finds each next
+    // row by listing all of them, so the walk grows with the square of the row count. Allow
+    // 2 minutes while this read runs, then put the old timeout back. A walk that still times out
+    // turns batching off and the rest is read cell by cell.
+    struct TimeoutGuard {
+      winrpa::ComPtr<IUIAutomation2> u2;
+      DWORD old = 0;
+      explicit TimeoutGuard(IUIAutomation* u) {
+        if (SUCCEEDED(u->QueryInterface(IID_IUIAutomation2, reinterpret_cast<void**>(u2.put()))) && u2 &&
+            SUCCEEDED(u2->get_TransactionTimeout(&old)) && old < 120000) {
+          u2->put_TransactionTimeout(120000);
+        } else {
+          u2.reset();
+        }
+      }
+      ~TimeoutGuard() { if (u2) u2->put_TransactionTimeout(old); }
+    } timeout_guard(uia);
     winrpa::ComPtr<IUIAutomationGridPattern> grid;
     HRESULT hr = el_raw->GetCurrentPatternAs(
         UIA_GridPatternId, IID_IUIAutomationGridPattern,
@@ -1630,57 +1691,267 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr) {
     out.nrow = rows;
     out.ncol = cols;
 
+    auto header_names = [&](IUIAutomationElementArray* arr, std::vector<std::string>& dst) {
+      int hlen = 0;
+      arr->get_Length(&hlen);
+      for (int c = 0; c < hlen; ++c) {
+        winrpa::ComPtr<IUIAutomationElement> hel;
+        winrpa::BstrGuard b;
+        if (SUCCEEDED(arr->GetElement(c, hel.put())) && hel) hel->get_CurrentName(b.put());
+        dst.push_back(winrpa::bstr_to_utf8(b.get()));
+      }
+    };
     winrpa::ComPtr<IUIAutomationTablePattern> tbl;
     if (SUCCEEDED(el_raw->GetCurrentPatternAs(
             UIA_TablePatternId, IID_IUIAutomationTablePattern,
             reinterpret_cast<void**>(tbl.put()))) &&
         tbl) {
       winrpa::ComPtr<IUIAutomationElementArray> hdr_arr;
-      if (SUCCEEDED(tbl->GetCurrentColumnHeaders(hdr_arr.put())) && hdr_arr) {
-        int hlen = 0;
-        hdr_arr->get_Length(&hlen);
-        out.headers.reserve(static_cast<std::size_t>(hlen > 0 ? hlen : 0));
-        for (int c = 0; c < hlen; ++c) {
-          winrpa::ComPtr<IUIAutomationElement> hel;
-          if (SUCCEEDED(hdr_arr->GetElement(c, hel.put())) && hel) {
-            winrpa::BstrGuard b;
-            hel->get_CurrentName(b.put());
-            out.headers.push_back(winrpa::bstr_to_utf8(b.get()));
-          } else {
-            out.headers.emplace_back("");
-          }
+      if (SUCCEEDED(tbl->GetCurrentColumnHeaders(hdr_arr.put())) && hdr_arr) header_names(hdr_arr.get(), out.headers);
+    }
+    if (out.headers.empty() && cols > 0) {
+      // WPF's DataGrid answers TablePattern with no headers; its HeaderItem children are there.
+      winrpa::ComPtr<IUIAutomationCondition> hc;
+      VARIANT v; VariantInit(&v); v.vt = VT_I4; v.lVal = UIA_HeaderItemControlTypeId;
+      if (SUCCEEDED(uia->CreatePropertyCondition(UIA_ControlTypePropertyId, v, hc.put())) && hc) {
+        winrpa::ComPtr<IUIAutomationElementArray> arr;
+        if (SUCCEEDED(el_raw->FindAll(TreeScope_Descendants, hc.get(), arr.put())) && arr) {
+          int n = 0;
+          arr->get_Length(&n);
+          if (n == cols) header_names(arr.get(), out.headers);
         }
       }
     }
 
-    if (rows > 0 && cols > 0) {
-      out.cells.reserve(static_cast<std::size_t>(rows) * static_cast<std::size_t>(cols));
-      for (int r = 0; r < rows; ++r) {
-        for (int c = 0; c < cols; ++c) {
-          winrpa::ComPtr<IUIAutomationElement> cell;
-          std::string text;
-          if (SUCCEEDED(grid->GetItem(r, c, cell.put())) && cell) {
-            winrpa::ComPtr<IUIAutomationValuePattern> vp;
-            if (SUCCEEDED(cell->GetCurrentPatternAs(
-                    UIA_ValuePatternId, IID_IUIAutomationValuePattern,
-                    reinterpret_cast<void**>(vp.put()))) &&
-                vp) {
-              winrpa::BstrGuard b;
-              if (SUCCEEDED(vp->get_CurrentValue(b.put()))) {
-                text = winrpa::bstr_to_utf8(b.get());
-              }
-            }
-            if (text.empty()) {
-              winrpa::BstrGuard b;
-              if (SUCCEEDED(cell->get_CurrentName(b.put()))) {
-                text = winrpa::bstr_to_utf8(b.get());
-              }
-            }
+    int r0 = rows_from < 0 ? 0 : rows_from;
+    int r1 = (rows_to < 0 || rows_to > rows) ? rows : rows_to;
+    if (r0 > r1) r0 = r1;
+    out.first = r0;
+    out.count = r1 - r0;
+    if (out.count <= 0 || cols <= 0) {
+      out.ok = true;
+      return out;
+    }
+
+    // Where the grid is scrolled now, to put it back.
+    winrpa::ComPtr<IUIAutomationScrollPattern> scroll;
+    double hpos = -1.0, vpos = -1.0;  // UIA_ScrollPatternNoScroll
+    if (SUCCEEDED(el_raw->GetCurrentPatternAs(UIA_ScrollPatternId, IID_IUIAutomationScrollPattern,
+                                              reinterpret_cast<void**>(scroll.put()))) && scroll) {
+      scroll->get_CurrentHorizontalScrollPercent(&hpos);
+      scroll->get_CurrentVerticalScrollPercent(&vpos);
+    }
+
+    const std::size_t ncells = static_cast<std::size_t>(out.count) * static_cast<std::size_t>(cols);
+    out.cells.assign(ncells, std::string());
+    std::vector<unsigned char> have(ncells, 0);
+    std::vector<int> per_row(static_cast<std::size_t>(out.count), 0);
+
+    winrpa::ComPtr<IUIAutomationCacheRequest> req;
+    winrpa::ComPtr<IUIAutomationCondition> cond;
+    bool batch = SUCCEEDED(uia->CreateCacheRequest(req.put())) && req;
+    if (batch) {
+      req->AddProperty(UIA_NamePropertyId);
+      req->AddProperty(UIA_GridItemRowPropertyId);
+      req->AddProperty(UIA_GridItemColumnPropertyId);
+      req->AddProperty(UIA_ValueValuePropertyId);
+      req->AddProperty(UIA_ControlTypePropertyId);
+      req->AddProperty(UIA_BoundingRectanglePropertyId);
+      req->AddProperty(UIA_IsGridItemPatternAvailablePropertyId);
+      VARIANT t; VariantInit(&t); t.vt = VT_BOOL; t.boolVal = VARIANT_TRUE;
+      batch = SUCCEEDED(uia->CreatePropertyCondition(UIA_IsGridItemPatternAvailablePropertyId, t, cond.put())) && cond;
+    }
+
+    auto put = [&](int r, int c, std::string text) {
+      if (r < r0 || r >= r1 || c < 0 || c >= cols) return;
+      std::size_t k = static_cast<std::size_t>(r - r0) * cols + c;
+      // Later batches see the same cells again; a container being recycled can report a row it
+      // no longer shows with an empty value. Keep the first non-empty text.
+      if (!have[k]) { have[k] = 1; per_row[static_cast<std::size_t>(r - r0)]++; }
+      else if (!out.cells[k].empty()) return;
+      out.cells[k] = std::move(text);
+    };
+    auto cell_text = [](IUIAutomationElement* cell) {
+      std::string text;
+      winrpa::ComPtr<IUIAutomationValuePattern> vp;
+      if (SUCCEEDED(cell->GetCurrentPatternAs(UIA_ValuePatternId, IID_IUIAutomationValuePattern,
+                                              reinterpret_cast<void**>(vp.put()))) && vp) {
+        winrpa::BstrGuard b;
+        if (SUCCEEDED(vp->get_CurrentValue(b.put()))) text = winrpa::bstr_to_utf8(b.get());
+      }
+      if (text.empty()) {
+        winrpa::BstrGuard b;
+        if (SUCCEEDED(cell->get_CurrentName(b.put()))) text = winrpa::bstr_to_utf8(b.get());
+      }
+      return text;
+    };
+    // One cached element: if it is a grid cell, store it and return true.
+    // Rows, groups and column headers are not cells, even where they report a GridItem position
+    // (a WPF DataGrid row does: its row, column 0, its name as text). A cell with an empty
+    // rectangle and no value belongs to a container being recycled: WPF names it
+    // "Item: <other item>, Column Display Index: 0" for a moment. Neither is stored.
+    // An element without the GridItem pattern still answers GridItemRow/Column with the
+    // default, 0: a column header's text and resize grips would all land on row 1, column 1.
+    auto take = [&](IUIAutomationElement* e) -> bool {
+      winrpa::VariantGuard vr, vc, vv, vt, vb, vg;
+      if (FAILED(e->GetCachedPropertyValue(UIA_IsGridItemPatternAvailablePropertyId, &vg.v)) ||
+          vg.v.vt != VT_BOOL || vg.v.boolVal != VARIANT_TRUE) return false;
+      if (SUCCEEDED(e->GetCachedPropertyValue(UIA_ControlTypePropertyId, &vt.v)) && vt.v.vt == VT_I4 &&
+          (vt.v.lVal == UIA_DataItemControlTypeId || vt.v.lVal == UIA_GroupControlTypeId ||
+           vt.v.lVal == UIA_ListItemControlTypeId || vt.v.lVal == UIA_TreeItemControlTypeId ||
+           vt.v.lVal == UIA_HeaderControlTypeId || vt.v.lVal == UIA_HeaderItemControlTypeId)) return false;
+      if (FAILED(e->GetCachedPropertyValue(UIA_GridItemRowPropertyId, &vr.v)) || vr.v.vt != VT_I4) return false;
+      if (FAILED(e->GetCachedPropertyValue(UIA_GridItemColumnPropertyId, &vc.v)) || vc.v.vt != VT_I4) return false;
+      std::string text;
+      if (SUCCEEDED(e->GetCachedPropertyValue(UIA_ValueValuePropertyId, &vv.v)) && vv.v.vt == VT_BSTR)
+        text = winrpa::bstr_to_utf8(vv.v.bstrVal);
+      if (text.empty()) {
+        bool empty_rect = false;
+        if (SUCCEEDED(e->GetCachedPropertyValue(UIA_BoundingRectanglePropertyId, &vb.v)) &&
+            vb.v.vt == (VT_R8 | VT_ARRAY) && vb.v.parray) {
+          double* d = nullptr;
+          if (SUCCEEDED(SafeArrayAccessData(vb.v.parray, reinterpret_cast<void**>(&d))) && d) {
+            LONG ub = -1;
+            SafeArrayGetUBound(vb.v.parray, 1, &ub);
+            empty_rect = ub < 3 || d[2] <= 0.0 || d[3] <= 0.0;
+            SafeArrayUnaccessData(vb.v.parray);
           }
-          out.cells.push_back(std::move(text));
+        }
+        if (empty_rect) return true;   // handled: a recycled placeholder, read again later
+      }
+      if (text.empty()) {
+        winrpa::BstrGuard b;
+        if (SUCCEEDED(e->get_CachedName(b.put()))) text = winrpa::bstr_to_utf8(b.get());
+      }
+      put(vr.v.lVal, vc.v.lVal, std::move(text));
+      return true;
+    };
+    // Children of `parent`, each with its own children, in one call (cache scope
+    // Element|Children). Rows are children of the grid and cells children of the rows, so this
+    // never walks into the cells' own text elements, which a descendants search does. Group
+    // items (a grouped WPF DataGrid) hold the rows one level further down: descend into those.
+    winrpa::ComPtr<IUIAutomationCondition> all_cond;
+    uia->CreateTrueCondition(all_cond.put());
+    if (batch) batch = SUCCEEDED(req->put_TreeScope(static_cast<TreeScope>(TreeScope_Element | TreeScope_Children))) && all_cond;
+    std::function<int(IUIAutomationElement*, int)> walk = [&](IUIAutomationElement* parent, int depth) -> int {
+      winrpa::ComPtr<IUIAutomationElementArray> kids;
+      const HRESULT hr_walk = parent->FindAllBuildCache(TreeScope_Children, all_cond.get(), req.get(), kids.put());
+      if (FAILED(hr_walk) || !kids) {
+        // A walk of the whole grid that timed out will time out again on every page: read the
+        // remaining cells one by one instead.
+        if (depth == 0 && hr_walk == static_cast<HRESULT>(0x80131505L)) batch = false;
+        return 0;
+      }
+      out.pages++;
+      int n = 0, placed = 0;
+      kids->get_Length(&n);
+      for (int i = 0; i < n; ++i) {
+        winrpa::ComPtr<IUIAutomationElement> kid;
+        if (FAILED(kids->GetElement(i, kid.put())) || !kid) continue;
+        // Cells below an element win over the element itself: a WPF DataGrid row reports a
+        // GridItem position too (its row, column 0), with the row's name as its text.
+        winrpa::ComPtr<IUIAutomationElementArray> gk;
+        int m = 0, here = 0;
+        if (SUCCEEDED(kid->GetCachedChildren(gk.put())) && gk) {
+          gk->get_Length(&m);
+          for (int j = 0; j < m; ++j) {
+            winrpa::ComPtr<IUIAutomationElement> g;
+            if (SUCCEEDED(gk->GetElement(j, g.put())) && g && take(g.get())) here++;
+          }
+        }
+        if (here > 0) { placed += here; continue; }
+        if (take(kid.get())) { placed++; continue; }
+        if (m > 0 && depth < 3) {
+          // Column headers and scroll bars hold no cells.
+          winrpa::VariantGuard ct;
+          bool skip = SUCCEEDED(kid->GetCachedPropertyValue(UIA_ControlTypePropertyId, &ct.v)) && ct.v.vt == VT_I4 &&
+                      (ct.v.lVal == UIA_HeaderControlTypeId || ct.v.lVal == UIA_HeaderItemControlTypeId ||
+                       ct.v.lVal == UIA_ScrollBarControlTypeId || ct.v.lVal == UIA_ThumbControlTypeId);
+          if (!skip) placed += walk(kid.get(), depth + 1);
         }
       }
+      return placed;
+    };
+    auto read_batch = [&]() -> int { return walk(el_raw, 0); };
+
+    // A grid with every row realised (no virtualization) is read in one call. Otherwise ask for
+    // the row a page ahead: scrolling down brings it to the bottom of the view, so the page
+    // above it (from the first missing row) is realised and read by the next batch.
+    using clk = std::chrono::steady_clock;
+    auto ms_since = [](clk::time_point t) {
+      return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(clk::now() - t).count());
+    };
+    int step = 1;
+    auto timed_batch = [&]() {
+      auto t = clk::now();
+      int k = batch ? read_batch() : 0;
+      out.ms_batch += ms_since(t);
+      return k;
+    };
+    auto realise = [&](int r) -> bool {
+      auto t = clk::now();
+      winrpa::ComPtr<IUIAutomationElement> e;
+      bool ok = SUCCEEDED(grid->GetItem(r, 0, e.put())) && e;
+      // GetItem scrolls the row in, but in standard (non-recycling) virtualization WPF builds the
+      // new rows' layout after the call returns: a batch read at once finds only a few of them
+      // placed. Wait (up to 200 ms) until the cell has a rectangle that holds still for 10 ms.
+      RECT prev{};
+      for (int i = 0; ok && i < 20; ++i) {
+        RECT rc{};
+        if (FAILED(e->get_CurrentBoundingRectangle(&rc))) break;
+        bool laid_out = rc.right > rc.left && rc.bottom > rc.top;
+        if (laid_out && i > 0 && std::memcmp(&rc, &prev, sizeof rc) == 0) break;
+        prev = rc;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      out.ms_getitem += ms_since(t);
+      return ok;
+    };
+    auto row_done = [&](int r) { return per_row[static_cast<std::size_t>(r - r0)] == cols; };
+    if (batch) {
+      int k = timed_batch();
+      if (k > 0) step = std::max(1, k / std::max(1, cols) - 2);
     }
+    for (int r = r0; r < r1; ++r) {
+      if (winrpa::g_abort_requested.load(std::memory_order_acquire)) {
+        out.error = "rpa_read_table() stopped by the kill-switch.";
+        return out;
+      }
+      if (row_done(r)) continue;
+      if (batch) {
+        int ahead = std::min(r1 - 1, r + step - 1);
+        if (ahead > r && realise(ahead)) {
+          int k = timed_batch();
+          if (k > 0) step = std::max(1, k / std::max(1, cols) - 2);
+        }
+        for (int tries = 0; tries < 2 && !row_done(r); ++tries) {
+          if (!realise(r)) break;
+          timed_batch();
+        }
+        if (row_done(r)) continue;
+      }
+      // No batch, or the batch could not place this row (no GridItem pattern, a cell outside
+      // the tree): read its missing cells one by one.
+      for (int c = 0; c < cols; ++c) {
+        std::size_t k = static_cast<std::size_t>(r - r0) * cols + c;
+        if (have[k]) continue;
+        winrpa::ComPtr<IUIAutomationElement> cell;
+        bool got = false;
+        for (int tries = 0; tries < 3 && !got; ++tries) {
+          if (tries) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+          got = SUCCEEDED(grid->GetItem(r, c, cell.put())) && cell;
+        }
+        if (!got) {
+          out.error = "GridPattern::GetItem() returned no cell for row " + std::to_string(r + 1) +
+                      ", column " + std::to_string(c + 1) + " of " + std::to_string(rows) +
+                      " rows; the table was not read.";
+          return out;
+        }
+        put(r, c, cell_text(cell.get()));
+        out.single++;
+      }
+    }
+    if (scroll && (out.pages > 1 || out.single > 0)) scroll->SetScrollPercent(hpos, vpos);
     out.ok = true;
     return out;
   });
@@ -1702,13 +1973,75 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr) {
   return cpp11::writable::list({
       "nrow"_nm = res.nrow,
       "ncol"_nm = res.ncol,
+      "first"_nm = res.first,
+      "count"_nm = res.count,
+      "pages"_nm = res.pages,
+      "single"_nm = res.single,
+      "ms_getitem"_nm = res.ms_getitem,
+      "ms_batch"_nm = res.ms_batch,
       "headers"_nm = r_headers,
       "cells"_nm = r_cells
   });
 #else
-  (void)elem_xptr;
+  (void)elem_xptr; (void)rows_from; (void)rows_to;
   winrpa::require_windows_or_stop("cpp_uia_read_table()");
   return cpp11::writable::list();
+#endif
+}
+
+// ItemContainerPattern::FindItemByProperty on a list, tree or grid, which also finds items that
+// are virtualised (not yet in the UIA tree). The found item is realised (VirtualizedItemPattern)
+// and scrolled into view (ScrollItemPattern) unless realize is FALSE. property: "name",
+// "automation_id" or "class_name". Returns list(element, how) or NULL when nothing matches.
+[[cpp11::register]]
+SEXP cpp_uia_find_item(SEXP elem_xptr, std::string property, std::string value, bool realize) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  PROPERTYID pid = 0;
+  if (property == "name") pid = UIA_NamePropertyId;
+  else if (property == "automation_id") pid = UIA_AutomationIdPropertyId;
+  else if (property == "class_name") pid = UIA_ClassNamePropertyId;
+  else cpp11::stop("property must be \"name\", \"automation_id\" or \"class_name\".");
+  struct ItemRes { bool ok = false; std::string error; std::string how; IUIAutomationElement* item = nullptr; };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, pid, value, realize](IUIAutomation*) -> ItemRes {
+    ItemRes out;
+    winrpa::ComPtr<IUIAutomationItemContainerPattern> ic;
+    if (FAILED(el_raw->GetCurrentPatternAs(UIA_ItemContainerPatternId, IID_IUIAutomationItemContainerPattern,
+                                           reinterpret_cast<void**>(ic.put()))) || !ic) {
+      out.error = "Element does not support UIA ItemContainerPattern.";
+      return out;
+    }
+    winrpa::VariantGuard v;
+    v.v.vt = VT_BSTR;
+    v.v.bstrVal = SysAllocString(winrpa::utf8_to_wide(value).c_str());
+    winrpa::ComPtr<IUIAutomationElement> item;
+    HRESULT hr = ic->FindItemByProperty(nullptr, pid, v.v, item.put());
+    out.ok = true;
+    if (FAILED(hr) || !item) return out;
+    out.how = "found";
+    if (realize) {
+      winrpa::ComPtr<IUIAutomationVirtualizedItemPattern> vi;
+      if (SUCCEEDED(item->GetCurrentPatternAs(UIA_VirtualizedItemPatternId, IID_IUIAutomationVirtualizedItemPattern,
+                                              reinterpret_cast<void**>(vi.put()))) && vi) {
+        if (SUCCEEDED(vi->Realize())) out.how += "+realized";
+      }
+      winrpa::ComPtr<IUIAutomationScrollItemPattern> si;
+      if (SUCCEEDED(item->GetCurrentPatternAs(UIA_ScrollItemPatternId, IID_IUIAutomationScrollItemPattern,
+                                              reinterpret_cast<void**>(si.put()))) && si) {
+        if (SUCCEEDED(si->ScrollIntoView())) out.how += "+scrolled";
+      }
+    }
+    out.item = item.detach();
+    return out;
+  });
+  if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  if (res.item == nullptr) return R_NilValue;
+  using namespace cpp11::literals;
+  return cpp11::writable::list({"element"_nm = winrpa::wrap_single_element(res.item), "how"_nm = res.how});
+#else
+  (void)elem_xptr; (void)property; (void)value; (void)realize;
+  winrpa::require_windows_or_stop("cpp_uia_find_item()");
+  return R_NilValue;
 #endif
 }
 
@@ -1764,6 +2097,79 @@ SEXP cpp_uia_grid_cell(SEXP elem_xptr, int row, int col) {
 #endif
 }
 
+// The element at a screen point (physical pixels), normalised to the control view. With a
+// control type, the nearest element of that type at or above it instead; NULL when there is
+// none below the desktop. A hit test plus a walk up the parents never lists any element's
+// children, so it stays fast where listing a container's children is slow (a WPF window whose
+// collapsed view holds a non-virtualised grid takes over a minute to list its children).
+[[cpp11::register]]
+SEXP cpp_uia_element_at(double x, double y, std::string control_type) {
+#ifdef _WIN32
+  CONTROLTYPEID want = 0;
+  const bool has_ctype = !control_type.empty();
+  if (has_ctype && !winrpa::string_to_control_type(control_type, want)) {
+    cpp11::stop("Unknown UIA control_type: '%s'.", control_type.c_str());
+  }
+  struct AtRes {
+    bool ok = false;
+    std::string error;
+    IUIAutomationElement* found = nullptr;
+  };
+  auto res = winrpa::MtaComWorker::instance().submit([x, y, has_ctype, want](IUIAutomation* uia) -> AtRes {
+    AtRes out;
+    POINT pt{static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))};
+    winrpa::ComPtr<IUIAutomationElement> hit;
+    HRESULT hr = uia->ElementFromPoint(pt, hit.put());
+    if (FAILED(hr) || !hit) {
+      char buf[64];
+      std::snprintf(buf, sizeof(buf), "HRESULT 0x%08lX", static_cast<unsigned long>(hr));
+      out.error = std::string("UIA ElementFromPoint failed (") + buf + ").";
+      return out;
+    }
+    winrpa::ComPtr<IUIAutomationTreeWalker> walker;
+    winrpa::ComPtr<IUIAutomationElement> root;
+    if (FAILED(uia->get_ControlViewWalker(walker.put())) || !walker ||
+        FAILED(uia->GetRootElement(root.put())) || !root) {
+      out.error = "Failed to acquire the UIA control-view walker.";
+      return out;
+    }
+    winrpa::ComPtr<IUIAutomationElement> cur;
+    if (FAILED(walker->NormalizeElement(hit.get(), cur.put())) || !cur) {
+      cur = std::move(hit);
+    }
+    out.ok = true;
+    for (int guard = 0; cur && guard < 64; ++guard) {
+      BOOL is_root = FALSE;
+      uia->CompareElements(cur.get(), root.get(), &is_root);
+      if (is_root) break;
+      CONTROLTYPEID ct = 0;
+      cur->get_CurrentControlType(&ct);
+      if (!has_ctype || ct == want) {
+        out.found = cur.detach();
+        return out;
+      }
+      winrpa::ComPtr<IUIAutomationElement> up;
+      if (FAILED(walker->GetParentElement(cur.get(), up.put())) || !up) break;
+      cur = std::move(up);
+    }
+    return out;
+  });
+  if (!res.ok) {
+    cpp11::stop("%s", res.error.c_str());
+  }
+  if (res.found == nullptr) {
+    return R_NilValue;
+  }
+  return winrpa::wrap_single_element(res.found);
+#else
+  (void)x;
+  (void)y;
+  (void)control_type;
+  winrpa::require_windows_or_stop("cpp_uia_element_at()");
+  return R_NilValue;
+#endif
+}
+
 // Row and column counts and column headers of a GridPattern element, without reading cells.
 [[cpp11::register]]
 cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr) {
@@ -1776,7 +2182,7 @@ cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr) {
     int ncol = 0;
     std::vector<std::string> headers;
   };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> InfoRes {
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation* uia) -> InfoRes {
     InfoRes out;
     winrpa::ComPtr<IUIAutomationGridPattern> grid;
     HRESULT hr = el_raw->GetCurrentPatternAs(
@@ -1806,6 +2212,23 @@ cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr) {
             h = winrpa::bstr_to_utf8(b.get());
           }
           out.headers.push_back(std::move(h));
+        }
+      }
+    }
+    if (out.headers.empty() && out.ncol > 0) {
+      // WPF's DataGrid answers TablePattern with no headers; its HeaderItem children are there.
+      winrpa::ComPtr<IUIAutomationCondition> hc;
+      VARIANT v; VariantInit(&v); v.vt = VT_I4; v.lVal = UIA_HeaderItemControlTypeId;
+      winrpa::ComPtr<IUIAutomationElementArray> arr;
+      if (SUCCEEDED(uia->CreatePropertyCondition(UIA_ControlTypePropertyId, v, hc.put())) && hc &&
+          SUCCEEDED(el_raw->FindAll(TreeScope_Descendants, hc.get(), arr.put())) && arr) {
+        int n = 0;
+        arr->get_Length(&n);
+        for (int c = 0; n == out.ncol && c < n; ++c) {
+          winrpa::ComPtr<IUIAutomationElement> hel;
+          winrpa::BstrGuard b;
+          if (SUCCEEDED(arr->GetElement(c, hel.put())) && hel) hel->get_CurrentName(b.put());
+          out.headers.push_back(winrpa::bstr_to_utf8(b.get()));
         }
       }
     }

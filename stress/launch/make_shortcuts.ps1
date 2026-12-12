@@ -41,6 +41,10 @@ $apps = @(
   @{ Name = 'CardioSys Dear PyGui'; Exe = $PythonW; Args = @("`"$root\dearpygui\cardiosys_dpg.py`"") + $common; Dir = "$root\dearpygui" },
   @{ Name = 'CardioSys Swing'; Exe = "$root\swing\build\CardioSysSwing\CardioSysSwing.exe"; Args = $common; Dir = "$root\swing" },
   @{ Name = 'CardioSys Swing no JAB'; Exe = "$root\swing\build\CardioSysSwing\CardioSysSwing.exe"; Args = @('--no-jab') + $common; Dir = "$root\swing" },
+  @{ Name = 'CardioSys WPF 20k'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WPF 20k grouped'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--group') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WPF 20k type names'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WPF 20k no virtualization'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--no-virtualize') + $common; Dir = "$root\wpf" },
   @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" }
 )
 

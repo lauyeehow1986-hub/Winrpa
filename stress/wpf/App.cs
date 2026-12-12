@@ -6,6 +6,13 @@
 //   - Home is an icon-only toolbar button with a tooltip and no text, so it has no UIA name.
 //   - Results are in a WPF DataGrid; rows are named after the row object's type.
 //   - The login boxes have no labels linked to them, so the edits have no names.
+// Worklist mode (--rows N) shows N procedures in one virtualizing DataGrid instead of one search
+// hit. The real procedures sit at fixed places from row 7,342 on, among synthetic older ones.
+// Search reports "Found at row N." but neither selects nor scrolls to the row.
+//   --no-virtualize   row virtualization off (the control)
+//   --standard        VirtualizationMode=Standard instead of Recycling
+//   --group           grouped by cardiologist, IsVirtualizingWhenGrouping=True
+//   --row-names       rows are named by procedure number (ToString) instead of the type name
 // All data is synthetic. This is a test target, not medical software.
 
 using System;
@@ -29,6 +36,8 @@ namespace CardioSysWpf
     // most real WPF apps that never override ToString().
     public class ProcRow
     {
+        public static bool NameByProcNo;
+        public override string ToString() => NameByProcNo ? ProcNo : base.ToString();
         public string ProcNo { get; set; }
         public string Mrn { get; set; }
         public string PatientName { get; set; }
@@ -53,6 +62,8 @@ namespace CardioSysWpf
         public static bool Fast;
         public static string Data = "";
         public static Random Rng;
+        public static int Rows;               // 0: search shows the one hit (the original build)
+        public static bool NoVirtualize, Standard, Group, RowNames;
 
         public static void Parse(string[] args)
         {
@@ -68,7 +79,14 @@ namespace CardioSysWpf
                     Data = args[++i];
                 else if (a == "--fast")
                     Fast = true;
+                else if (a == "--rows" && i + 1 < args.Length)
+                    int.TryParse(args[++i], out Rows);
+                else if (a == "--no-virtualize") NoVirtualize = true;
+                else if (a == "--standard") Standard = true;
+                else if (a == "--group") Group = true;
+                else if (a == "--row-names") RowNames = true;
             }
+            ProcRow.NameByProcNo = RowNames;
             Chaos = Math.Max(0, Math.Min(1, Chaos));
             Rng = new Random(Seed);
         }
@@ -149,7 +167,35 @@ namespace CardioSysWpf
                     MissingField = G("missing_field"), Signed = G("signed")
                 });
             }
+            if (Opt.Rows > 0) BuildWorklist(Opt.Rows);
             return Procs.Count > 0;
+        }
+
+        public static List<ProcRow> Worklist = new List<ProcRow>();
+
+        // N rows: synthetic older procedures (CP-2025-xxxxx), with the real ones placed from row
+        // 7,342 on, every 450 rows (or at the end when the list is too short for that).
+        static void BuildWorklist(int n)
+        {
+            var rng = new Random(7);
+            string[] who = { "Dr A. Tan", "Dr B. Lim", "Dr C. Ng", "Dr D. Wong" };
+            string[] what = { "Coronary angiogram", "PCI", "Right heart catheterisation" };
+            int filler = Math.Max(0, n - Procs.Count);
+            for (int i = 0; i < filler; i++)
+                Worklist.Add(new ProcRow
+                {
+                    ProcNo = "CP-2025-" + (i + 1).ToString("D5", CultureInfo.InvariantCulture),
+                    Mrn = "S" + rng.Next(1000000, 9999999).ToString(CultureInfo.InvariantCulture) + "X",
+                    PatientName = "Synthetic Patient " + (i + 1).ToString(CultureInfo.InvariantCulture),
+                    Procedure = what[rng.Next(what.Length)],
+                    ProcDate = "2025-" + rng.Next(1, 13).ToString("D2") + "-" + rng.Next(1, 29).ToString("D2"),
+                    Cardiologist = who[rng.Next(who.Length)]
+                });
+            for (int k = 0; k < Procs.Count; k++)
+            {
+                int at = 7341 + k * 450;
+                Worklist.Insert(Math.Min(at, Worklist.Count), Procs[k]);
+            }
         }
 
         public static ProcRow Find(string procNo) =>
@@ -424,7 +470,13 @@ namespace CardioSysWpf
             foreach (var (h, p) in new[] { ("Procedure no.", "ProcNo"), ("MRN", "Mrn"), ("Patient", "PatientName"),
                                            ("Procedure", "Procedure"), ("Date", "ProcDate"), ("Cardiologist", "Cardiologist") })
                 grid.Columns.Add(new DataGridTextColumn { Header = h, Binding = new System.Windows.Data.Binding(p), Width = DataGridLength.Auto });
-            grid.SelectionChanged += (s, e) => openBtn.IsEnabled = grid.SelectedItem != null;
+            if (Opt.Rows > 0) SetUpWorklist();
+            grid.SelectionChanged += (s, e) =>
+            {
+                openBtn.IsEnabled = grid.SelectedItem != null;
+                // Worklist mode: say which row is selected, so a robot can read its click back.
+                if (Opt.Rows > 0 && grid.SelectedItem is ProcRow sel) SetStatus("Selected " + sel.ProcNo + ".");
+            };
             grid.MouseDoubleClick += (s, e) => { if (grid.SelectedItem != null) OpenRecord(); };
             grid.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter && grid.SelectedItem != null) { e.Handled = true; OpenRecord(); } };
             openBtn.Click += (s, e) => OpenRecord();
@@ -493,13 +545,39 @@ namespace CardioSysWpf
 
         void SetStatus(string s) => status.Text = s;
 
+        void SetUpWorklist()
+        {
+            grid.Height = 360;
+            grid.EnableRowVirtualization = !Opt.NoVirtualize;
+            VirtualizingPanel.SetIsVirtualizing(grid, !Opt.NoVirtualize);
+            VirtualizingPanel.SetVirtualizationMode(grid, Opt.Standard ? VirtualizationMode.Standard : VirtualizationMode.Recycling);
+            ScrollViewer.SetCanContentScroll(grid, true);
+            var view = new System.Windows.Data.ListCollectionView(Store.Worklist);
+            if (Opt.Group)
+            {
+                view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription("Cardiologist"));
+                VirtualizingPanel.SetIsVirtualizingWhenGrouping(grid, true);
+                var header = new FrameworkElementFactory(typeof(TextBlock));
+                header.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Name"));
+                header.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+                grid.GroupStyle.Add(new GroupStyle { HeaderTemplate = new DataTemplate { VisualTree = header } });
+            }
+            // An explicit CollectionView would keep the selection in step with its current item, so
+            // row 1 would start out selected and a click on it would change (and report) nothing.
+            grid.IsSynchronizedWithCurrentItem = false;
+            grid.ItemsSource = view;
+            Log.Event("worklist", "rows", Store.Worklist.Count.ToString(CultureInfo.InvariantCulture),
+                      "virtualize", Opt.NoVirtualize ? "off" : (Opt.Standard ? "standard" : "recycling"),
+                      "group", Opt.Group ? "cardiologist" : "none");
+        }
+
         void StartSearch()
         {
             string q = procBox.Text.Trim();
             if (q.Length == 0) return;
             pendingQuery = q;
             Log.Event("search", "proc_no", q);
-            grid.ItemsSource = null;
+            if (Opt.Rows > 0) grid.SelectedItem = null; else grid.ItemsSource = null;
             openBtn.IsEnabled = false;
             searchBtn.IsEnabled = false;
             SetStatus("Searching...");
@@ -517,6 +595,15 @@ namespace CardioSysWpf
                 SetStatus("No match.");
                 Ui.Ask(this, "No procedure found for " + pendingQuery + ".", MessageBoxButton.OK, MessageBoxImage.Warning);
                 procBox.Focus();
+                return;
+            }
+            if (Opt.Rows > 0)
+            {
+                // Neither select nor scroll: the robot has to bring the row into view and click it
+                // itself, so a click on the wrong row shows. The row number is in the grid's
+                // current order (sorting or grouping changes it).
+                int at = grid.Items.IndexOf(r);
+                SetStatus("Found at row " + (at + 1).ToString(CultureInfo.InvariantCulture) + ". Select it, then Open.");
                 return;
             }
             grid.ItemsSource = new List<ProcRow> { r };
@@ -662,7 +749,7 @@ namespace CardioSysWpf
             Log.Event("home");
             current = null;
             procBox.Text = "";
-            grid.ItemsSource = null;
+            if (Opt.Rows > 0) grid.SelectedItem = null; else grid.ItemsSource = null;
             openBtn.IsEnabled = false;
             recordView.Visibility = Visibility.Collapsed;
             homeView.Visibility = Visibility.Visible;

@@ -22,7 +22,11 @@ cis_titles <- c(
   `winforms-noscroll` = paste("CardioSys", EM, "WinForms"),
   swing = paste("CardioSys", EM, "Swing"),
   `swing-jab` = paste("CardioSys", EM, "Swing"),
-  `swing-jab-off` = paste("CardioSys", EM, "Swing")
+  `swing-jab-off` = paste("CardioSys", EM, "Swing"),
+  `wpf-20k` = paste("CardioSys", EM, "WPF"),
+  `wpf-20k-group` = paste("CardioSys", EM, "WPF"),
+  `wpf-20k-typenames` = paste("CardioSys", EM, "WPF"),
+  `wpf-20k-novirt` = paste("CardioSys", EM, "WPF")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
@@ -34,7 +38,10 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    `winforms-legacy` = "CardioSys WinForms legacy", `winforms-net10` = "CardioSys WinForms net10",
                    `winforms-noscroll` = "CardioSys WinForms no scroll",
                    swing = "CardioSys Swing no JAB", `swing-jab` = "CardioSys Swing",
-                   `swing-jab-off` = "CardioSys Swing no JAB")
+                   `swing-jab-off` = "CardioSys Swing no JAB",
+                   `wpf-20k` = "CardioSys WPF 20k", `wpf-20k-group` = "CardioSys WPF 20k grouped",
+                   `wpf-20k-typenames` = "CardioSys WPF 20k type names",
+                   `wpf-20k-novirt` = "CardioSys WPF 20k no virtualization")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -49,7 +56,7 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", app)
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = "wpf", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -167,12 +174,21 @@ cis_answer_native <- function(ctx) {
 # two #32770 windows called "Save report as", and only one of them is the file dialog. Find
 # the one without the File name box (automation id 1001) and answer it.
 cis_answer_save_as_prompt <- function(ctx) {
-  if (nrow(save_as_windows(ctx$pid)) < 2L) return(FALSE)
-  cands <- tryCatch(rpa_find_all(NULL, name = "Save report as", control_type = "Window"),
-                    error = function(e) list())
-  for (el in cands) {
+  w <- save_as_windows(ctx$pid)
+  if (nrow(w) < 2L) return(FALSE)
+  # Reach both windows without searching the desktop tree: a search from the root descends
+  # into the app window, which in the no-virtualization WPF build takes a minute or more per
+  # call. rpa_window() picks the top owned window (normally the prompt); the hit test at
+  # each window's centre finds the other one when it does not.
+  cands <- c(list(tryCatch(rpa_window("Save report as", class_name = w$class_name[1], pid = ctx$pid),
+                           error = function(e) NULL)),
+             lapply(order((w$right - w$left) * (w$bottom - w$top)), function(k) {
+               tryCatch(rpa_element_at((w$left[k] + w$right[k]) / 2, (w$top[k] + w$bottom[k]) / 2, "Window"),
+                        error = function(e) NULL)
+             }))
+  for (el in Filter(Negate(is.null), cands)) {
     i <- tryCatch(info(el), error = function(e) NULL)
-    if (is.null(i) || !identical(as.numeric(i$pid), as.numeric(ctx$pid))) next
+    if (is.null(i) || !identical(as.numeric(i$pid), as.numeric(ctx$pid)) || !identical(i$name, "Save report as")) next
     tr <- rpa_inspect_tree(el, max_depth = 3)
     if ("1001" %in% tr$automation_id) next
     texts <- tr$name[tr$control_type == "Text" & nzchar(tr$name)]
