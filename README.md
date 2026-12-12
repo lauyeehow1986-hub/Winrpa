@@ -71,6 +71,11 @@ rpa_record_start(image_dir = "clicks")   # saves a patch per click; unnamed clic
 rpa_schedule("run.R", "daily-report", at = "08:30", repeat_mode = "weekly",
              days = c("mon", "tue", "wed", "thu", "fri"))
 rpa_schedule_list()
+
+# Java Swing / AWT: UIA sees one pane; the Java Access Bridge sees the controls
+root <- rpa_jab_window(rpa_window("CardioSys", class_name = "SunAwtFrame", regex = TRUE))
+rpa_jab_set_text(rpa_jab_find(root, role = "text", name = "Procedure no."), "CP-2026-0003")
+rpa_jab_click(rpa_jab_find(root, role = "push button", name = "Search"))
 ```
 
 In RStudio, **Addins > Record actions (panel)** records, offers a CSV loop and inserts the code at

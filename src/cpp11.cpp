@@ -334,6 +334,118 @@ extern "C" SEXP _winrpa_cpp_window_at_point(SEXP x, SEXP y) {
     return cpp11::as_sexp(cpp_window_at_point(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y)));
   END_CPP11
 }
+// jab_bridge.cpp
+cpp11::list cpp_jab_start(std::string dll, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_start(SEXP dll, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_start(cpp11::as_cpp<cpp11::decay_t<std::string>>(dll), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_started();
+extern "C" SEXP _winrpa_cpp_jab_started() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_started());
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_is_java_window(double hwnd, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_is_java_window(SEXP hwnd, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_is_java_window(cpp11::as_cpp<cpp11::decay_t<double>>(hwnd), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_from_hwnd(double hwnd, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_from_hwnd(SEXP hwnd, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_from_hwnd(cpp11::as_cpp<cpp11::decay_t<double>>(hwnd), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_focused(double hwnd, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_focused(SEXP hwnd, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_focused(cpp11::as_cpp<cpp11::decay_t<double>>(hwnd), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_info(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_info(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_info(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_child(SEXP el, int index, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_child(SEXP el, SEXP index, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_child(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<int>>(index), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_parent(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_parent(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_parent(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_walk(SEXP el, int max_depth, int max_nodes, int max_children, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_walk(SEXP el, SEXP max_depth, SEXP max_nodes, SEXP max_children, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_walk(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<int>>(max_depth), cpp11::as_cpp<cpp11::decay_t<int>>(max_nodes), cpp11::as_cpp<cpp11::decay_t<int>>(max_children), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_do_action(SEXP el, std::string action, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_do_action(SEXP el, SEXP action, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_do_action(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<std::string>>(action), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_set_text(SEXP el, std::string text, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_set_text(SEXP el, SEXP text, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_set_text(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<std::string>>(text), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_focus(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_focus(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_focus(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_select_child(SEXP el, int index, bool clear, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_select_child(SEXP el, SEXP index, SEXP clear, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_select_child(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<int>>(index), cpp11::as_cpp<cpp11::decay_t<bool>>(clear), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_table_info(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_table_info(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_table_info(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_table_cell(SEXP table, int row, int column, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_table_cell(SEXP table, SEXP row, SEXP column, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_table_cell(cpp11::as_cpp<cpp11::decay_t<SEXP>>(table), cpp11::as_cpp<cpp11::decay_t<int>>(row), cpp11::as_cpp<cpp11::decay_t<int>>(column), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_version(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_version(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_version(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
 // mta_worker.cpp
 void cpp_shutdown_runtime();
 extern "C" SEXP _winrpa_cpp_shutdown_runtime() {
@@ -663,6 +775,22 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_hook_stop",                     (DL_FUNC) &_winrpa_cpp_hook_stop,                     0},
     {"_winrpa_cpp_image_find",                    (DL_FUNC) &_winrpa_cpp_image_find,                    5},
     {"_winrpa_cpp_is_interactive_desktop",        (DL_FUNC) &_winrpa_cpp_is_interactive_desktop,        0},
+    {"_winrpa_cpp_jab_child",                     (DL_FUNC) &_winrpa_cpp_jab_child,                     3},
+    {"_winrpa_cpp_jab_do_action",                 (DL_FUNC) &_winrpa_cpp_jab_do_action,                 3},
+    {"_winrpa_cpp_jab_focus",                     (DL_FUNC) &_winrpa_cpp_jab_focus,                     2},
+    {"_winrpa_cpp_jab_focused",                   (DL_FUNC) &_winrpa_cpp_jab_focused,                   2},
+    {"_winrpa_cpp_jab_from_hwnd",                 (DL_FUNC) &_winrpa_cpp_jab_from_hwnd,                 2},
+    {"_winrpa_cpp_jab_info",                      (DL_FUNC) &_winrpa_cpp_jab_info,                      2},
+    {"_winrpa_cpp_jab_is_java_window",            (DL_FUNC) &_winrpa_cpp_jab_is_java_window,            2},
+    {"_winrpa_cpp_jab_parent",                    (DL_FUNC) &_winrpa_cpp_jab_parent,                    2},
+    {"_winrpa_cpp_jab_select_child",              (DL_FUNC) &_winrpa_cpp_jab_select_child,              4},
+    {"_winrpa_cpp_jab_set_text",                  (DL_FUNC) &_winrpa_cpp_jab_set_text,                  3},
+    {"_winrpa_cpp_jab_start",                     (DL_FUNC) &_winrpa_cpp_jab_start,                     2},
+    {"_winrpa_cpp_jab_started",                   (DL_FUNC) &_winrpa_cpp_jab_started,                   0},
+    {"_winrpa_cpp_jab_table_cell",                (DL_FUNC) &_winrpa_cpp_jab_table_cell,                4},
+    {"_winrpa_cpp_jab_table_info",                (DL_FUNC) &_winrpa_cpp_jab_table_info,                2},
+    {"_winrpa_cpp_jab_version",                   (DL_FUNC) &_winrpa_cpp_jab_version,                   2},
+    {"_winrpa_cpp_jab_walk",                      (DL_FUNC) &_winrpa_cpp_jab_walk,                      5},
     {"_winrpa_cpp_key_chord",                     (DL_FUNC) &_winrpa_cpp_key_chord,                     2},
     {"_winrpa_cpp_message_box",                   (DL_FUNC) &_winrpa_cpp_message_box,                   2},
     {"_winrpa_cpp_mouse_click",                   (DL_FUNC) &_winrpa_cpp_mouse_click,                   5},

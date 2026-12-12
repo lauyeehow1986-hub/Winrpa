@@ -39,6 +39,8 @@ $apps = @(
   @{ Name = 'CardioSys WinForms net10'; Exe = "$root\winforms\build\net10\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
   @{ Name = 'CardioSys WinForms no scroll'; Exe = "$root\winforms\build\net10\CardioSysWinForms.exe"; Args = @('--no-scroll') + $common; Dir = "$root\winforms" },
   @{ Name = 'CardioSys Dear PyGui'; Exe = $PythonW; Args = @("`"$root\dearpygui\cardiosys_dpg.py`"") + $common; Dir = "$root\dearpygui" },
+  @{ Name = 'CardioSys Swing'; Exe = "$root\swing\build\CardioSysSwing\CardioSysSwing.exe"; Args = $common; Dir = "$root\swing" },
+  @{ Name = 'CardioSys Swing no JAB'; Exe = "$root\swing\build\CardioSysSwing\CardioSysSwing.exe"; Args = @('--no-jab') + $common; Dir = "$root\swing" },
   @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" }
 )
 

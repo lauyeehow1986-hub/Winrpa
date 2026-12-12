@@ -339,6 +339,78 @@ text read "2025-10-23 2025-04-27 No procedure found ...", picking up grid dates 
 that row recovered on a retry. A 12-row round after the fixes (seed 23) was clean: 11 / 1 / 0,
 0 mismatches, every popup's text its own.
 
+### Java Swing: the Access Bridge, or OCR without it
+Swing was task 3 of the follow-up survey. Swing draws every control itself inside one
+`SunAwtFrame`, so UI Automation sees each top-level window as one opaque pane. Its message boxes
+are JOptionPanes and Save As is a JFileChooser, all drawn by Java in their own `SunAwtDialog`
+windows. The build ([swing/](swing/CardioSysSwing.java)) is one Java file, built with JDK 25 and
+packaged by `jpackage` as an app image. `--no-jab` starts it with no assistive technology loaded,
+whatever the per-user setting.
+
+**New in winrpa: a Java Access Bridge client** ([R/jab.R](../R/jab.R), `src/jab_bridge.cpp`).
+`rpa_jab_window()` returns the Java root of a window. `rpa_jab_tree()`, `rpa_jab_find()` and
+`rpa_jab_wait_find()` search it by role, name and description. `rpa_jab_click()`,
+`rpa_jab_set_text()`/`rpa_jab_get_text()`, `rpa_jab_select()` and
+`rpa_jab_table_info()`/`rpa_jab_table_cell()` act on and read the controls. The bridge DLL is
+loaded at run time from the installed JDK/JRE, so winrpa still has no build dependency. All
+bridge calls run on one background thread with its own message loop, as the bridge requires.
+`rpa_jab_click()` clicks with the mouse by default. A Swing button's accessible action runs
+through `invokeAndWait`, so an action that opens a JOptionPane doesn't return until the dialog
+closes.
+
+The survey asks for two runs against this build, plus a check of the error message.
+
+**(b) JAB on: S-pass.** The adapter ([R/swing.R](R/swing.R), `swing_jab_adapter`) reads and
+acts only through the bridge: text fields by their label, tabs as `page tab`, the JOptionPane's
+message from its labels, and the file name as the JFileChooser's only editable text field.
+`swing-jab 9 --fast --chaos 0.3 --seed 21 --answer-no-once`: 99 / 9 / 0, 348 dialogs, 1 retried
+step (the `--answer-no-once` No), 0 mismatches, 99 valid PDFs. Mean 3.5 s and max 6.7 s per row,
+p95 step 0.61 s (n = 801). That is about as fast as the Win32 and Lazarus builds.
+
+**(a) JAB off: F-pass over OCR.** The other adapter (`swing_adapter`) uses only what Windows
+gives any app: window titles from UIA, `rpa_ocr()`, an image match for the icon-only Home
+button, and the mouse and keyboard. Every action is checked by reading the screen again, or the
+field's text over the clipboard. A failed check saves the window and the OCR text.
+`swing 9 --fast --chaos 0.3 --seed 21 --answer-no-once`: 99 / 9 / 0, 355 dialogs, 1 retried
+step, 0 mismatches, 99 valid PDFs. Mean 11.7 s and max 14.6 s per row, p95 step 1.49 s
+(n = 801; Open 1.64 s, search 1.73 s), OCR p95 307 ms over 3,373 reads. Label words read:
+2178 / 2376. The only label missed was "Export PDF", read as `Export POF` in all 99 rows, so the
+Reports page is proved by "Report status" and the export click uses `Export P[DO0]F`.
+
+**X: the bridge off and the JAB adapter.** `swing-jab-off` starts the app with `--no-jab`, then
+runs the JAB adapter. The run stops at login with: *"This is a Java window (SunAwtFrame), but the
+Java Access Bridge is not serving it. The bridge is enabled for this user now; restart the app so
+it loads it."* The whole run, including the launch, took 9 s. When the per-user switch is off,
+the message says to run `jabswitch -enable` instead. These runs used the per-user setting as it
+was; the tests never run jabswitch.
+
+**What Windows OCR gets wrong on Swing's 12 px font.**
+- *Scale.* At the default scale 2, OCR drops short words (MRN, GTN, Missing) and reads
+  "Medication 1" as "Medication I". Scale 4 reads every label except "Export PDF", but loses
+  "65 %" on the Haemodynamics page, which scales 2 and 3 both read. The adapter reads at scale
+  4, and looks for a missed value again at 2 and 3 before failing.
+- *Characters.* "OK" reads as `0K`.
+- *Focus ring.* A focused tab or button carries a focus-ring glyph inside the word or line:
+  `Repor•ts`, `Yes • No`. Both buttons of a JOptionPane come back on one OCR line, so a
+  whole-line pattern like `^Yes$` never matches. Buttons are matched as whole words instead.
+- *Painting.* A JOptionPane captured before Java paints it shows whatever is behind it. One run
+  stopped on an "unknown dialog" whose text was a file list from the desktop. The caption is
+  drawn by Windows, so a capture without "CardioSys" in it is treated as not painted yet.
+- *Small buttons.* OCR often misses the small Open button, so the adapter double-clicks the found
+  row, found by its procedure number.
+
+**Two runner bugs the first 9-round F-pass found.** It ended 37 / 4 / 67. Both bugs were in the
+OCR adapter, not winrpa.
+- *A late answer.* A "No procedure found for CP-2026-9999" popup was decided before its button
+  had painted, so the click never happened. It was answered during the next row's search, which
+  marked CP-2026-0001 as not found. That was a silent wrong outcome. The adapter now decides only
+  once it can see the button. `cis_choose()` also counts a "No procedure found" message only if
+  it names the current row.
+- *A modal left open.* In round 4 the JFileChooser's file name read back empty over the
+  clipboard. The row failed as it should, but the dialog stayed open, modal over the main window,
+  and every later row failed behind it. The adapter now closes a leftover Save dialog before
+  search and Home. The read-back now copies up to three times and retypes once before giving up.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -407,5 +479,8 @@ Rscript stress/run_stress.R webview2-uia 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R qt 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R qt-qtdialog 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R dearpygui 9 --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R swing 9 --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R swing-jab 9 --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R swing-jab-off 1 --limit 2 --fast
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

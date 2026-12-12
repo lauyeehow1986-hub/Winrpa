@@ -19,7 +19,10 @@ cis_titles <- c(
   winforms = paste("CardioSys", EM, "WinForms"),
   `winforms-legacy` = paste("CardioSys", EM, "WinForms"),
   `winforms-net10` = paste("CardioSys", EM, "WinForms"),
-  `winforms-noscroll` = paste("CardioSys", EM, "WinForms")
+  `winforms-noscroll` = paste("CardioSys", EM, "WinForms"),
+  swing = paste("CardioSys", EM, "Swing"),
+  `swing-jab` = paste("CardioSys", EM, "Swing"),
+  `swing-jab-off` = paste("CardioSys", EM, "Swing")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
@@ -29,7 +32,9 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    qt = "CardioSys Qt", `qt-qtdialog` = "CardioSys Qt dialog",
                    dearpygui = "CardioSys Dear PyGui", winforms = "CardioSys WinForms",
                    `winforms-legacy` = "CardioSys WinForms legacy", `winforms-net10` = "CardioSys WinForms net10",
-                   `winforms-noscroll` = "CardioSys WinForms no scroll")
+                   `winforms-noscroll` = "CardioSys WinForms no scroll",
+                   swing = "CardioSys Swing no JAB", `swing-jab` = "CardioSys Swing",
+                   `swing-jab-off` = "CardioSys Swing no JAB")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -44,7 +49,7 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", app)
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -62,7 +67,10 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
 # Decide the answer for a warning. Default Yes/OK; "Record not filled" is answered No once
 # when the runner was started with --answer-no-once, to check the app and runner recover.
 cis_choose <- function(ctx, text, buttons) {
-  if (grepl("^No procedure found", text)) ctx$not_found <- TRUE
+  # Only this row's message counts: a late answer to the last row's prompt must not mark
+  # this one not found.
+  if (grepl("^No procedure found", text) &&
+      (!grepl("CP-\\d{4}-\\d{4}", text) || grepl(ctx$proc, text, fixed = TRUE))) ctx$not_found <- TRUE
   want <- if (grepl("^Record not filled", text) && ctx$answer_no_once && !ctx$no_used) {
     ctx$no_used <- TRUE
     ctx$retry_now <- TRUE
@@ -226,6 +234,19 @@ cis_step <- function(ctx, label, action, check, timeout = 10, retries = 2L) {
     on_error = "retry", retries = retries, retry_wait = 0.3,
     window = ctx$main, session = ctx$web, log_dir = ctx$log_dir
   )
+}
+
+# A check that fails outside rpa_step (the F-pass read-back) leaves the same evidence a failed
+# step does: the window as captured, and what OCR read in it. Returns the two paths.
+cis_evidence <- function(ctx, label, words = NULL) {
+  dir.create(ctx$log_dir, recursive = TRUE, showWarnings = FALSE)
+  stem <- file.path(ctx$log_dir, sprintf("%s_%s_%s", ctx$proc, gsub("[^A-Za-z0-9]+", "_", label),
+                                          format(Sys.time(), "%Y%m%d_%H%M%S")))
+  png <- tryCatch(rpa_screenshot(ctx$main, path = paste0(stem, ".bmp")), error = function(e) NA_character_)
+  txt <- paste0(stem, "_ocr.txt")
+  lines <- if (is.null(words)) character() else attr(words, "lines")
+  writeLines(c(sprintf("%s %s: OCR lines", ctx$proc, label), lines), txt, useBytes = TRUE)
+  c(screenshot = png, dump = txt)
 }
 
 # ---- launch and login ----------------------------------------------------------------------

@@ -240,8 +240,11 @@ dpg_adapter <- function(root) {
         Sys.sleep(0.3); forget(ctx)   # a frame late? read once more
         miss <- miss[!vapply(miss, shown, logical(1))]
       }
-      if (length(miss)) stop(sprintf("%s: expected '%s' on screen for %s, not read by OCR",
-                                     step, paste(miss, collapse = "', '"), ctx$proc), call. = FALSE)
+      if (length(miss)) {
+        ev <- cis_evidence(ctx, paste("verify", step), screen(ctx, max_age = 0))
+        stop(sprintf("%s: expected '%s' on screen for %s, not read by OCR (see %s)",
+                     step, paste(miss, collapse = "', '"), ctx$proc, basename(ev[["dump"]])), call. = FALSE)
+      }
       invisible(TRUE)
     }
   )

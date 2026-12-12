@@ -180,6 +180,70 @@ cpp_window_at_point <- function(x, y) {
   .Call(`_winrpa_cpp_window_at_point`, x, y)
 }
 
+cpp_jab_start <- function(dll, timeout) {
+  .Call(`_winrpa_cpp_jab_start`, dll, timeout)
+}
+
+cpp_jab_started <- function() {
+  .Call(`_winrpa_cpp_jab_started`)
+}
+
+cpp_jab_is_java_window <- function(hwnd, timeout) {
+  .Call(`_winrpa_cpp_jab_is_java_window`, hwnd, timeout)
+}
+
+cpp_jab_from_hwnd <- function(hwnd, timeout) {
+  .Call(`_winrpa_cpp_jab_from_hwnd`, hwnd, timeout)
+}
+
+cpp_jab_focused <- function(hwnd, timeout) {
+  .Call(`_winrpa_cpp_jab_focused`, hwnd, timeout)
+}
+
+cpp_jab_info <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_info`, el, timeout)
+}
+
+cpp_jab_child <- function(el, index, timeout) {
+  .Call(`_winrpa_cpp_jab_child`, el, index, timeout)
+}
+
+cpp_jab_parent <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_parent`, el, timeout)
+}
+
+cpp_jab_walk <- function(el, max_depth, max_nodes, max_children, timeout) {
+  .Call(`_winrpa_cpp_jab_walk`, el, max_depth, max_nodes, max_children, timeout)
+}
+
+cpp_jab_do_action <- function(el, action, timeout) {
+  .Call(`_winrpa_cpp_jab_do_action`, el, action, timeout)
+}
+
+cpp_jab_set_text <- function(el, text, timeout) {
+  .Call(`_winrpa_cpp_jab_set_text`, el, text, timeout)
+}
+
+cpp_jab_focus <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_focus`, el, timeout)
+}
+
+cpp_jab_select_child <- function(el, index, clear, timeout) {
+  .Call(`_winrpa_cpp_jab_select_child`, el, index, clear, timeout)
+}
+
+cpp_jab_table_info <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_table_info`, el, timeout)
+}
+
+cpp_jab_table_cell <- function(table, row, column, timeout) {
+  .Call(`_winrpa_cpp_jab_table_cell`, table, row, column, timeout)
+}
+
+cpp_jab_version <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_version`, el, timeout)
+}
+
 cpp_shutdown_runtime <- function() {
   invisible(.Call(`_winrpa_cpp_shutdown_runtime`))
 }
