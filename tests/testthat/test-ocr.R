@@ -85,3 +85,12 @@ test_that("rpa_ocr reads text from an image with the Windows OCR engine", {
   expect_true(m2$y >= 80)
   expect_match(rpa_ocr_text(image = f), "Procedure")
 })
+
+test_that("rpa_find_text searches an earlier OCR result with words =", {
+  w <- fake_words()
+  m <- rpa_find_text("report", words = w, all = TRUE)
+  expect_equal(nrow(m), 2L)
+  expect_equal(nrow(rpa_find_text("report", words = w)), 1L)
+  expect_equal(rpa_find_text("^CP-\\d{4}-\\d{4}$", regex = TRUE, words = w)$text, "CP-2026-0003")
+  expect_error(rpa_find_text("x", words = list()), "rpa_ocr")
+})

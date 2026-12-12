@@ -84,6 +84,9 @@ ocr_words_df <- function(res) {
 #' @param timeout Seconds to keep looking before failing.
 #' @param interval Seconds between attempts while waiting.
 #' @param button,clicks,offset Passed to the click, as in [rpa_click_image()].
+#' @param words For `rpa_find_text()`: a data.frame from `rpa_ocr()` to search
+#'   instead of capturing again (several lookups from one read). `region`,
+#'   `image`, `scale` and `language` are then ignored.
 #' @return `rpa_ocr()` returns a data.frame of words (`text`, `line`, `x`,
 #'   `y`, `width`, `height`, `center_x`, `center_y`) with attributes `lines`
 #'   (the recognised line texts), `language` and `region`.
@@ -223,8 +226,18 @@ rpa_find_text <- function(text,
                           all = FALSE,
                           image = NULL,
                           scale = c(2, 3),
-                          language = NULL) {
+                          language = NULL,
+                          words = NULL) {
   text <- ocr_check_text(text)
+  if (!is.null(words)) {
+    # Search a capture already read with rpa_ocr(): several lookups, one OCR.
+    if (!is.data.frame(words) || !all(c("text", "line", "x", "y", "width", "height") %in% names(words))) {
+      rlang::abort("'words' must be a data.frame returned by rpa_ocr().")
+    }
+    m <- ocr_match(words, text, regex = isTRUE(regex), ignore_case = isTRUE(ignore_case))
+    if (!isTRUE(all) && nrow(m) > 1L) m <- m[1L, , drop = FALSE]
+    return(m)
+  }
   if (!is.numeric(scale) || length(scale) < 1L || anyNA(scale)) {
     rlang::abort("'scale' must be one or more numbers between 1 and 4.")
   }
@@ -324,7 +337,7 @@ rpa_click_text <- function(text,
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' w <- rpa_wait_window("CardioSys")
 #' before <- rpa_screen_signature(w)
-#' rpa_key("{F5}")
+#' rpa_key_chord("f5")
 #' rpa_wait_screen_change(before, timeout = 5)
 rpa_screen_signature <- function(region = NULL, block = 8L) {
   if (!is.numeric(block) || length(block) != 1L || is.na(block) || block < 1) {

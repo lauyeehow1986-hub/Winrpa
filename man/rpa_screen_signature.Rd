@@ -56,7 +56,7 @@ but catch a dialog, a new tab page or a list that scrolled.
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 w <- rpa_wait_window("CardioSys")
 before <- rpa_screen_signature(w)
-rpa_key("{F5}")
+rpa_key_chord("f5")
 rpa_wait_screen_change(before, timeout = 5)
 \dontshow{\}) # examplesIf}
 }

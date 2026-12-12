@@ -20,7 +20,8 @@ rpa_find_text(
   all = FALSE,
   image = NULL,
   scale = c(2, 3),
-  language = NULL
+  language = NULL,
+  words = NULL
 )
 
 rpa_wait_text(
@@ -72,6 +73,10 @@ against whole words or a phrase of consecutive words; with
 
 \item{all}{Return every match instead of only the first (top-to-bottom,
 left-to-right).}
+
+\item{words}{For \code{rpa_find_text()}: a data.frame from \code{rpa_ocr()} to search
+instead of capturing again (several lookups from one read). \code{region},
+\code{image}, \code{scale} and \code{language} are then ignored.}
 
 \item{timeout}{Seconds to keep looking before failing.}
 
