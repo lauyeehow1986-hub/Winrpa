@@ -128,7 +128,7 @@ test_that("rpa_click() scrolls element into view before reading bounding rect an
 
   testthat::local_mocked_bindings(
     rpa_session_check = function(...) invisible(TRUE),
-    cpp_uia_scroll_into_view = function(ptr) {
+    cpp_uia_scroll_into_view = function(ptr, fallback) {
       state$scrolled <- TRUE
       invisible(NULL)
     },
@@ -263,7 +263,7 @@ test_that("rpa_click(method = 'auto') clicks list items instead of invoking them
   testthat::local_mocked_bindings(
     rpa_session_check = function(...) invisible(TRUE),
     cpp_uia_element_info = function(ptr) info,
-    cpp_uia_scroll_into_view = function(ptr) invisible(NULL),
+    cpp_uia_scroll_into_view = function(ptr, fallback) invisible(NULL),
     cpp_uia_invoke = function(ptr, timeout_ms) {
       state$invoked <- state$invoked + 1L
       TRUE
@@ -345,7 +345,7 @@ test_that("rpa_select(method = 'auto') clicks tab items that are on screen", {
     rpa_session_check = function(...) invisible(TRUE),
     cpp_uia_element_info = function(ptr) info,
     cpp_uia_top_window = function(ptr) NULL,
-    cpp_uia_scroll_into_view = function(ptr) invisible(NULL),
+    cpp_uia_scroll_into_view = function(ptr, fallback) invisible(NULL),
     cpp_uia_select = function(ptr, timeout_ms) {
       state$selected <- state$selected + 1L
       TRUE
@@ -367,4 +367,32 @@ test_that("rpa_select(method = 'auto') clicks tab items that are on screen", {
   rpa_select(fake_elem)
   expect_identical(state$selected, 2L)
   expect_null(state$clicked)
+})
+
+test_that("rpa_grid_cell and rpa_grid_info validate their arguments", {
+  expect_error(rpa_grid_cell("grid", 1, 1), "winrpa_element")
+  expect_error(rpa_grid_info(list()), "winrpa_element")
+  fake <- structure(list(ptr = NULL), class = "winrpa_element")
+  expect_error(rpa_grid_cell(fake, 0, 1), "positive whole number")
+  expect_error(rpa_grid_cell(fake, 1.5, 1), "positive whole number")
+  expect_error(rpa_grid_cell(fake, c(1, 2), 1), "positive whole number")
+})
+
+test_that("rpa_scroll_into_view passes fallback through and records the method", {
+  seen <- new.env(parent = emptyenv())
+  fake_elem <- structure(list(ptr = NULL), class = "winrpa_element")
+  testthat::local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_uia_scroll_into_view = function(ptr, fallback) {
+      seen$fallback <- fallback
+      if (fallback) "legacy_select" else "scroll_item"
+    }
+  )
+  res <- rpa_scroll_into_view(fake_elem)
+  expect_true(seen$fallback)
+  expect_identical(attr(res, "scroll_method"), "legacy_select")
+  res <- rpa_scroll_into_view(fake_elem, fallback = FALSE)
+  expect_false(seen$fallback)
+  expect_identical(attr(res, "scroll_method"), "scroll_item")
+  expect_error(rpa_scroll_into_view(fake_elem, fallback = NA), "TRUE or FALSE")
 })

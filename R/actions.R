@@ -76,7 +76,7 @@ rpa_click <- function(target,
 
   scrolled <- tryCatch(
     {
-      cpp_uia_scroll_into_view(target$ptr)
+      cpp_uia_scroll_into_view(target$ptr, FALSE)
       TRUE
     },
     error = function(e) FALSE
@@ -323,10 +323,18 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 #'   (the default) clicks tab items that are on screen and uses the pattern for
 #'   everything else, because a tab change often opens a validation dialog
 #'   and the pattern call does not return until that dialog closes.
+#' @param fallback For `rpa_scroll_into_view()`: when the element has no
+#'   `ScrollItemPattern`, select it through its MSAA `LegacyIAccessiblePattern`
+#'   (`accSelect` with take-focus and take-selection), which makes MSAA-backed
+#'   items such as WinForms `DataGridView` cells scroll themselves into view.
+#'   This moves keyboard focus and the selection to the element, as a click
+#'   would. `FALSE` errors instead.
 #'
 #' @return `rpa_toggle()` returns the updated toggle state (`"off"`, `"on"`,
 #'   `"indeterminate"`, or `"pending"` when the application did not answer in
-#'   time); the other actions invisibly return `target`.
+#'   time); `rpa_scroll_into_view()` invisibly returns `target` with attribute
+#'   `"scroll_method"` (`"scroll_item"` or `"legacy_select"`); the other
+#'   actions invisibly return `target`.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' wins <- rpa_windows()
@@ -393,10 +401,13 @@ rpa_collapse <- function(target) {
 
 #' @rdname rpa_toggle
 #' @export
-rpa_scroll_into_view <- function(target) {
+rpa_scroll_into_view <- function(target, fallback = TRUE) {
   assert_element(target)
+  if (!is.logical(fallback) || length(fallback) != 1L || is.na(fallback)) {
+    stop("'fallback' must be TRUE or FALSE.", call. = FALSE)
+  }
   rpa_session_check()
-  cpp_uia_scroll_into_view(target$ptr)
+  attr(target, "scroll_method") <- cpp_uia_scroll_into_view(target$ptr, fallback)
   invisible(target)
 }
 
@@ -441,6 +452,79 @@ rpa_read_table <- function(target) {
   cols <- lapply(seq_len(ncol_n), function(j) mat[, j])
   names(cols) <- col_names
   as.data.frame(cols, stringsAsFactors = FALSE)
+}
+
+#' Get One Cell of a Large UI Automation Grid
+#'
+#' `rpa_grid_cell()` returns the element for one cell of a grid control,
+#' fetched directly through UIA `GridPattern.GetItem`. A selector search or tree
+#' walk visits every row before it reaches the cell. On a grid with thousands of
+#' rows (a WinForms `DataGridView`, a WPF `DataGrid`) that takes seconds.
+#' `GetItem` asks the grid for that one cell only. Off-screen rows of a
+#' virtualizing grid may have no cell until they are scrolled into view; then
+#' the result is `NULL`.
+#'
+#' A WinForms `DataGridView` on .NET 10 answers `GetItem` for any of 10,000
+#' rows at once. On .NET Framework 4.8 (with or without the legacy
+#' accessibility switches) the same grid returned `NULL` and then the app died
+#' with a `StackOverflowException`; so did a cell-name search scoped to the grid
+#' and a walk over its rows. For a .NET Framework grid, read the app's own
+#' status text or labels instead of its cells, and check the grid's own UIA
+#' support on a test copy before pointing a robot at production.
+#'
+#' `rpa_grid_info()` returns the row and column counts and the column headers
+#' without reading any cells.
+#'
+#' @param target A `winrpa_element` supporting `GridPattern` (the grid itself,
+#'   not a row or cell).
+#' @param row 1-based row number, not counting the header row.
+#' @param column 1-based column number, or a column header name (matched
+#'   exactly against `rpa_grid_info(target)$headers`).
+#'
+#' @return `rpa_grid_cell()` returns a `winrpa_element`, or `NULL` if the grid
+#'   has no such cell. Read it with [rpa_get_value()]; bring it into view with
+#'   [rpa_scroll_into_view()]. `rpa_grid_info()` returns a list with `nrow`,
+#'   `ncol` and `headers`.
+#' @seealso [rpa_read_table()] to read every cell.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' w <- rpa_window("Orders")
+#' grid <- rpa_find(w, control_type = "DataGrid")
+#' rpa_grid_info(grid)$nrow
+#' cell <- rpa_grid_cell(grid, 9973, "Order no.")
+#' rpa_get_value(cell)
+rpa_grid_cell <- function(target, row, column) {
+  assert_element(target)
+  if (!is.numeric(row) || length(row) != 1L || is.na(row) || row < 1 || row != round(row)) {
+    rlang::abort("'row' must be a single positive whole number.")
+  }
+  rpa_session_check()
+  col <- if (is.character(column) && length(column) == 1L && !is.na(column)) {
+    headers <- cpp_uia_grid_info(target$ptr)$headers
+    j <- match(column, headers)
+    if (is.na(j)) {
+      rlang::abort(sprintf(
+        "No column named '%s'. Headers: %s.", column,
+        if (length(headers)) paste0("'", headers, "'", collapse = ", ") else "(none)"
+      ))
+    }
+    j
+  } else if (is.numeric(column) && length(column) == 1L && !is.na(column) &&
+             column >= 1 && column == round(column)) {
+    column
+  } else {
+    rlang::abort("'column' must be a single positive whole number or a header name.")
+  }
+  as_winrpa_element(cpp_uia_grid_cell(target$ptr, as.integer(row) - 1L, as.integer(col) - 1L))
+}
+
+#' @rdname rpa_grid_cell
+#' @export
+rpa_grid_info <- function(target) {
+  assert_element(target)
+  rpa_session_check()
+  info <- cpp_uia_grid_info(target$ptr)
+  list(nrow = as.integer(info$nrow), ncol = as.integer(info$ncol), headers = as.character(info$headers))
 }
 
 #' Move, Click, Scroll, or Query the Desktop Mouse Cursor

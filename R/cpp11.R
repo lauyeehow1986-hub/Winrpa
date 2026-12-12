@@ -324,10 +324,18 @@ cpp_uia_expand_collapse <- function(elem_xptr, expand, timeout_ms) {
   .Call(`_winrpa_cpp_uia_expand_collapse`, elem_xptr, expand, timeout_ms)
 }
 
-cpp_uia_scroll_into_view <- function(elem_xptr) {
-  invisible(.Call(`_winrpa_cpp_uia_scroll_into_view`, elem_xptr))
+cpp_uia_scroll_into_view <- function(elem_xptr, fallback) {
+  .Call(`_winrpa_cpp_uia_scroll_into_view`, elem_xptr, fallback)
 }
 
 cpp_uia_read_table <- function(elem_xptr) {
   .Call(`_winrpa_cpp_uia_read_table`, elem_xptr)
+}
+
+cpp_uia_grid_cell <- function(elem_xptr, row, col) {
+  .Call(`_winrpa_cpp_uia_grid_cell`, elem_xptr, row, col)
+}
+
+cpp_uia_grid_info <- function(elem_xptr) {
+  .Call(`_winrpa_cpp_uia_grid_info`, elem_xptr)
 }

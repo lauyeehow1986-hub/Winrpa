@@ -594,11 +594,10 @@ extern "C" SEXP _winrpa_cpp_uia_expand_collapse(SEXP elem_xptr, SEXP expand, SEX
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_scroll_into_view(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_scroll_into_view(SEXP elem_xptr) {
+std::string cpp_uia_scroll_into_view(SEXP elem_xptr, bool fallback);
+extern "C" SEXP _winrpa_cpp_uia_scroll_into_view(SEXP elem_xptr, SEXP fallback) {
   BEGIN_CPP11
-    cpp_uia_scroll_into_view(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_scroll_into_view(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(fallback)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -606,6 +605,20 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr);
 extern "C" SEXP _winrpa_cpp_uia_read_table(SEXP elem_xptr) {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_uia_read_table(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+  END_CPP11
+}
+// uia_engine.cpp
+SEXP cpp_uia_grid_cell(SEXP elem_xptr, int row, int col);
+extern "C" SEXP _winrpa_cpp_uia_grid_cell(SEXP elem_xptr, SEXP row, SEXP col) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_grid_cell(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(row), cpp11::as_cpp<cpp11::decay_t<int>>(col)));
+  END_CPP11
+}
+// uia_engine.cpp
+cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr);
+extern "C" SEXP _winrpa_cpp_uia_grid_info(SEXP elem_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_grid_info(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
   END_CPP11
 }
 
@@ -681,10 +694,12 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_find_elements",             (DL_FUNC) &_winrpa_cpp_uia_find_elements,             9},
     {"_winrpa_cpp_uia_find_window",               (DL_FUNC) &_winrpa_cpp_uia_find_window,               4},
     {"_winrpa_cpp_uia_get_value",                 (DL_FUNC) &_winrpa_cpp_uia_get_value,                 1},
+    {"_winrpa_cpp_uia_grid_cell",                 (DL_FUNC) &_winrpa_cpp_uia_grid_cell,                 3},
+    {"_winrpa_cpp_uia_grid_info",                 (DL_FUNC) &_winrpa_cpp_uia_grid_info,                 1},
     {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    2},
     {"_winrpa_cpp_uia_list_windows",              (DL_FUNC) &_winrpa_cpp_uia_list_windows,              0},
     {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                1},
-    {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          1},
+    {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          2},
     {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    2},
     {"_winrpa_cpp_uia_set_focus",                 (DL_FUNC) &_winrpa_cpp_uia_set_focus,                 1},
     {"_winrpa_cpp_uia_set_value",                 (DL_FUNC) &_winrpa_cpp_uia_set_value,                 2},

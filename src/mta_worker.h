@@ -21,6 +21,7 @@
 
 #include <windows.h>
 #include <uiautomation.h>
+#include <oleacc.h>
 #include <condition_variable>
 #include <functional>
 #include <future>

@@ -1555,29 +1555,46 @@ bool cpp_uia_expand_collapse(SEXP elem_xptr, bool expand, int timeout_ms) {
 #endif
 }
 
+// Returns how the element was scrolled: "scroll_item" (ScrollItemPattern) or "legacy_select"
+// (MSAA accSelect with TAKEFOCUS | TAKESELECTION through LegacyIAccessiblePattern, used when the
+// element has no ScrollItemPattern and `fallback` is true). MSAA-backed items such as WinForms
+// DataGridView cells make themselves current on accSelect, which scrolls them into view, but it
+// also moves focus and selection to them.
 [[cpp11::register]]
-void cpp_uia_scroll_into_view(SEXP elem_xptr) {
+std::string cpp_uia_scroll_into_view(SEXP elem_xptr, bool fallback) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
-  struct OpRes { bool ok = false; std::string error; };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> OpRes {
+  struct OpRes { bool ok = false; std::string out; };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, fallback](IUIAutomation*) -> OpRes {
     winrpa::ComPtr<IUIAutomationScrollItemPattern> pat;
     HRESULT hr = el_raw->GetCurrentPatternAs(
         UIA_ScrollItemPatternId, IID_IUIAutomationScrollItemPattern,
         reinterpret_cast<void**>(pat.put()));
-    if (FAILED(hr) || !pat) {
-      return {false, "Element does not support UIA ScrollItemPattern."};
+    if (SUCCEEDED(hr) && pat) {
+      hr = pat->ScrollIntoView();
+      if (FAILED(hr)) return {false, "ScrollItemPattern::ScrollIntoView() failed."};
+      return {true, "scroll_item"};
     }
-    hr = pat->ScrollIntoView();
+    if (!fallback) return {false, "Element does not support UIA ScrollItemPattern."};
+    winrpa::ComPtr<IUIAutomationLegacyIAccessiblePattern> leg;
+    hr = el_raw->GetCurrentPatternAs(
+        UIA_LegacyIAccessiblePatternId, IID_IUIAutomationLegacyIAccessiblePattern,
+        reinterpret_cast<void**>(leg.put()));
+    if (FAILED(hr) || !leg) {
+      return {false, "Element supports neither UIA ScrollItemPattern nor LegacyIAccessiblePattern."};
+    }
+    hr = leg->Select(SELFLAG_TAKEFOCUS | SELFLAG_TAKESELECTION);
     if (FAILED(hr)) {
-      return {false, "ScrollItemPattern::ScrollIntoView() failed."};
+      return {false, "Element has no ScrollItemPattern and LegacyIAccessible Select() failed."};
     }
-    return {true, ""};
+    return {true, "legacy_select"};
   });
-  if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  if (!res.ok) cpp11::stop("%s", res.out.c_str());
+  return res.out;
 #else
-  (void)elem_xptr;
+  (void)elem_xptr; (void)fallback;
   winrpa::require_windows_or_stop("cpp_uia_scroll_into_view()");
+  return "";
 #endif
 }
 
@@ -1691,6 +1708,126 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr) {
 #else
   (void)elem_xptr;
   winrpa::require_windows_or_stop("cpp_uia_read_table()");
+  return cpp11::writable::list();
+#endif
+}
+
+// One cell of a GridPattern element, fetched directly with GridPattern::GetItem. Unlike a find
+// or a tree walk, this never visits the other rows, so it stays fast (and safe) on grids with
+// thousands of rows. row and col are 0-based. Returns NULL when the grid has no such cell.
+[[cpp11::register]]
+SEXP cpp_uia_grid_cell(SEXP elem_xptr, int row, int col) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  struct CellRes {
+    bool ok = false;
+    std::string error;
+    IUIAutomationElement* cell = nullptr;
+  };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, row, col](IUIAutomation*) -> CellRes {
+    CellRes out;
+    winrpa::ComPtr<IUIAutomationGridPattern> grid;
+    HRESULT hr = el_raw->GetCurrentPatternAs(
+        UIA_GridPatternId, IID_IUIAutomationGridPattern,
+        reinterpret_cast<void**>(grid.put()));
+    if (FAILED(hr) || !grid) {
+      out.error = "Element does not support UIA GridPattern.";
+      return out;
+    }
+    int rows = 0;
+    int cols = 0;
+    grid->get_CurrentRowCount(&rows);
+    grid->get_CurrentColumnCount(&cols);
+    out.ok = true;
+    if (row < 0 || col < 0 || row >= rows || col >= cols) {
+      return out;
+    }
+    winrpa::ComPtr<IUIAutomationElement> cell;
+    if (SUCCEEDED(grid->GetItem(row, col, cell.put())) && cell) {
+      out.cell = cell.detach();
+    }
+    return out;
+  });
+  if (!res.ok) {
+    cpp11::stop("%s", res.error.c_str());
+  }
+  if (res.cell == nullptr) {
+    return R_NilValue;
+  }
+  return winrpa::wrap_single_element(res.cell);
+#else
+  (void)elem_xptr;
+  (void)row;
+  (void)col;
+  winrpa::require_windows_or_stop("cpp_uia_grid_cell()");
+  return R_NilValue;
+#endif
+}
+
+// Row and column counts and column headers of a GridPattern element, without reading cells.
+[[cpp11::register]]
+cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  struct InfoRes {
+    bool ok = false;
+    std::string error;
+    int nrow = 0;
+    int ncol = 0;
+    std::vector<std::string> headers;
+  };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> InfoRes {
+    InfoRes out;
+    winrpa::ComPtr<IUIAutomationGridPattern> grid;
+    HRESULT hr = el_raw->GetCurrentPatternAs(
+        UIA_GridPatternId, IID_IUIAutomationGridPattern,
+        reinterpret_cast<void**>(grid.put()));
+    if (FAILED(hr) || !grid) {
+      out.error = "Element does not support UIA GridPattern.";
+      return out;
+    }
+    grid->get_CurrentRowCount(&out.nrow);
+    grid->get_CurrentColumnCount(&out.ncol);
+    winrpa::ComPtr<IUIAutomationTablePattern> tbl;
+    if (SUCCEEDED(el_raw->GetCurrentPatternAs(
+            UIA_TablePatternId, IID_IUIAutomationTablePattern,
+            reinterpret_cast<void**>(tbl.put()))) &&
+        tbl) {
+      winrpa::ComPtr<IUIAutomationElementArray> hdr_arr;
+      if (SUCCEEDED(tbl->GetCurrentColumnHeaders(hdr_arr.put())) && hdr_arr) {
+        int hlen = 0;
+        hdr_arr->get_Length(&hlen);
+        for (int c = 0; c < hlen; ++c) {
+          winrpa::ComPtr<IUIAutomationElement> hel;
+          std::string h;
+          if (SUCCEEDED(hdr_arr->GetElement(c, hel.put())) && hel) {
+            winrpa::BstrGuard b;
+            hel->get_CurrentName(b.put());
+            h = winrpa::bstr_to_utf8(b.get());
+          }
+          out.headers.push_back(std::move(h));
+        }
+      }
+    }
+    out.ok = true;
+    return out;
+  });
+  if (!res.ok) {
+    cpp11::stop("%s", res.error.c_str());
+  }
+  cpp11::writable::strings r_headers(static_cast<R_xlen_t>(res.headers.size()));
+  for (std::size_t i = 0; i < res.headers.size(); ++i) {
+    r_headers[static_cast<R_xlen_t>(i)] = res.headers[i];
+  }
+  using namespace cpp11::literals;
+  return cpp11::writable::list({
+      "nrow"_nm = res.nrow,
+      "ncol"_nm = res.ncol,
+      "headers"_nm = r_headers
+  });
+#else
+  (void)elem_xptr;
+  winrpa::require_windows_or_stop("cpp_uia_grid_info()");
   return cpp11::writable::list();
 #endif
 }

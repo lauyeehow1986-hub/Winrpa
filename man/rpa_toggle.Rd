@@ -16,7 +16,7 @@ rpa_expand(target)
 
 rpa_collapse(target)
 
-rpa_scroll_into_view(target)
+rpa_scroll_into_view(target, fallback = TRUE)
 }
 \arguments{
 \item{target}{A \code{winrpa_element} object.}
@@ -26,11 +26,20 @@ rpa_scroll_into_view(target)
 (the default) clicks tab items that are on screen and uses the pattern for
 everything else, because a tab change often opens a validation dialog
 and the pattern call does not return until that dialog closes.}
+
+\item{fallback}{For \code{rpa_scroll_into_view()}: when the element has no
+\code{ScrollItemPattern}, select it through its MSAA \code{LegacyIAccessiblePattern}
+(\code{accSelect} with take-focus and take-selection), which makes MSAA-backed
+items such as WinForms \code{DataGridView} cells scroll themselves into view.
+This moves keyboard focus and the selection to the element, as a click
+would. \code{FALSE} errors instead.}
 }
 \value{
 \code{rpa_toggle()} returns the updated toggle state (\code{"off"}, \code{"on"},
 \code{"indeterminate"}, or \code{"pending"} when the application did not answer in
-time); the other actions invisibly return \code{target}.
+time); \code{rpa_scroll_into_view()} invisibly returns \code{target} with attribute
+\code{"scroll_method"} (\code{"scroll_item"} or \code{"legacy_select"}); the other
+actions invisibly return \code{target}.
 }
 \description{
 These use UI Automation patterns, which work on background windows. Each
