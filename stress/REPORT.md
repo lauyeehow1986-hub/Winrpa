@@ -52,6 +52,28 @@ full run should end with 11 ok and 1 not found.
 | chaos 0.4, seed 31, 2 rounds | Qt 6 Widgets, QFileDialog | 22 / 2 / 0 | 92 (incl. 22 "replace?") | 0 | 0 | 22 | 3.0 |
 <!-- RESULTS -->
 
+### S-pass: 9 rounds per build
+
+The S-pass bar (see `reports/Uncovered Windows app types for winrpa.md`) asks for about 100 found
+rows with no failure: with 0 failures in n rows, the 95% upper bound on the failure rate is about
+3/n. It also asks for 0 log mismatches, every PDF valid, and no step retried more than once.
+`run_stress.R all 9 --fast --chaos 0.4 --seed 21`; chaos 0.4 means about 4 in 10 tab changes
+and exports raise the session warning.
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Win32 | 99 / 9 / 0 | 417 | 0 | 0 | 99 | 4.1 / 5.4 | pass, failure rate < 3.0% |
+| Lazarus | 99 / 9 / 0 | 421 | 0 | 0 | 99 | 4.3 / 5.3 | pass, < 3.0% |
+| Electron (CDP+UIA) | 99 / 9 / 0 | 408 | 0 | 0 | 99 | 4.1 / 6.7 | pass, < 3.0% |
+| WPF | 99 / 9 / 0 | 409 | 0 | 0 | 99 | 10.6 / 23.8 | pass, < 3.0% |
+| WebView2 (CDP+UIA) | 99 / 9 / 0 | 409 | 0 | 0 | 99 | 3.8 / 5.2 | pass, < 3.0% |
+| Qt 6 Widgets | 99 / 9 / 0 | 417 | 0 | 0 | 99 | 7.0 / 9.8 | pass, < 3.0% |
+
+The first WebView2 run stopped in round 9, after 96 rows (88 ok, 8 not found, 0 failed). A
+console window from another program opened over the next click point. winrpa's covered-click
+check refused to click through it and stopped the run, as designed (item 9 below). Run again on
+its own with the same seed, WebView2 passed (the row above).
+
 The WPF rows above were run before winrpa fixes 10 and 11. Rerun on the committed build with the
 same seed, they came out the same: 22 / 2 / 0 at both chaos levels, 73 and 80 dialogs, 0 retries,
 0 log mismatches, 22 valid PDFs each. The rows took about twice as long (12.0 and 12.4 s), but a
