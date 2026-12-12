@@ -26,7 +26,9 @@ cis_titles <- c(
   `wpf-20k` = paste("CardioSys", EM, "WPF"),
   `wpf-20k-group` = paste("CardioSys", EM, "WPF"),
   `wpf-20k-typenames` = paste("CardioSys", EM, "WPF"),
-  `wpf-20k-novirt` = paste("CardioSys", EM, "WPF")
+  `wpf-20k-novirt` = paste("CardioSys", EM, "WPF"),
+  mshtml = paste("CardioSys", EM, "MSHTML"),
+  hta = paste("CardioSys", EM, "HTA")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
@@ -41,7 +43,8 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    `swing-jab-off` = "CardioSys Swing no JAB",
                    `wpf-20k` = "CardioSys WPF 20k", `wpf-20k-group` = "CardioSys WPF 20k grouped",
                    `wpf-20k-typenames` = "CardioSys WPF 20k type names",
-                   `wpf-20k-novirt` = "CardioSys WPF 20k no virtualization")
+                   `wpf-20k-novirt` = "CardioSys WPF 20k no virtualization",
+                   mshtml = "CardioSys MSHTML", hta = "CardioSys HTA")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -87,6 +90,8 @@ cis_choose <- function(ctx, text, buttons) {
   } else {
     "OK"
   }
+  # confirm() in MSHTML has OK and Cancel only: its No is Cancel.
+  if (identical(want, "No") && !"No" %in% buttons && "Cancel" %in% buttons) want <- "Cancel"
   if (!want %in% buttons && length(buttons)) want <- buttons[[1]]
   want
 }

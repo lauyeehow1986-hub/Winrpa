@@ -45,7 +45,9 @@ $apps = @(
   @{ Name = 'CardioSys WPF 20k grouped'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--group') + $common; Dir = "$root\wpf" },
   @{ Name = 'CardioSys WPF 20k type names'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000') + $common; Dir = "$root\wpf" },
   @{ Name = 'CardioSys WPF 20k no virtualization'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--no-virtualize') + $common; Dir = "$root\wpf" },
-  @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" }
+  @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" },
+  @{ Name = 'CardioSys MSHTML'; Exe = "$root\mshtml\winforms\bin\Release\net48\CardioSysMshtml.exe"; Args = $common; Dir = "$root\mshtml\winforms" },
+  @{ Name = 'CardioSys HTA'; Exe = "$env:SystemRoot\System32\mshta.exe"; Args = @("`"$root\mshtml\page\cardiosys.hta`"") + $common; Dir = "$root\mshtml\page" }
 )
 
 $shell = New-Object -ComObject WScript.Shell

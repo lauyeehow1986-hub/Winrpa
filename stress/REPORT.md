@@ -560,6 +560,52 @@ right row. On the grouped build 1 of 9 probes also raised an error: `rpa_click()
 click because another window covered the point (item 9 below). No probe on any build clicked a
 wrong row.
 
+### MSHTML: Internet Explorer's engine in a WinForms host and in an HTA
+MSHTML (Trident) was task 6. Internet Explorer is gone from Windows 11, but its engine is still
+there and still runs line-of-business apps: WinForms and VB6 programs built on the WebBrowser
+control, and HTML Applications run by `mshta.exe`. One page ([mshtml/page/](mshtml/page/app.js),
+ES5 only) runs in two hosts:
+
+- **MSHTML** ([mshtml/winforms/](mshtml/winforms/Program.cs)) is a .NET Framework 4.8 WinForms
+  window around the WebBrowser control. The host gives the page `window.external` for login, data
+  and the event log, plus its own MessageBox and SaveFileDialog.
+- **HTA** ([cardiosys.hta](mshtml/page/cardiosys.hta)) is the same page under `mshta.exe`, with no
+  program of its own. `hta.js` does the host's work over ActiveX. "Save report as" is a dialog
+  inside the page with a path box, because an HTA has no file dialog. Replacing a file asks with
+  `confirm()`.
+
+What UIA sees is close to WebView2. The page is an `Internet Explorer_Server` pane, and DOM ids
+come through as AutomationIds, so `#user`, `#proc-input` and `#open-btn` work as selectors. Result
+cells are DataItems named by their text, and `role="tab"` buttons are TabItems. Elements with the
+`hidden` attribute drop out of the tree, so "is it shown" is just "can it be found".
+
+There are three kinds of dialog:
+- `alert()` and `confirm()` are ordinary `#32770` boxes ("Message from webpage" in the WinForms
+  host, the window title in the HTA) with a Static text and OK/Cancel. The runner answers them like
+  any native box.
+- `confirm()` has no No button, so the runner now maps a No answer to Cancel.
+- The in-page "Unsigned report" modal (`role="dialog"`) is answered through its buttons.
+
+The adapter ([R/mshtml.R](R/mshtml.R)) is about 130 lines, and the two hosts differ only in
+`save_as`. Neither needed a change in winrpa.
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| MSHTML (WebBrowser in WinForms, .NET 4.8) | 99 / 9 / 0 | 312 | 1 | 0 | 99 | 4.5 / 5.9 | pass, < 3.0% |
+| HTA (`mshta.exe`) | 99 / 9 / 0 | 311 | 1 | 0 | 99 | 3.7 / 4.7 | pass, < 3.0% |
+
+Both runs used `9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once`. The one retried step
+in each is the planned No (here Cancel) to the first "Record not filled" warning. Each run
+answered 27 in-page modals, about 100 session warnings, and 89 "already exists" prompts.
+
+**One build trap: an HTA must not ask for IE=edge.** With `X-UA-Compatible: IE=edge`, the first
+HTA launch stopped on a "Script Error" box: "Unable to get property 'match' of undefined or null
+reference". From IE10 mode on, `mshta` ignores the `<hta:application>` element, so
+`cisapp.commandLine` was undefined. The page now asks for `IE=9`, as HTAs in the wild usually do.
+The modal also centres with `margin: auto`, because IE9 mode has no flexbox. The WinForms host is
+not affected: its page, `index.html`, keeps `IE=edge`, which selects IE11 mode without any registry
+setting.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -641,5 +687,7 @@ Rscript stress/run_stress.R wpf-20k 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wpf-20k-typenames 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wpf-20k-group 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wpf-20k-novirt 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R mshtml 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
+Rscript stress/run_stress.R hta 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
