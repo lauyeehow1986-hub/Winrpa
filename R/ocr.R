@@ -58,7 +58,10 @@ ocr_words_df <- function(res) {
 #'
 #' Small UI fonts read much better upscaled, so the capture is enlarged by
 #' `scale` (default 2) before recognition; coordinates are always returned in
-#' screen pixels (or image pixels with `image =`). OCR is slower than UI
+#' screen pixels (or image pixels with `image =`). A region under 48 pixels
+#' high or wide (one grid row, a status bar) is also given a margin in its own
+#' background colour, because the engine returns nothing for very thin images
+#' and misreads text that touches the edge. OCR is slower than UI
 #' Automation (typically 50--300 ms for a window) and can misread look-alike
 #' characters (`0`/`O`, `1`/`l`), so prefer UI Automation selectors when
 #' they work, keep the region small, and verify what you typed by reading it

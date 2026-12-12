@@ -28,6 +28,7 @@
 #include <cstring>
 #include <algorithm>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #ifdef _WIN32
@@ -41,9 +42,13 @@
 namespace winrpa {
 namespace ocr {
 
-namespace {
-
 // ---- WinRT ABI declarations (layout per the Windows SDK IDL) -----------------------------
+//
+// Keep these in a named namespace: not an anonymous one, and not inside a function. The objects
+// are implemented in Windows DLLs, but for a type that is local to this file GCC assumes it can
+// see every implementation. It finds none, so at -O2 it turns the calls into traps and R crashes
+// (a -O0 development build works, which hides the problem).
+namespace abi {
 
 struct WRect {
   float X, Y, Width, Height;
@@ -76,6 +81,12 @@ struct IVectorViewAbi : public IInspectable {
 const IID kIID_ILanguageFactory = {0x9B0252AC, 0x0C27, 0x44F8, {0xB7, 0x92, 0x97, 0x93, 0xFB, 0x66, 0xC6, 0x3E}};
 struct ILanguageFactoryAbi : public IInspectable {
   virtual HRESULT STDMETHODCALLTYPE CreateLanguage(HSTRING tag, IInspectable** language) = 0;
+};
+
+// Windows.Globalization.ILanguage {EA79A752-F7C2-4265-B1BD-C4DEC4E4F080}; only its first method.
+const IID kIID_ILanguage = {0xEA79A752, 0xF7C2, 0x4265, {0xB1, 0xBD, 0xC4, 0xDE, 0xC4, 0xE4, 0xF0, 0x80}};
+struct ILanguageAbi : public IInspectable {
+  virtual HRESULT STDMETHODCALLTYPE get_LanguageTag(HSTRING* value) = 0;
 };
 
 // Windows.Media.Ocr.IOcrEngineStatics {5BFFA85A-3384-3540-9940-699120D428A8}
@@ -126,6 +137,12 @@ const CLSID kCLSID_SoftwareBitmapNativeFactory = {0x84E65691, 0x8602, 0x4A84, {0
 struct ISoftwareBitmapNativeFactoryAbi : public IInspectable {
   virtual HRESULT STDMETHODCALLTYPE CreateFromWICBitmap(IWICBitmap* data, BOOL forceReadOnly, REFIID riid, void** ppv) = 0;
 };
+
+}  // namespace abi
+
+using namespace abi;
+
+namespace {
 
 // ---- helpers ------------------------------------------------------------------------------
 
@@ -228,12 +245,6 @@ bool recognize(int w, int h, const std::vector<std::uint8_t>& bgra, double scale
   {
     winrpa::ComPtr<IInspectable> li;
     if (SUCCEEDED(engine->get_RecognizerLanguage(li.put())) && li) {
-      // ILanguage::get_LanguageTag is the first method after IInspectable.
-      struct ILanguageAbi : public IInspectable {
-        virtual HRESULT STDMETHODCALLTYPE get_LanguageTag(HSTRING* value) = 0;
-      };
-      // {EA79A752-F7C2-4265-B1BD-C4DEC4E4F080}
-      const IID kIID_ILanguage = {0xEA79A752, 0xF7C2, 0x4265, {0xB1, 0xBD, 0xC4, 0xDE, 0xC4, 0xE4, 0xF0, 0x80}};
       winrpa::ComPtr<ILanguageAbi> lang;
       if (qi(li.get(), kIID_ILanguage, lang)) {
         HString tag;
@@ -333,6 +344,45 @@ bool recognize(int w, int h, const std::vector<std::uint8_t>& bgra, double scale
   return true;
 }
 
+// A thin region (one grid row or cell, a status bar) gets a margin in its own background colour
+// before recognition. The engine returns nothing for an image under 40 pixels high, with no
+// error, and it misreads or drops letters that touch the edge of the image.
+const int kThinSide = 48;
+const int kMargin = 16;
+
+bool recognize_region(int w, int h, const std::vector<std::uint8_t>& bgra, double scale, int interp,
+                      const std::string& language, Result& out, std::string& err) {
+  if (std::min(w, h) >= kThinSide || w <= 0 || h <= 0) {
+    return recognize(w, h, bgra, scale, interp, language, out, err);
+  }
+  auto pixel = [&](int x, int y) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, &bgra[(static_cast<std::size_t>(y) * w + x) * 4U], 4U);
+    return v | 0xFF000000U;
+  };
+  // Background = the commonest colour around the region's border.
+  std::unordered_map<std::uint32_t, int> seen;
+  std::uint32_t bg = pixel(0, 0);
+  int best = 0;
+  auto count = [&](std::uint32_t v) {
+    const int n = ++seen[v];
+    if (n > best) { best = n; bg = v; }
+  };
+  for (int x = 0; x < w; ++x) { count(pixel(x, 0)); count(pixel(x, h - 1)); }
+  for (int y = 0; y < h; ++y) { count(pixel(0, y)); count(pixel(w - 1, y)); }
+
+  const int pw = w + 2 * kMargin, ph = h + 2 * kMargin;
+  std::vector<std::uint8_t> padded(static_cast<std::size_t>(pw) * ph * 4U);
+  for (std::size_t i = 0; i < padded.size(); i += 4U) std::memcpy(&padded[i], &bg, 4U);
+  for (int y = 0; y < h; ++y) {
+    std::memcpy(&padded[(static_cast<std::size_t>(y + kMargin) * pw + kMargin) * 4U],
+                &bgra[static_cast<std::size_t>(y) * w * 4U], static_cast<std::size_t>(w) * 4U);
+  }
+  if (!recognize(pw, ph, padded, scale, interp, language, out, err)) return false;
+  for (Word& wd : out.words) { wd.x -= kMargin; wd.y -= kMargin; }
+  return true;
+}
+
 bool load_bgra(const std::string& path, int& w, int& h, std::vector<std::uint8_t>& bgra, std::string& err) {
   winrpa::ComPtr<IWICImagingFactory> wic;
   HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -383,7 +433,7 @@ cpp11::writable::list cpp_ocr(std::string image_path, cpp11::integers region, do
       cpp11::stop("Cannot capture the screen: %s.", err.c_str());
     }
     ok = winrpa::MtaComWorker::instance().submit([&](IUIAutomation*) {
-      return winrpa::ocr::recognize(rw, rh, bgra, scale, interp, language, out, err);
+      return winrpa::ocr::recognize_region(rw, rh, bgra, scale, interp, language, out, err);
     });
   } else {
     ok = winrpa::MtaComWorker::instance().submit([&](IUIAutomation*) {
@@ -405,7 +455,7 @@ cpp11::writable::list cpp_ocr(std::string image_path, cpp11::integers region, do
         bgra.swap(full);
         rx = 0; ry = 0; rw = w; rh = h;
       }
-      return winrpa::ocr::recognize(rw, rh, bgra, scale, interp, language, out, err);
+      return winrpa::ocr::recognize_region(rw, rh, bgra, scale, interp, language, out, err);
     });
   }
   if (!ok) {

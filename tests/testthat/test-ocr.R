@@ -86,6 +86,31 @@ test_that("rpa_ocr reads text from an image with the Windows OCR engine", {
   expect_match(rpa_ocr_text(image = f), "Procedure")
 })
 
+test_that("rpa_ocr reads a thin region and keeps its coordinates", {
+  skip_on_cran()
+  skip_if_not(.Platform$OS.type == "windows")
+  f <- tempfile(fileext = ".png")
+  on.exit(unlink(f), add = TRUE)
+  # One grid row: 22 pixels high, with the text starting 4 pixels from the left edge.
+  grDevices::png(f, width = 420, height = 22, res = 96, bg = "#0078D7")
+  graphics::par(mar = c(0, 0, 0, 0), xaxs = "i", yaxs = "i")
+  graphics::plot.new()
+  graphics::text(4 / 420, 0.5, "Synthetic Patient", adj = 0, cex = 1, col = "white")
+  graphics::text(260 / 420, 0.5, "Coronary angiogram", adj = 0, cex = 1, col = "white")
+  grDevices::dev.off()
+
+  words <- tryCatch(rpa_ocr(image = f), error = function(e) {
+    if (grepl("language pack|Activating", conditionMessage(e))) skip(conditionMessage(e))
+    stop(e)
+  })
+  expect_setequal(words$text, c("Synthetic", "Patient", "Coronary", "angiogram"))
+  # The margin added for the engine is taken off again.
+  first <- words[words$text == "Synthetic", ]
+  expect_true(abs(first$x - 4) <= 3)
+  expect_true(first$y >= 0 && first$y + first$height <= 22)
+  expect_true(abs(words$x[words$text == "Coronary"] - 260) <= 3)
+})
+
 test_that("ocr_match joins words that OCR split inside a word", {
   w <- data.frame(
     text = c("Haemodynami", "cs", "Medi", "cati", "ons", "Cardi", "ac", "output", "Record", "open:"),
