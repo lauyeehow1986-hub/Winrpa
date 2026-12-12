@@ -527,18 +527,53 @@ class App:
 
 # ---------------------------------------------------------------- theme, icon, main
 
+GOLD = (242, 191, 51)
+DOOR = (89, 51, 26)
+
+
+def icon_pixel(x, y):
+    """The 24x24 house: gold roof and walls, a brown door, transparent elsewhere."""
+    roof = y < 11 and abs(x - 11.5) <= y + 0.5
+    body = 11 <= y <= 21 and 5 <= x <= 18
+    door = 15 <= y <= 21 and 10 <= x <= 13
+    if door:
+        return DOOR
+    if roof or body:
+        return GOLD
+    return None
+
+
+def write_png(path, w, h, rgb_rows):
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(v for px in row for v in px) for row in rgb_rows)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+           chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    with open(path, "wb") as f:
+        f.write(png)
+
+
 def home_texture():
     n = 24
     px = []
     for y in range(n):
         for x in range(n):
-            roof = y < 11 and abs(x - 11.5) <= y + 0.5
-            body = 11 <= y <= 21 and 5 <= x <= 18
-            door = 15 <= y <= 21 and 10 <= x <= 13
-            on = (roof or body) and not door
-            px += [0.95, 0.75, 0.2, 1.0] if on else [0.0, 0.0, 0.0, 0.0]
+            c = icon_pixel(x, y)
+            px += [c[0] / 255, c[1] / 255, c[2] / 255, 1.0] if c else [0.0, 0.0, 0.0, 0.0]
     with dpg.texture_registry():
         dpg.add_static_texture(n, n, px, tag="home_icon")
+    # Template for image search: the part of the icon with no background showing through
+    # (rows 5-21, columns 7-16), so it matches in both themes.
+    tpl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "home_icon.png")
+    if not os.path.exists(tpl):
+        try:
+            write_png(tpl, 10, 17, [[icon_pixel(x, y) for x in range(7, 17)] for y in range(5, 22)])
+        except OSError:
+            pass
 
 
 def light_theme():

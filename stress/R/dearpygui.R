@@ -1,0 +1,198 @@
+# CardioSys Dear PyGui. Dear PyGui (Dear ImGui on the GPU) draws everything inside one GLFW
+# window: UI Automation sees a single pane with no children, so there is nothing to find by
+# selector. This adapter works the way a person does, from what is on the screen:
+#   - Text is found and read with winrpa's OCR (rpa_ocr / rpa_find_text, Windows' own engine).
+#     One OCR read of the window per poll is shared by the dialog check and the step check
+#     (rpa_find_text(words = ...)), so polling stays cheap.
+#   - Inputs are clicked by their hint text or by their label plus an offset, then typed into
+#     with unicode keystrokes; what was typed is read back with Ctrl+A, Ctrl+C.
+#   - Warnings are drawn popups at random positions: recognised by their text, answered by
+#     clicking the button word found under it.
+#   - Home is an icon-only image button: found by image template (dearpygui/home_icon.png, which
+#     the app writes; only icon pixels, so it matches in the dark and light themes).
+#   - After each step, values on screen are checked against data/procedures.csv (ad$verify),
+#     since there is no UIA readback to trust instead.
+
+dpg_adapter <- function(root) {
+  procs <- utils::read.csv(file.path(root, "data", "procedures.csv"), colClasses = "character")
+  icon <- file.path(root, "dearpygui", "home_icon.png")
+  prompts <- c("No procedure found", "Record not filled", "Unsigned report",
+               "Session will expire", "Invalid user name", "already exists")
+  yes_no <- "Record not filled|Unsigned report|already exists"
+
+  win <- function(ctx) if (!is.null(ctx$main)) ctx$main else ctx$signin
+  # One OCR read of the window, reused for max_age seconds.
+  screen <- function(ctx, max_age = 0.3) {
+    if (!is.null(ctx$ocr_t) && secs(ctx$ocr_t) < max_age) return(ctx$ocr)
+    t0 <- Sys.time()
+    ctx$ocr <- rpa_ocr(win(ctx), scale = 2)
+    ctx$ocr_t <- Sys.time()
+    ctx$ocr_ms <- c(ctx$ocr_ms, 1000 * secs(t0))
+    ctx$ocr
+  }
+  forget <- function(ctx) ctx$ocr_t <- NULL
+  find <- function(ctx, text, regex = FALSE, max_age = 0.3)
+    rpa_find_text(text, regex = regex, all = TRUE, words = screen(ctx, max_age))
+  seen <- function(ctx, text, regex = FALSE) nrow(find(ctx, text, regex)) > 0L
+  wait_word <- function(ctx, text, regex = FALSE, timeout = 5) {
+    m <- NULL
+    rpa_wait_for(function() {
+      m <<- find(ctx, text, regex, max_age = 0)
+      if (nrow(m)) TRUE else NULL
+    }, timeout = timeout, interval = 0.05, label = sprintf("'%s' on screen", text))
+    m
+  }
+  click_word <- function(ctx, text, regex = FALSE, dx = 0, dy = 0, timeout = 5) {
+    m <- wait_word(ctx, text, regex, timeout)[1L, ]
+    rpa_mouse_click(m$center_x + dx, m$center_y + dy)
+    forget(ctx)
+    invisible(m)
+  }
+
+  # Click into an input, replace its text, and (unless secret) read it back.
+  fill <- function(ctx, x, y, text, secret = FALSE) {
+    rpa_mouse_click(x, y)
+    Sys.sleep(0.05)
+    rpa_key_chord(c("ctrl", "a"))
+    rpa_type(win(ctx), text, mode = "unicode", secret = secret)
+    forget(ctx)
+    if (secret) return(invisible(TRUE))
+    got <- rpa_with_clipboard({
+      rpa_clipboard_set("")
+      rpa_key_chord(c("ctrl", "a"))
+      rpa_key_chord(c("ctrl", "c"))
+      tryCatch(rpa_wait_for(function() { v <- rpa_clipboard_get(); if (nzchar(v)) v else NULL },
+                            timeout = 2, interval = 0.05, label = "copied text"),
+               error = function(e) "")
+    })
+    rpa_key_chord("end")
+    if (!identical(got, text)) {
+      stop(sprintf("typed '%s' but the field reads back '%s'", text, got), call. = FALSE)
+    }
+    invisible(TRUE)
+  }
+
+  answer_inpage <- function(ctx) {
+    w <- screen(ctx, max_age = 0)
+    m <- NULL
+    for (p in prompts) {
+      m <- rpa_find_text(p, words = w)
+      if (nrow(m)) break
+    }
+    if (!nrow(m)) return(FALSE)
+    # The prompt may wrap onto a second line; join the lines that start in the same column.
+    lines <- w[abs(w$y - m$y) < 60 & w$y >= m$y - 2, , drop = FALSE]
+    text <- paste(vapply(split(lines$text, lines$line), paste, "", collapse = " "), collapse = " ")
+    buttons <- if (grepl(yes_no, text, ignore.case = TRUE)) c("Yes", "No") else "OK"
+    ans <- cis_choose(ctx, text, buttons)
+    btn <- rpa_find_text(sprintf("^%s$", ans), regex = TRUE, all = TRUE, words = w)
+    btn <- btn[btn$y > m$y & btn$y < m$y + 140 & btn$center_x > m$x - 40 & btn$center_x < m$x + 420, , drop = FALSE]
+    if (!nrow(btn)) return(FALSE)  # popup still drawing; next poll
+    rpa_mouse_click(btn$center_x[1], btn$center_y[1])
+    cis_note_dialog(ctx, "in-page", text, ans)
+    forget(ctx)
+    tryCatch(rpa_wait_for(function() {
+      g <- rpa_find_text(m$text, words = screen(ctx, max_age = 0))
+      if (!nrow(g) || abs(g$y[1] - m$y) > 4 || abs(g$x[1] - m$x) > 4) TRUE else NULL
+    }, timeout = 3, interval = 0.05, label = "popup to close"), error = function(e) NULL)
+    TRUE
+  }
+
+  record <- function(ctx) procs[procs$proc_no == ctx$proc, , drop = FALSE]
+
+  list(
+    access_path = "ocr+image+keys",
+
+    login = function(ctx) {
+      ctx$answer_inpage <- answer_inpage
+      w <- rpa_wait_window(cis_signin, timeout = 30)
+      ctx$signin <- w
+      ctx$pid <- info(w)$pid
+      cis_check_sandbox(ctx$pid)
+      cis_close_explorer(ctx)
+      rpa_window_focus(w)
+      u <- wait_word(ctx, "User name", timeout = 15)[1L, ]
+      fill(ctx, u$center_x, u$center_y, "cardio1")
+      p <- wait_word(ctx, "Password")[1L, ]
+      fill(ctx, p$center_x, p$center_y, cis_password(), secret = TRUE)
+      click_word(ctx, "Log in")
+      cis_until(ctx, function() {
+        m <- tryCatch(rpa_window(cis_titles[[ctx$app]], pid = ctx$pid), error = function(e) NULL)
+        if (!is.null(m)) ctx$main <- m
+        !is.null(ctx$main) && seen(ctx, "Procedure search")
+      }, timeout = 40, label = "main window after splash")
+    },
+
+    search = function(ctx, proc_no) {
+      cis_step(ctx, "search", function() {
+        lab <- wait_word(ctx, "Procedure no.")[1L, ]
+        # The input sits to the right of its label.
+        fill(ctx, lab$x + lab$width + 60L, lab$center_y, proc_no)
+        rpa_key_chord("enter")
+        forget(ctx)
+      }, function() ctx$not_found || seen(ctx, "Found at row"))
+      !ctx$not_found
+    },
+
+    open = function(ctx) {
+      cis_step(ctx, "open", function() {
+        click_word(ctx, "^Open$", regex = TRUE)
+      }, function() seen(ctx, "Haemodynamics") && !seen(ctx, "Procedure search"))
+    },
+
+    tab = function(ctx, t) {
+      proof <- c(Procedure = "Cardiologist", Haemodynamics = "Cardiac output",
+                 Medications = "Medication 1", Reports = "Export PDF")[[t]]
+      cis_step(ctx, paste("tab", t), function() {
+        click_word(ctx, t)   # top-most match: the tab bar
+      }, function() seen(ctx, proof), timeout = 6)
+    },
+
+    export = function(ctx) {
+      cis_step(ctx, "export", function() {
+        click_word(ctx, "Export PDF")
+      }, function() seen(ctx, "Save report as") && seen(ctx, "File name"), timeout = 8)
+    },
+
+    save_as = function(ctx, path) {
+      cis_until(ctx, function() seen(ctx, "File name"), timeout = 15, label = "Save As dialog")
+      started <- Sys.time()
+      lab <- find(ctx, "File name", max_age = 0)[1L, ]
+      # The file-name input is the row under the label.
+      fill(ctx, lab$x + 150L, lab$y + lab$height + 16L, normalizePath(path, winslash = "\\", mustWork = FALSE))
+      rpa_key_chord("enter")
+      forget(ctx)
+      cis_until(ctx, function() {
+        file.exists(path) && file.mtime(path) >= started - 1 && !seen(ctx, "File name")
+      }, timeout = 15, label = "PDF on disk")
+    },
+
+    home = function(ctx) {
+      cis_step(ctx, "home", function() {
+        rpa_click_image(icon, region = win(ctx), timeout = 5)
+        forget(ctx)
+      }, function() seen(ctx, "Procedure search") && !seen(ctx, "Haemodynamics"))
+    },
+
+    # F-pass: what the robot sees must be the record it asked for.
+    verify = function(ctx, step) {
+      r <- record(ctx)
+      if (!nrow(r)) return(invisible(TRUE))
+      want <- switch(step,
+        open = r$patient_name,
+        `tab Haemodynamics` = c(r$lvef, r$cardiac_output),
+        `tab Medications` = sub(" .*", "", strsplit(r$medications, ";")[[1]][1]),
+        NULL)
+      if (is.null(want)) return(invisible(TRUE))
+      forget(ctx)
+      miss <- want[!vapply(want, function(x) seen(ctx, x), logical(1))]
+      if (length(miss)) {
+        Sys.sleep(0.3); forget(ctx)   # a frame late? read once more
+        miss <- miss[!vapply(miss, function(x) seen(ctx, x), logical(1))]
+      }
+      if (length(miss)) stop(sprintf("%s: expected '%s' on screen for %s, not read by OCR",
+                                     step, paste(miss, collapse = "', '"), ctx$proc), call. = FALSE)
+      invisible(TRUE)
+    }
+  )
+}

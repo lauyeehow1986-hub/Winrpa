@@ -202,6 +202,78 @@ Application event log). Rebuilding each tab inside a fresh container widget fixe
 for winrpa is the message: once the window's process has gone, `rpa_find()` still reports a
 failed UIA query instead of saying the process exited. That is noted, not fixed.
 
+### WinForms: a 10,000-row grid decides everything
+WinForms was task 1 of the follow-up survey. The build ([winforms/](winforms/Program.cs)) is one
+C# file compiled three ways: .NET Framework 4.8; the same exe with the legacy accessibility
+switches on (`Switch.UseLegacyAccessibilityFeatures[.2/.3/.4]`, standing in for an app built for
+4.6/4.7); and .NET 10. A fourth run, `winforms-noscroll`, is the .NET 10 build with `--no-scroll`:
+Search selects the matching row but leaves it scrolled out of view. The worklist is a
+`DataGridView` with 10,000 rows, the procedure number is a `MaskedTextBox`, Export PDF is on a
+ToolStrip drop-down and Home is an icon-only ToolStrip button. Controls carry their `Name`, which
+WinForms gives UIA as the AutomationId.
+
+**The grid sets the rules.** UIA lists all 10,000 rows and 60,000 cells, so any search whose
+scope contains the grid visits them:
+- An AutomationId search from the main window took about 3.2 s; scoped to the pane that holds the
+  control, 0.01 s. A regex search over the window ran for more than 2 minutes.
+- **On .NET Framework 4.8, touching cells killed the app.** A cell-name search scoped to the grid,
+  a walk over its rows (`max_depth = 1`), and `GridPattern.GetItem` each ended with the app dying
+  of a `StackOverflowException`, with or without the legacy switches. `GetItem` returned no cell
+  even with 300 rows, or with the row headers shown. On .NET 10 the same calls are instant and safe:
+  the new `rpa_grid_cell(grid, 9973, "Procedure no.")` returns the cell in under 0.01 s.
+
+So the adapter ([R/winforms.R](R/winforms.R)) looks every home-view control up once after login,
+inside the panes that don't hold the grid, and keeps the elements. On the 4.8 builds it never
+reads the grid: the status bar ("Found at row 9973. Open it.") says the search worked, and the
+record header after Open says it was the right record. On .NET 10 it also reads the found row's
+procedure-number cell with `rpa_grid_cell()`.
+
+**Off-screen rows.** DataGridView cells have no ScrollItemPattern, so `rpa_scroll_into_view()`
+could not bring the hidden row in `winforms-noscroll` into view. It now falls back to MSAA
+`accSelect` through LegacyIAccessiblePattern, which makes the cell current and scrolls it into
+view (fix 12 below); every noscroll row went through that path.
+
+**UIA differences across the builds**
+
+| | .NET 4.8 | 4.8 + legacy switches | .NET 10 |
+|---|---|---|---|
+| Grid cells (`GetItem`, scoped search, row walk) | app dies (StackOverflowException) | app dies | instant |
+| Cell ScrollItemPattern | (not reached) | (not reached) | none; LegacyIAccessible select works |
+| ToolStrip items | Buttons, no AutomationId; icon-only Home has no name | Home a Button; Report a MenuItem whose drop-down items are its children (no bounds until it opens) | as 4.8 |
+| DateTimePicker (`fromDate`) | ComboBox named "From date", Value only | same | ComboBox with no name; Invoke, Value, ExpandCollapse (expands to a `DropDown` window) |
+| MaskedTextBox | Edit, Value | same | same |
+
+The legacy switches changed one thing, and it was enough to stop the first run at login: the
+Report drop-down stopped being a Button. The adapter looked for the bar's one named Button and
+found none. One direct launch without chaos still showed a Button, so the adapter now takes the
+item named "Report" as either type and, for the MenuItem form, picks "Export PDF..." from its
+children once they have bounds (the drop-down is open).
+
+**The MaskedTextBox can be bypassed, and keystrokes can shift.** On all three builds, setting the
+value through ValuePattern (`rpa_type(mode = "value")`) wrote `XY-ABCD-12` into a box whose mask
+is `\C\P-0000-0000`: the mask only filters keystrokes. Typed keystrokes are filtered, but a
+rejected character does not hold its place: typing `CP-20Z6-0003` gave `CP-2060-003_`, a
+different procedure number. And a box whose mask is already full takes no keystrokes at all. The
+first 9-round run failed every row after the first "No procedure found": the box still held
+`CP-2026-9999`, typing the next number changed nothing, and every later search step failed. The
+adapter now clicks into the box, selects all and deletes before typing, then reads the value back
+before it clicks Search. A script that sets values through ValuePattern instead has to check the
+mask's rules itself.
+
+**Results.** Same S-pass settings as the table above (`run_stress.R <build> 9 --fast --chaos 0.4
+--seed 21 --answer-no-once`), each build on its own.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| .NET 4.8 | 99 / 9 / 0 | 410 | 1 | 0 | 99 | 4.9 / 7.1 | pass, < 3.0% |
+| 4.8 + legacy switches | 99 / 9 / 0 | 403 | 1 | 0 | 99 | 5.1 / 6.8 | pass, < 3.0% |
+| .NET 10 (`rpa_grid_cell`) | 99 / 9 / 0 | 403 | 2 | 0 | 99 | 6.9 / 11.4 | pass, < 3.0% |
+| .NET 10 `--no-scroll` | 99 / 9 / 0 | 403 | 3 | 0 | 99 | 9.5 / 20.3 | pass, < 3.0% |
+
+The no-scroll rows take longest because every found row is scrolled into view through MSAA
+before its cell is read. The grid is read-only, so the survey's "edit a cell with F2" step does
+not apply to this build.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -218,6 +290,7 @@ failed UIA query instead of saying the process exited. That is noted, not fixed.
 | 9 | Every desktop app | Halfway through the chaos 0.4 run, Windows put up a firewall prompt for another program (`adb.exe`, unrelated to the test). It dims the whole screen with a `Shell_SystemDim` layer. `rpa_click(method = "mouse")` clicked into that layer and returned as if it had worked: the Save button never got the click, the Save As dialog stayed open, and every later row failed at "search" after three retries, about 48 s each. | Before a mouse click, `rpa_click()` checks which window is under the click point. If it belongs to another process, winrpa brings the target forward once, then stops with an error of class `winrpa_click_covered` that names the covering window, or says a system prompt is up. The stress runner stops the run on that error instead of failing each row. |
 | 10 | WebView2 | Every mouse click on the web page was refused as "covered by another window", and the window named was the app's own main window. UIA reports page elements with the pid of `msedgewebview2.exe`, but the window under the point climbs to the host's top-level window, so item 9's pid check saw a mismatch. | `cpp_window_at_point()` also returns the pid of every window from the hit window up to its root. A click is allowed when the target's pid is in that chain, which covers content another process draws inside the app's window. A third process covering the target is still refused. |
 | 11 | WebView2, Electron | Failure dumps (`rpa_step()` and `rpa_wait_for()`) kept 3 levels of the UIA tree. Web content starts 4 levels down, so a dump from a web-hosted app showed only empty panes. | Dumps go 12 levels and 400 nodes deep, settable with `options(winrpa.debug_tree_depth, winrpa.debug_tree_nodes)`. |
+| 12 | WinForms | `rpa_scroll_into_view()` needs ScrollItemPattern, which DataGridView cells don't have, so a found row left out of view stayed out of view. | It falls back to LegacyIAccessiblePattern `accSelect` (take focus and select), which makes the cell current and scrolls the grid to it. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 

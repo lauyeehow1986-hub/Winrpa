@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- One source, two frameworks. build.cmd also makes a third, net48-legacy: the net48 exe with
+       app.legacy.config, which turns the legacy accessibility switches back on. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>CardioSysWinForms</AssemblyName>
+    <RootNamespace>CardioSysWinForms</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- No DPI manifest: like most .NET Framework WinForms apps, this build is DPI-unaware and
+         Windows bitmap-scales it on a high-DPI screen. -->
+    <AppConfig>app.config</AppConfig>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Configuration" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Remove="app.legacy.config" />
+  </ItemGroup>
+</Project>

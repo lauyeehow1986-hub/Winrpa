@@ -14,14 +14,22 @@ cis_titles <- c(
   webview2 = paste("CardioSys", EM, "WebView2"),
   `webview2-uia` = paste("CardioSys", EM, "WebView2"),
   qt = paste("CardioSys", EM, "Qt"),
-  `qt-qtdialog` = paste("CardioSys", EM, "Qt")
+  `qt-qtdialog` = paste("CardioSys", EM, "Qt"),
+  dearpygui = paste("CardioSys", EM, "Dear PyGui"),
+  winforms = paste("CardioSys", EM, "WinForms"),
+  `winforms-legacy` = paste("CardioSys", EM, "WinForms"),
+  `winforms-net10` = paste("CardioSys", EM, "WinForms"),
+  `winforms-noscroll` = paste("CardioSys", EM, "WinForms")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    pascal = "CardioSys Pascal", delphi = "CardioSys Delphi",
                    wpf = "CardioSys WPF", webview2 = "CardioSys WebView2",
                    `webview2-uia` = "CardioSys WebView2 no CDP",
-                   qt = "CardioSys Qt", `qt-qtdialog` = "CardioSys Qt dialog")
+                   qt = "CardioSys Qt", `qt-qtdialog` = "CardioSys Qt dialog",
+                   dearpygui = "CardioSys Dear PyGui", winforms = "CardioSys WinForms",
+                   `winforms-legacy` = "CardioSys WinForms legacy", `winforms-net10` = "CardioSys WinForms net10",
+                   `winforms-noscroll` = "CardioSys WinForms no scroll")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -36,7 +44,7 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", app)
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once

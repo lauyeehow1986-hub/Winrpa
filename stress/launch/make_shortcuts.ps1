@@ -5,7 +5,9 @@ param(
   [double]$Chaos = 0.2,
   [int]$Seed = 0,
   [switch]$Fast,
-  [int]$Port = 9233
+  [int]$Port = 9233,
+  # Python with dearpygui installed (a venv's pythonw.exe); the Dear PyGui shortcut is skipped without it.
+  [string]$PythonW = $(if ($env:CIS_PYTHONW) { $env:CIS_PYTHONW } else { "$env:USERPROFILE\winrpa-tools\pygui\Scripts\pythonw.exe" })
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -32,6 +34,11 @@ $apps = @(
   @{ Name = 'CardioSys WebView2 no CDP'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
      Args = $common; Dir = "$root\webview2" },
   @{ Name = 'CardioSys Qt'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = $common; Dir = "$root\qt" },
+  @{ Name = 'CardioSys WinForms'; Exe = "$root\winforms\build\net48\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys WinForms legacy'; Exe = "$root\winforms\build\net48-legacy\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys WinForms net10'; Exe = "$root\winforms\build\net10\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys WinForms no scroll'; Exe = "$root\winforms\build\net10\CardioSysWinForms.exe"; Args = @('--no-scroll') + $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys Dear PyGui'; Exe = $PythonW; Args = @("`"$root\dearpygui\cardiosys_dpg.py`"") + $common; Dir = "$root\dearpygui" },
   @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" }
 )
 

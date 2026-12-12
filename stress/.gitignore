@@ -18,3 +18,4 @@ launch/*.lnk
 bin/
 obj/
 qt/build/
+winforms/build/
