@@ -138,6 +138,16 @@ for (app in apps) {
       spass = spass_verdict(res, steps, mismatch, rounds)
     )
     if (nrow(mismatch)) { cat("  event-log mismatches:\n"); print(mismatch) }
+    if (length(ctx$ocr_ms) || length(ctx$label_words)) {
+      # F-pass figures for adapters that read the screen ("Uncovered Windows app types" report: p95 action under 2 s,
+      # OCR word accuracy on the CardioSys labels).
+      q <- function(x) if (length(x)) round(stats::quantile(x, 0.95, names = FALSE), 2) else NA
+      cat(sprintf("  fallback: p95 step %.2f s (n=%d); OCR reads %d, p95 %.0f ms; label words %d/%d (%.2f%%)\n",
+                  q(steps$elapsed_sec[steps$status == "ok"]), sum(steps$status == "ok"), length(ctx$ocr_ms), q(ctx$ocr_ms),
+                  sum(ctx$label_hits), sum(ctx$label_words),
+                  100 * sum(ctx$label_hits) / max(1, sum(ctx$label_words))))
+      if (length(ctx$label_miss)) { cat("  labels missed:\n"); print(table(ctx$label_miss)) }
+    }
     if (nrow(dlg)) { cat("  dialogs answered:\n"); print(as.data.frame(table(kind = dlg$kind, answer = dlg$answer, text = substr(dlg$text, 1, 40))) |> subset(Freq > 0), row.names = FALSE) }
   }
 }

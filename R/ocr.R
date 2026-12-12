@@ -180,6 +180,30 @@ ocr_match <- function(words, text, regex = FALSE, ignore_case = TRUE) {
         }
         from <- s + 1L
       }
+      jneedle <- gsub(" ", "", needle, fixed = TRUE)
+      if (length(hits) == 0L && nzchar(jneedle) && nrow(wl) > 1L) {
+        # Windows OCR splits a word where two glyphs nearly touch ("Haemodynami cs",
+        # "angi ogram"). Retry with the spaces dropped, still matching whole words only.
+        ltoks <- if (ignore_case) tolower(toks) else toks
+        joined <- paste(ltoks, collapse = "")
+        jstart <- cumsum(c(1L, nchar(ltoks)[-length(ltoks)]))
+        jend <- jstart + nchar(ltoks) - 1L
+        from <- 1L
+        repeat {
+          pos <- regexpr(jneedle, substring(joined, from), fixed = TRUE)
+          if (pos == -1L) break
+          js <- from + as.integer(pos) - 1L
+          je <- js + nchar(jneedle) - 1L
+          a <- match(js, jstart)
+          b <- which(jend >= je)[1L]
+          tail_ok <- !is.na(b) && (jend[b] == je || !grepl("[[:alnum:]]", substr(joined, je + 1L, je + 1L)))
+          if (!is.na(a) && tail_ok && b > a) {
+            hits <- c(hits, starts[a])
+            lens <- c(lens, ends[b] - starts[a] + 1L)
+          }
+          from <- js + 1L
+        }
+      }
     }
     for (k in seq_along(hits)) {
       s <- hits[[k]]

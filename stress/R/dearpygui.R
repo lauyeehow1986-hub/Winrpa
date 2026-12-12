@@ -42,16 +42,23 @@ dpg_adapter <- function(root) {
     }, timeout = timeout, interval = 0.05, label = sprintf("'%s' on screen", text))
     m
   }
+  # Dear ImGui acts on a click only if the mouse was over the item on an earlier frame,
+  # so hover first.
+  click_at <- function(x, y) {
+    rpa_mouse_move(x, y)
+    Sys.sleep(0.06)
+    rpa_mouse_click(x, y)
+  }
   click_word <- function(ctx, text, regex = FALSE, dx = 0, dy = 0, timeout = 5) {
     m <- wait_word(ctx, text, regex, timeout)[1L, ]
-    rpa_mouse_click(m$center_x + dx, m$center_y + dy)
+    click_at(m$center_x + dx, m$center_y + dy)
     forget(ctx)
     invisible(m)
   }
 
   # Click into an input, replace its text, and (unless secret) read it back.
   fill <- function(ctx, x, y, text, secret = FALSE) {
-    rpa_mouse_click(x, y)
+    click_at(x, y)
     Sys.sleep(0.05)
     rpa_key_chord(c("ctrl", "a"))
     rpa_type(win(ctx), text, mode = "unicode", secret = secret)
@@ -81,14 +88,26 @@ dpg_adapter <- function(root) {
     }
     if (!nrow(m)) return(FALSE)
     # The prompt may wrap onto a second line; join the lines that start in the same column.
-    lines <- w[abs(w$y - m$y) < 60 & w$y >= m$y - 2, , drop = FALSE]
-    text <- paste(vapply(split(lines$text, lines$line), paste, "", collapse = " "), collapse = " ")
+    # The popup opens anywhere over the page, so keep only words inside its columns: the
+    # prompt starts the popup's text, except "already exists", which follows a file name.
+    from <- if (p == "already exists") m$x - 380 else m$x - 4
+    # At most one wrapped line (about 22 px down); the buttons and the page below come later.
+    lines <- w[w$y >= m$y - 2 & w$y < m$y + 30 & w$x >= from & w$x < m$x + 380, , drop = FALSE]
+    # OCR numbers lines in its own reading order, not top to bottom.
+    top <- tapply(lines$y, lines$line, min)
+    text <- paste(vapply(split(lines$text, lines$line)[order(top)], paste, "", collapse = " "), collapse = " ")
     buttons <- if (grepl(yes_no, text, ignore.case = TRUE)) c("Yes", "No") else "OK"
     ans <- cis_choose(ctx, text, buttons)
-    btn <- rpa_find_text(sprintf("^%s$", ans), regex = TRUE, all = TRUE, words = w)
-    btn <- btn[btn$y > m$y & btn$y < m$y + 140 & btn$center_x > m$x - 40 & btn$center_x < m$x + 420, , drop = FALSE]
+    # OCR reads the drawn "OK" as "0K" as often as not.
+    btn <- rpa_find_text(if (ans == "OK") "^[O0]K$" else sprintf("^%s$", ans), regex = TRUE, all = TRUE, words = w)
+    # The match can sit mid-line ("... already exists"), and OCR may drop the words before it
+    # (a long file name), so the buttons can start well left of anything read on that line.
+    on_line <- w$line == m$line[1] & w$x >= m$x - 380
+    right <- max(w$x[on_line] + w$width[on_line])
+    btn <- btn[btn$y > m$y & btn$y < m$y + 140 & btn$center_x > m$x - 380 & btn$center_x < right + 40, , drop = FALSE]
+    btn <- btn[order(btn$x), , drop = FALSE]
     if (!nrow(btn)) return(FALSE)  # popup still drawing; next poll
-    rpa_mouse_click(btn$center_x[1], btn$center_y[1])
+    click_at(btn$center_x[1], btn$center_y[1])
     cis_note_dialog(ctx, "in-page", text, ans)
     forget(ctx)
     tryCatch(rpa_wait_for(function() {
@@ -169,7 +188,10 @@ dpg_adapter <- function(root) {
 
     home = function(ctx) {
       cis_step(ctx, "home", function() {
-        rpa_click_image(icon, region = win(ctx), timeout = 5)
+        m <- rpa_wait_image(icon, region = win(ctx), timeout = 5)
+        click_at(m$center_x, m$center_y)
+        # Its "Home" tooltip would cover the page title: move off the button.
+        rpa_mouse_move(m$center_x + 300, m$center_y)
         forget(ctx)
       }, function() seen(ctx, "Procedure search") && !seen(ctx, "Haemodynamics"))
     },
@@ -183,12 +205,40 @@ dpg_adapter <- function(root) {
         `tab Haemodynamics` = c(r$lvef, r$cardiac_output),
         `tab Medications` = sub(" .*", "", strsplit(r$medications, ";")[[1]][1]),
         NULL)
+      # Label accuracy: of the labels this view draws, how many does one fresh OCR read find?
+      labels <- switch(step,
+        open = c("Patient", "MRN", "Date of birth", "Sex", "Procedure"),
+        `tab Procedure` = c("Procedure", "Date", "Cardiologist", "Missing"),
+        `tab Haemodynamics` = c("LVEF", "Aortic pressure", "LVEDP", "Cardiac output"),
+        `tab Medications` = "Medication 1",
+        `tab Reports` = c("Report status", "Documents", "Export PDF"),
+        NULL)
+      if (length(labels)) {
+        forget(ctx)
+        hit <- vapply(labels, function(x) seen(ctx, x), logical(1))
+        words <- lengths(strsplit(labels, " "))
+        ctx$label_words <- c(ctx$label_words, sum(words))
+        ctx$label_hits <- c(ctx$label_hits, sum(words[hit]))
+        if (!all(hit)) ctx$label_miss <- c(ctx$label_miss, labels[!hit])
+      }
       if (is.null(want)) return(invisible(TRUE))
+      # Windows OCR reads "47 %" as "4796" (the % as 96, the space lost): a number may carry
+      # that tail, and nothing else.
+      shown <- function(x) {
+        if (!grepl("^[0-9.]+$", x)) {
+          if (seen(ctx, x)) return(TRUE)
+          # Windows OCR reads a capital I as l ("Lina lyer"): let I, l and 1 stand for each other.
+          rx <- gsub("[Il1]", "[Il1]", gsub("([^[:alnum:] ])", "\\\\\\1", x, perl = TRUE))
+          return(seen(ctx, sprintf("(?<!\\S)%s(?!\\S)", rx), regex = TRUE))
+        }
+        # Regex runs on the whole OCR line, so bound the word with lookarounds, not ^ and $.
+        seen(ctx, sprintf("(?<!\\S)%s(%%|96)?(?!\\S)", gsub(".", "\\.", x, fixed = TRUE)), regex = TRUE)
+      }
       forget(ctx)
-      miss <- want[!vapply(want, function(x) seen(ctx, x), logical(1))]
+      miss <- want[!vapply(want, shown, logical(1))]
       if (length(miss)) {
         Sys.sleep(0.3); forget(ctx)   # a frame late? read once more
-        miss <- miss[!vapply(miss, function(x) seen(ctx, x), logical(1))]
+        miss <- miss[!vapply(miss, shown, logical(1))]
       }
       if (length(miss)) stop(sprintf("%s: expected '%s' on screen for %s, not read by OCR",
                                      step, paste(miss, collapse = "', '"), ctx$proc), call. = FALSE)

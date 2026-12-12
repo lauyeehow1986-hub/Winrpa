@@ -12,9 +12,11 @@ What it gives winrpa that the other builds don't:
   - Warnings pop up at random positions (--chaos), so they must be found on screen each time.
   - --theme light|dark changes every colour (templates and OCR must cope with both).
   - --offscreen opens the window partly off the right edge of the screen.
+  - --font segoe|default: Segoe UI at 18 px (the default; most Dear PyGui apps load a TTF), or
+    Dear PyGui's built-in 13 px bitmap font, which Windows OCR misreads.
 
 Run:  pythonw cardiosys_dpg.py [--chaos 0.2] [--seed N] [--fast] [--theme dark|light]
-                               [--offscreen] [--rows 2000] [--data path]
+                               [--font segoe|default] [--offscreen] [--rows 2000] [--data path]
 Log:  %TEMP%\\cardiosys\\dearpygui-events.jsonl
 All data is synthetic. This is a test target, not medical software.
 """
@@ -33,6 +35,33 @@ import dearpygui.dearpygui as dpg
 KIND = "dearpygui"
 TITLE = "CardioSys — Dear PyGui"
 SIGN_IN = "CardioSys — Sign in"
+
+
+def set_title(title):
+    """Set the viewport's title through SetWindowTextW. Dear PyGui hands the title to Windows as
+    ANSI, so an em dash arrives as mojibake ("CardioSys \u00e2\u20ac\u201d Sign in"). It applies
+    that title on its next frame, so the Unicode one is set a moment later."""
+    dpg.set_viewport_title(title)
+    after(0.15, lambda: unicode_title(title))
+    after(0.6, lambda: unicode_title(title))
+
+
+def unicode_title(title):
+    user32 = ctypes.windll.user32
+    pid = ctypes.c_ulong()
+    found = []
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def cb(hwnd, _):
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+        if pid.value == os.getpid() and user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+            found.append(hwnd)
+        return True
+    user32.EnumWindows(proto(cb), None)
+    for hwnd in found:
+        user32.SetWindowTextW(ctypes.c_void_p(hwnd), title)
+
+
 TAB_NAMES = ["Summary", "Procedure", "Haemodynamics", "Medications", "Reports"]
 MEDS_TAB, REPORTS_TAB = 3, 4
 
@@ -44,6 +73,7 @@ class Opt:
     seed = int(time.time() * 1000) & 0x7FFFFFFF
     fast = False
     theme = "dark"
+    font = "segoe"
     offscreen = False
     rows = 2000
     data = ""
@@ -69,6 +99,8 @@ def parse_args(argv):
             Opt.data = nxt; i += 1
         elif a == "--fast":
             Opt.fast = True
+        elif a == "--font" and nxt is not None:
+            Opt.font = nxt; i += 1
         elif a == "--offscreen":
             Opt.offscreen = True
         i += 1
@@ -84,7 +116,7 @@ def log_event(ev, **kv):
                "app": KIND, "event": ev}
         rec.update({k: str(v) for k, v in kv.items()})
         with open(os.path.join(d, KIND + "-events.jsonl"), "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
     except OSError:
         pass  # best-effort
 
@@ -208,7 +240,9 @@ def ask(text, buttons, on_answer=None):
         dpg.delete_item(win)
         log_event("dialog_answer", text=text, answer=label)
         if on_answer:
-            on_answer(label)
+            # A modal opened in the same frame that closes another one is never shown,
+            # so whatever comes next (the Save dialog, another warning) waits a frame.
+            after(0.05, lambda: on_answer(label))
 
     with dpg.window(tag=win, label="CardioSys", modal=True, no_close=True, no_collapse=True,
                     no_resize=True, autosize=True, pos=pos, min_size=[w, 90]):
@@ -275,7 +309,7 @@ class App:
     # ---- main window
     def show_main(self):
         dpg.delete_item("splash")
-        dpg.set_viewport_title(TITLE)
+        set_title(TITLE)
         with dpg.window(tag="main", no_title_bar=True, no_move=True, no_resize=True):
             with dpg.group(horizontal=True):
                 dpg.add_image_button("home_icon", tag="home", width=24, height=24,
@@ -493,7 +527,9 @@ class App:
                     self.write_pdf(path)
                 else:
                     log_event("save_cancel", proc_no=self.current["proc_no"])
-            ask("%s already exists. Replace it?" % os.path.basename(path), ["Yes", "No"], replace)
+            # The Save dialog closes this frame; the question opens on the next (see ask()).
+            after(0.05, lambda: ask("%s already exists. Replace it?" % os.path.basename(path),
+                                    ["Yes", "No"], replace))
             return
         dpg.delete_item("save_dlg")
         self.write_pdf(path)
@@ -622,12 +658,17 @@ def main():
         x = max(0, sw - int(w * 0.7))
     dpg.create_viewport(title=SIGN_IN, width=w, height=h, x_pos=x, y_pos=y)
     home_texture()
+    segoe = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "segoeui.ttf")
+    if Opt.font != "default" and os.path.exists(segoe):
+        with dpg.font_registry():
+            dpg.bind_font(dpg.add_font(segoe, 18))
     if Opt.theme == "light":
         dpg.bind_theme(light_theme())
     app = App()
     app.build_login()
     dpg.setup_dearpygui()
     dpg.show_viewport()
+    set_title(SIGN_IN)
     while dpg.is_dearpygui_running():
         run_timers()
         dpg.render_dearpygui_frame()

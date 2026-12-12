@@ -86,6 +86,27 @@ test_that("rpa_ocr reads text from an image with the Windows OCR engine", {
   expect_match(rpa_ocr_text(image = f), "Procedure")
 })
 
+test_that("ocr_match joins words that OCR split inside a word", {
+  w <- data.frame(
+    text = c("Haemodynami", "cs", "Medi", "cati", "ons", "Cardi", "ac", "output", "Record", "open:"),
+    line = c(1L, 1L, 1L, 1L, 1L, 2L, 2L, 2L, 3L, 3L),
+    x = c(10L, 90L, 120L, 150L, 180L, 10L, 50L, 70L, 10L, 60L),
+    y = c(5L, 5L, 5L, 5L, 5L, 30L, 30L, 30L, 60L, 60L),
+    width = c(78L, 14L, 28L, 26L, 22L, 38L, 16L, 40L, 45L, 35L),
+    height = 12L, center_x = 0L, center_y = 0L, stringsAsFactors = FALSE
+  )
+  m <- ocr_match(w, "Haemodynamics")
+  expect_equal(m$text, "Haemodynami cs")
+  expect_equal(c(m$x, m$width), c(10L, 94L))
+  expect_equal(ocr_match(w, "medications")$text, "Medi cati ons")
+  expect_equal(ocr_match(w, "Cardiac output")$text, "Cardi ac output")
+  expect_equal(ocr_match(w, "Record open")$text, "Record open:")
+  # Still whole words: no match that starts or ends inside an OCR word.
+  expect_equal(nrow(ocr_match(w, "dynamics")), 0L)
+  expect_equal(nrow(ocr_match(w, "Haemodynamic")), 0L)
+  expect_equal(nrow(ocr_match(w, "Medicat")), 0L)
+})
+
 test_that("rpa_find_text searches an earlier OCR result with words =", {
   w <- fake_words()
   m <- rpa_find_text("report", words = w, all = TRUE)

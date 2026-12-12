@@ -274,6 +274,71 @@ The no-scroll rows take longest because every found row is scrolled into view th
 before its cell is read. The grid is read-only, so the survey's "edit a cell with F2" step does
 not apply to this build.
 
+### Dear PyGui: nothing for UIA, so OCR does the reading
+Dear PyGui was task 2 of the follow-up survey. It draws everything itself with Dear ImGui on
+DirectX 11, so UIA sees one window and no controls. The build ([dearpygui/](dearpygui/cardiosys_dpg.py))
+is one Python file. Its adapter ([R/dearpygui.R](R/dearpygui.R)) uses only screen access:
+`rpa_ocr()` and `rpa_find_text()` to read, `rpa_wait_image()` to find the icon-only Home button,
+and mouse clicks and keystrokes to act. Every step is checked by reading the screen again: the
+patient's name after Open, LVEF and cardiac output on Haemodynamics, the first drug on
+Medications, and the status line after Save. In-page warnings are ImGui modals, which the adapter
+finds by their text and answers by clicking the button word on the same line.
+
+**ImGui needs a person-shaped mouse.** These were found while getting the first rows through:
+- *A click counts only on an item that was hovered on an earlier frame.* A teleported mouse that
+  goes down and up in the same frame does nothing. The adapter moves the mouse, waits 60 ms (a few
+  frames), then clicks.
+- *A modal opened in the same frame that closes another one is never shown.* In the app, answering
+  the session warning and opening the Save dialog in one callback lost the dialog. The app now opens
+  the next modal one frame later. Native apps don't have this; an ImGui app under test might.
+- *The default 13 px bitmap font OCRs badly.* Names such as "Omar Pillai" were not read at all.
+  The build loads Segoe UI at 18 px (`--font default` keeps the bitmap font).
+- *Tooltips cover text.* After a hover-click on Home, its "Home" tooltip sat over the page title,
+  so the check for "Procedure search" failed. The adapter moves the mouse away afterwards.
+
+**What Windows OCR gets wrong on this screen.** "OK" reads as `0K`, so the button pattern is
+`^[O0]K$`. "47 %" reads as `4796` (the % as 96, the space lost), so numbers are matched with an
+optional `%` or `96` tail and nothing else, which still rejects 470 or 14.9. It reads a capital I as l
+("Lina lyer"), so text checks let I, l and 1 stand for each other, still as whole words. It can
+drop a long token outright: `CP-2026-0014_cath_report.pdf already exists` came back as "already
+exists", so the line seemed to start 300 px to the right of the popup's buttons, the adapter
+found no Yes under it, and the unanswered popup blocked every later row. Buttons are now looked
+for across the popup's width, not under the first word read. And it splits words where two glyphs
+nearly touch ("Haemodynami cs", "angi ogram"), which `rpa_find_text()` could not match (fix 13
+below).
+
+**A drawn popup sits on top of the page, and OCR reads both.** The adapter first built a popup's
+text from every word in its rows, so it picked up grid cells beside the popup: "No procedure found"
+arrived as "CP-2025-01495 M8856097 ... No procedure found", the runner's `^No procedure found` test
+failed, and CP-2026-9999 timed out instead of ending as not found. It now keeps only the words
+inside the popup's columns.
+
+**F-pass figures.** The runner prints these for adapters that read the screen. *Label words* is a
+separate check: on each view, one fresh OCR pass looks for that view's fixed labels ("Date of
+birth", "Aortic pressure", "Report status" and so on) and counts the words found.
+
+**Results.** `run_stress.R dearpygui 9 --fast --chaos 0.3 --seed 21 --answer-no-once`, the same
+settings as the other 9-round runs apart from chaos 0.3, as the survey asks for this build.
+
+| Run | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| 9 rounds, `--fast` | 99 / 9 / 0 | 364 | 2 | 0 | 99 | 16.5 / 18.7 | 1.96 s (n = 801) | 2376 / 2376 | pass, < 3.0% |
+| 1 round, app latency on (no `--fast`) | 11 / 1 / 0 | 39 | 1 | 0 | 11 | 17.4 / 19.8 | 3.22 s (n = 89) | 264 / 264 | clean |
+
+A step's time covers the whole action: one or two OCR reads (p95 124 ms over 4,622 reads), the
+mouse or keys, any popups answered on the way, and the read-back. The survey's "p95 action under
+2 s" holds only just, and only with `--fast`. Per step, search (p95 2.7 s: type, copy the value
+back, wait for "Found at row"), export (2.4 s) and the Reports tab (2.4 s, which answers up to
+two popups) are over 2 s; Home, Open and the other tabs are under 1.9 s. With the app's own
+latency on (search takes 0.3 to 1.2 s), search's median is 2.9 s. Rows run at about 16 s against
+3 to 10 s on the UIA builds: every check is a screen read, not a property read.
+
+After the 9-round run, two fixes went into how the adapter builds a popup's text: lines in
+top-to-bottom order, and nothing below the first wrapped line. Before them, one round-7 popup's
+text read "2025-10-23 2025-04-27 No procedure found ...", picking up grid dates below the popup;
+that row recovered on a retry. A 12-row round after the fixes (seed 23) was clean: 11 / 1 / 0,
+0 mismatches, every popup's text its own.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -291,6 +356,7 @@ not apply to this build.
 | 10 | WebView2 | Every mouse click on the web page was refused as "covered by another window", and the window named was the app's own main window. UIA reports page elements with the pid of `msedgewebview2.exe`, but the window under the point climbs to the host's top-level window, so item 9's pid check saw a mismatch. | `cpp_window_at_point()` also returns the pid of every window from the hit window up to its root. A click is allowed when the target's pid is in that chain, which covers content another process draws inside the app's window. A third process covering the target is still refused. |
 | 11 | WebView2, Electron | Failure dumps (`rpa_step()` and `rpa_wait_for()`) kept 3 levels of the UIA tree. Web content starts 4 levels down, so a dump from a web-hosted app showed only empty panes. | Dumps go 12 levels and 400 nodes deep, settable with `options(winrpa.debug_tree_depth, winrpa.debug_tree_nodes)`. |
 | 12 | WinForms | `rpa_scroll_into_view()` needs ScrollItemPattern, which DataGridView cells don't have, so a found row left out of view stayed out of view. | It falls back to LegacyIAccessiblePattern `accSelect` (take focus and select), which makes the cell current and scrolls the grid to it. |
+| 13 | Dear PyGui | Windows OCR splits a word where two glyphs nearly touch ("Haemodynami cs", "Medi cati ons"). `rpa_find_text("Haemodynamics")` matched whole words only, so it found nothing and the tab click failed. | When the whole-word search finds nothing, it tries again with the spaces between OCR words dropped. The match must still start and end on word edges, so "dynamics" or "Medicat" don't match. The row returned spans the joined words. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -340,5 +406,6 @@ Rscript stress/run_stress.R wpf 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R webview2-uia 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R qt 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R qt-qtdialog 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R dearpygui 9 --fast --chaos 0.3 --seed 21 --answer-no-once
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
