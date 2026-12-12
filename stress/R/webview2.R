@@ -18,12 +18,28 @@
 #     #32770 class; its plain <div>/<p> wrappers are pruned from the tree, so only the dialog's
 #     own id ("modal") is usable. It is searched for inside the page's Document element, so the
 #     search cannot reach the OK button of a native message box in the same window subtree.
+# host = "qt" drives the same page in a Qt WebEngine view (PySide's cardiosys_qtweb.py). Qt
+# bridges Chromium's tree into UIA itself, with three differences:
+#   - the page is a Document under the QWebEngineView, not a "RootWebArea" element;
+#   - AutomationIds are Qt-style chains ("...QWebEngineView.QObject.view-login.QObject.user"):
+#     a DOM id is the last link, so ids are matched by their tail;
+#   - #proc-input has no id in its chain at all, so it is found by its label, "Procedure no.".
 
-webview2_uia_adapter <- function() {
+webview2_uia_adapter <- function(host = c("webview2", "qt")) {
+  qt <- match.arg(host) == "qt"
   doc <- function(ctx) {
-    if (is.null(ctx$doc)) ctx$doc <- rpa_wait_find(ctx$main, automation_id = "RootWebArea", timeout = 10)
+    if (is.null(ctx$doc)) ctx$doc <- if (qt) rpa_wait_find(ctx$main, control_type = "Document", timeout = 10)
+                                     else rpa_wait_find(ctx$main, automation_id = "RootWebArea", timeout = 10)
     ctx$doc
   }
+  # DOM id -> selector arguments for rpa_find / try_find.
+  id <- function(x) if (qt) list(automation_id = sprintf("\\.%s$", x), regex = TRUE) else list(automation_id = x)
+  by_id <- function(parent, x, ...) do.call(rpa_find, c(list(parent), id(x), list(...)))
+  proc_input <- function(ctx) {
+    if (qt) rpa_find(doc(ctx), name = "Procedure no.", control_type = "Edit", exact = TRUE)
+    else rpa_find(doc(ctx), automation_id = "proc-input")
+  }
+  proc_shown <- function(ctx) on_screen(tryCatch(proc_input(ctx), error = function(e) NULL))
   shown <- function(ctx, ...) {
     el <- try_find(doc(ctx), ...)
     !is.null(el) && on_screen(el)
@@ -33,7 +49,7 @@ webview2_uia_adapter <- function() {
 
   answer_inpage <- function(ctx) {
     if (is.null(ctx$main)) return(FALSE)
-    box <- try_find(doc(ctx), automation_id = "modal", control_type = "Window")
+    box <- tryCatch(by_id(doc(ctx), "modal", control_type = "Window"), error = function(e) NULL)
     if (is.null(box) || !on_screen(box)) return(FALSE)
     text <- info(box)$name
     btns <- rpa_find_all(box, control_type = "Button")
@@ -41,7 +57,7 @@ webview2_uia_adapter <- function() {
     ans <- cis_choose(ctx, text, names)
     click(btns[[match(ans, names)]])
     cis_note_dialog(ctx, "in-page", text, ans)
-    rpa_wait_for(function() !shown(ctx, automation_id = "modal", control_type = "Window"), timeout = 5, label = "in-page modal to close")
+    rpa_wait_for(function() !on_screen(tryCatch(by_id(doc(ctx), "modal", control_type = "Window"), error = function(e) NULL)), timeout = 5, label = "in-page modal to close")
     TRUE
   }
 
@@ -56,20 +72,20 @@ webview2_uia_adapter <- function() {
       cis_check_sandbox(ctx$pid)
       cis_close_explorer(ctx)
       ctx$answer_inpage <- answer_inpage
-      user <- rpa_wait_find(w, automation_id = "user", timeout = 20)
+      user <- rpa_wait_for(function() tryCatch(by_id(w, "user"), error = function(e) NULL), timeout = 20, label = "user box")
       rpa_type(user, "cardio1")
-      rpa_type(rpa_find(w, automation_id = "pass"), cis_password(), secret = TRUE)
-      click(rpa_find(w, automation_id = "login-btn"))
+      rpa_type(by_id(w, "pass"), cis_password(), secret = TRUE)
+      click(by_id(w, "login-btn"))
       cis_until(ctx, function() {
         m <- tryCatch(rpa_window(cis_titles[[ctx$app]], pid = ctx$pid), error = function(e) NULL)
         if (!is.null(m) && on_screen(m)) ctx$main <- m
-        !is.null(ctx$main) && shown(ctx, automation_id = "proc-input")
+        !is.null(ctx$main) && proc_shown(ctx)
       }, timeout = 40, label = "home view after splash")
     },
 
     search = function(ctx, proc_no) {
       cis_step(ctx, "search", function() {
-        rpa_type(rpa_find(doc(ctx), automation_id = "proc-input"), proc_no)
+        rpa_type(proc_input(ctx), proc_no)
         click(button(ctx, "Search"))
       }, function() {
         ctx$not_found || shown(ctx, name = proc_no, control_type = "DataItem", exact = TRUE)
@@ -80,7 +96,7 @@ webview2_uia_adapter <- function() {
     open = function(ctx) {
       cis_step(ctx, "open", function() {
         click(rpa_find(doc(ctx), name = ctx$proc, control_type = "DataItem", exact = TRUE))
-        open <- rpa_find(doc(ctx), automation_id = "open-btn")
+        open <- by_id(doc(ctx), "open-btn")
         rpa_wait_until_enabled(open, timeout = 3)
         click(open)
       }, function() shown(ctx, name = "Summary", control_type = "TabItem", exact = TRUE))
@@ -102,7 +118,7 @@ webview2_uia_adapter <- function() {
     home = function(ctx) {
       cis_step(ctx, "home", function() {
         click(button(ctx, "⌂ Home"))
-      }, function() shown(ctx, automation_id = "proc-input"))
+      }, function() proc_shown(ctx))
     }
   )
 }

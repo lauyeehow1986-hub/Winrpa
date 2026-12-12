@@ -47,6 +47,16 @@ $apps = @(
   @{ Name = 'CardioSys WPF 20k no virtualization'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--no-virtualize') + $common; Dir = "$root\wpf" },
   @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" },
   @{ Name = 'CardioSys MSHTML'; Exe = "$root\mshtml\winforms\bin\Release\net48\CardioSysMshtml.exe"; Args = $common; Dir = "$root\mshtml\winforms" },
+  @{ Name = 'CardioSys PySide'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide no names'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--no-names') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide Qt dialog'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--qt-dialog') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML Window'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--window-root') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML plain'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--no-a11y', '--no-names') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML bare a11y'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--bare') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML bare'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--bare', '--no-a11y', '--no-names') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide Web'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtweb.py`"", '--cdp-port', "$($Port + 2)") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide Web no CDP'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtweb.py`"") + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys HTA'; Exe = "$env:SystemRoot\System32\mshta.exe"; Args = @("`"$root\mshtml\page\cardiosys.hta`"") + $common; Dir = "$root\mshtml\page" }
 )
 

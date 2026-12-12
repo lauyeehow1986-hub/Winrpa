@@ -198,14 +198,6 @@ dpg_adapter <- function(root) {
 
     # F-pass: what the robot sees must be the record it asked for.
     verify = function(ctx, step) {
-      r <- record(ctx)
-      if (!nrow(r)) return(invisible(TRUE))
-      want <- switch(step,
-        open = r$patient_name,
-        `tab Haemodynamics` = c(r$lvef, r$cardiac_output),
-        `tab Medications` = sub(" .*", "", strsplit(r$medications, ";")[[1]][1]),
-        NULL)
-      # Label accuracy: of the labels this view draws, how many does one fresh OCR read find?
       labels <- switch(step,
         open = c("Patient", "MRN", "Date of birth", "Sex", "Procedure"),
         `tab Procedure` = c("Procedure", "Date", "Cardiologist", "Missing"),
@@ -213,39 +205,53 @@ dpg_adapter <- function(root) {
         `tab Medications` = "Medication 1",
         `tab Reports` = c("Report status", "Documents", "Export PDF"),
         NULL)
-      if (length(labels)) {
-        forget(ctx)
-        hit <- vapply(labels, function(x) seen(ctx, x), logical(1))
-        words <- lengths(strsplit(labels, " "))
-        ctx$label_words <- c(ctx$label_words, sum(words))
-        ctx$label_hits <- c(ctx$label_hits, sum(words[hit]))
-        if (!all(hit)) ctx$label_miss <- c(ctx$label_miss, labels[!hit])
-      }
-      if (is.null(want)) return(invisible(TRUE))
-      # Windows OCR reads "47 %" as "4796" (the % as 96, the space lost): a number may carry
-      # that tail, and nothing else.
-      shown <- function(x) {
-        if (!grepl("^[0-9.]+$", x)) {
-          if (seen(ctx, x)) return(TRUE)
-          # Windows OCR reads a capital I as l ("Lina lyer"): let I, l and 1 stand for each other.
-          rx <- gsub("[Il1]", "[Il1]", gsub("([^[:alnum:] ])", "\\\\\\1", x, perl = TRUE))
-          return(seen(ctx, sprintf("(?<!\\S)%s(?!\\S)", rx), regex = TRUE))
-        }
-        # Regex runs on the whole OCR line, so bound the word with lookarounds, not ^ and $.
-        seen(ctx, sprintf("(?<!\\S)%s(%%|96)?(?!\\S)", gsub(".", "\\.", x, fixed = TRUE)), regex = TRUE)
-      }
-      forget(ctx)
-      miss <- want[!vapply(want, shown, logical(1))]
-      if (length(miss)) {
-        Sys.sleep(0.3); forget(ctx)   # a frame late? read once more
-        miss <- miss[!vapply(miss, shown, logical(1))]
-      }
-      if (length(miss)) {
-        ev <- cis_evidence(ctx, paste("verify", step), screen(ctx, max_age = 0))
-        stop(sprintf("%s: expected '%s' on screen for %s, not read by OCR (see %s)",
-                     step, paste(miss, collapse = "', '"), ctx$proc, basename(ev[["dump"]])), call. = FALSE)
-      }
-      invisible(TRUE)
+      ocr_verify(ctx, step, record(ctx), labels, seen, screen, forget)
     }
   )
+}
+
+# F-pass read-back shared by the OCR adapters (Dear PyGui, bare Qt Quick). After a step, the
+# record's values must be on screen as OCR reads it, and the view's labels are counted for the
+# label-accuracy figure. `seen`, `screen` and `forget` are the adapter's own OCR helpers.
+ocr_verify <- function(ctx, step, r, labels, seen, screen, forget) {
+  if (!nrow(r)) return(invisible(TRUE))
+  want <- switch(step,
+    open = r$patient_name,
+    `tab Haemodynamics` = c(r$lvef, r$cardiac_output),
+    `tab Medications` = sub(" .*", "", strsplit(r$medications, ";")[[1]][1]),
+    NULL)
+  # Label accuracy: of the labels this view draws, how many does one fresh OCR read find?
+  if (length(labels)) {
+    forget(ctx)
+    hit <- vapply(labels, function(x) seen(ctx, x), logical(1))
+    words <- lengths(strsplit(labels, " "))
+    ctx$label_words <- c(ctx$label_words, sum(words))
+    ctx$label_hits <- c(ctx$label_hits, sum(words[hit]))
+    if (!all(hit)) ctx$label_miss <- c(ctx$label_miss, labels[!hit])
+  }
+  if (is.null(want)) return(invisible(TRUE))
+  # Windows OCR reads "47 %" as "4796" (the % as 96, the space lost): a number may carry
+  # that tail, and nothing else.
+  shown <- function(x) {
+    if (!grepl("^[0-9.]+$", x)) {
+      if (seen(ctx, x)) return(TRUE)
+      # Windows OCR reads a capital I as l ("Lina lyer"): let I, l and 1 stand for each other.
+      rx <- gsub("[Il1]", "[Il1]", gsub("([^[:alnum:] ])", "\\\\\\1", x, perl = TRUE))
+      return(seen(ctx, sprintf("(?<!\\S)%s(?!\\S)", rx), regex = TRUE))
+    }
+    # Regex runs on the whole OCR line, so bound the word with lookarounds, not ^ and $.
+    seen(ctx, sprintf("(?<!\\S)%s(%%|96)?(?!\\S)", gsub(".", "\\.", x, fixed = TRUE)), regex = TRUE)
+  }
+  forget(ctx)
+  miss <- want[!vapply(want, shown, logical(1))]
+  if (length(miss)) {
+    Sys.sleep(0.3); forget(ctx)   # a frame late? read once more
+    miss <- miss[!vapply(miss, shown, logical(1))]
+  }
+  if (length(miss)) {
+    ev <- cis_evidence(ctx, paste("verify", step), screen(ctx, max_age = 0))
+    stop(sprintf("%s: expected '%s' on screen for %s, not read by OCR (see %s)",
+                 step, paste(miss, collapse = "', '"), ctx$proc, basename(ev[["dump"]])), call. = FALSE)
+  }
+  invisible(TRUE)
 }

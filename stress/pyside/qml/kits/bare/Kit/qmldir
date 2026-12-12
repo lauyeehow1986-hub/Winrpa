@@ -1,0 +1,10 @@
+module Kit
+KButton 1.0 KButton.qml
+KField 1.0 KField.qml
+KTabBar 1.0 KTabBar.qml
+KCell 1.0 KCell.qml
+KMenuButton 1.0 KMenuButton.qml
+KDialog 1.0 KDialog.qml
+KHomeButton 1.0 KHomeButton.qml
+KList 1.0 KList.qml
+KLabel 1.0 KLabel.qml

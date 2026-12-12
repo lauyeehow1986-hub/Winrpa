@@ -241,7 +241,19 @@ rpa_type <- function(target,
           },
           error = function(e) FALSE
         )
+        # Some providers accept SetValue and do nothing (Qt's bridge into Chromium page
+        # content, for one). Read the value back where the provider allows it; on a
+        # mismatch, replace the field's content by keystrokes instead. A password field
+        # refuses the read, and then the SetValue result is all there is to go on.
+        if (used_value && value_took(target, text)) {
+          return(invisible(target))
+        }
         if (used_value) {
+          cpp_uia_set_focus(target$ptr)
+          Sys.sleep(0.05)
+          rpa_key_chord(c("ctrl", "a"))
+          Sys.sleep(0.03)
+          cpp_type_text(text, "unicode", as.integer(delay_ms))
           return(invisible(target))
         }
       }
@@ -1111,4 +1123,14 @@ rpa_find_item <- function(container, value, property = c("name", "automation_id"
   }
   attr(el, "how") <- res$how
   el
+}
+
+# TRUE unless the element's value can be read and differs from what was set. Line endings
+# are normalised first (a multi-line edit reports \r\n). A read that fails, as a password
+# field's does, counts as taken.
+value_took <- function(target, text) {
+  got <- tryCatch(cpp_uia_get_value(target$ptr), error = function(e) NULL)
+  if (is.null(got)) return(TRUE)
+  norm <- function(s) gsub("\r\n?", "\n", s)
+  identical(norm(got), norm(text))
 }

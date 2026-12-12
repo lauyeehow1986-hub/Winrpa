@@ -28,7 +28,17 @@ cis_titles <- c(
   `wpf-20k-typenames` = paste("CardioSys", EM, "WPF"),
   `wpf-20k-novirt` = paste("CardioSys", EM, "WPF"),
   mshtml = paste("CardioSys", EM, "MSHTML"),
-  hta = paste("CardioSys", EM, "HTA")
+  hta = paste("CardioSys", EM, "HTA"),
+  pyside = paste("CardioSys", EM, "PySide"),
+  `pyside-nonames` = paste("CardioSys", EM, "PySide"),
+  `pyside-qtdialog` = paste("CardioSys", EM, "PySide"),
+  `pyside-qml` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-window` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-plain` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-bare-a11y` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-bare` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-web` = paste("CardioSys", EM, "PySide Web"),
+  `pyside-web-uia` = paste("CardioSys", EM, "PySide Web")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
@@ -44,7 +54,12 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    `wpf-20k` = "CardioSys WPF 20k", `wpf-20k-group` = "CardioSys WPF 20k grouped",
                    `wpf-20k-typenames` = "CardioSys WPF 20k type names",
                    `wpf-20k-novirt` = "CardioSys WPF 20k no virtualization",
-                   mshtml = "CardioSys MSHTML", hta = "CardioSys HTA")
+                   mshtml = "CardioSys MSHTML", hta = "CardioSys HTA",
+                   pyside = "CardioSys PySide", `pyside-nonames` = "CardioSys PySide no names",
+                   `pyside-qtdialog` = "CardioSys PySide Qt dialog", `pyside-qml` = "CardioSys PySide QML",
+                   `pyside-qml-window` = "CardioSys PySide QML Window", `pyside-qml-plain` = "CardioSys PySide QML plain",
+                   `pyside-qml-bare-a11y` = "CardioSys PySide QML bare a11y", `pyside-qml-bare` = "CardioSys PySide QML bare",
+                   `pyside-web` = "CardioSys PySide Web", `pyside-web-uia` = "CardioSys PySide Web no CDP")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -59,7 +74,10 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = "wpf", app)
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = "wpf",
+                     `pyside-nonames` = , `pyside-qtdialog` = "pyside",
+                     `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
+                     `pyside-web` = , `pyside-web-uia` = "pysideweb", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -245,13 +263,23 @@ cis_until <- function(ctx, pred, timeout = 10, label = "condition") {
 # One workflow step: answer stray dialogs, act, then wait for proof the step worked. A step
 # interrupted by a dialog (or that did not take) is repeated.
 cis_step <- function(ctx, label, action, check, timeout = 10, retries = 2L) {
+  attempt <- 0L
+  run <- function() {
+    attempt <<- attempt + 1L
+    answered <- cis_answer_all(ctx)
+    # On a retry, the dialog just answered may have been all that held the last attempt up: the
+    # app then finishes the step itself (opens Save As, say), and acting again would click
+    # behind it. Give it a moment, and act only if the step is still not done.
+    if (attempt > 1L && answered > 0L) {
+      done <- tryCatch({ cis_until(ctx, check, timeout = 2, label = label); TRUE }, error = function(e) FALSE)
+      if (done) return(invisible(TRUE))
+    }
+    action()
+    cis_until(ctx, check, timeout = timeout, label = label)
+  }
   rpa_step(
     sprintf("%s %s", ctx$proc, label),
-    {
-      cis_answer_all(ctx)
-      action()
-      cis_until(ctx, check, timeout = timeout, label = label)
-    },
+    run(),
     on_error = "retry", retries = retries, retry_wait = 0.3,
     window = ctx$main, session = ctx$web, log_dir = ctx$log_dir
   )
@@ -458,7 +486,12 @@ cis_events <- function(kind, since) {
   ev <- data.frame(ts = get("ts"), event = get("event"), proc_no = get("proc_no"),
                    text = get("text"), answer = get("answer"), stringsAsFactors = FALSE)
   ts <- as.POSIXct(sub("Z$", "", ev$ts), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")
-  ev[!is.na(ts) & ts >= since - 2, , drop = FALSE]
+  keep <- !is.na(ts) & ts >= since - 2
+  # Builds that share a log kind run back to back: the last save of the previous run can fall
+  # inside the 2 s slack, so start at this run's own "start" event when there is one.
+  first <- which(keep & ev$event == "start")
+  if (length(first)) keep <- keep & seq_along(keep) >= first[1]
+  ev[keep, , drop = FALSE]
 }
 
 cis_cross_check <- function(results, ev) {

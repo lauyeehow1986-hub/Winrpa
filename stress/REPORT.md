@@ -606,6 +606,107 @@ The modal also centres with `margin: auto`, because IE9 mode has no flexbox. The
 not affected: its page, `index.html`, keeps `IE=edge`, which selects IE11 mode without any registry
 setting.
 
+### PySide6: Qt Widgets, Qt Quick and Qt WebEngine from Python
+Qt for Python was task 7. Three apps in [pyside/](pyside/) share one data layer
+([cis_data.py](pyside/cis_data.py)), and switches pick the variants:
+
+- **Widgets** ([cardiosys_qtwidgets.py](pyside/cardiosys_qtwidgets.py)) is the Qt C++ build again,
+  written in Python. `--no-names` clears every `objectName`; `--qt-dialog` uses Qt's own
+  QFileDialog instead of the shell's Save As.
+- **Qt Quick** ([cardiosys_qml.py](pyside/cardiosys_qml.py), [qml/](pyside/qml/CisApp.qml)) is one
+  QML scene. Its widgets come from a small kit in two versions: Qt Quick Controls, or bare
+  `Rectangle` + `MouseArea` items (`--bare`). `--no-a11y` leaves out every `Accessible.*`
+  property, `--no-names` every `objectName`, and `--window-root` swaps the `ApplicationWindow`
+  root for a plain `Window`.
+- **WebEngine** ([cardiosys_qtweb.py](pyside/cardiosys_qtweb.py)) is the Electron page in a
+  QWebEngineView, with a Python bridge over QWebChannel. `--cdp-port` sets
+  `QTWEBENGINE_REMOTE_DEBUGGING` before Qt starts.
+
+What UIA sees:
+
+- **Widgets with no names.** AutomationIds become class chains
+  (`QApplication.QMainWindow.QStackedWidget.QWidget.QLineEdit`). Every control can still be found
+  by its name: the line edit takes its name from its buddy label. The one exception is Home, an
+  icon-only tool button with neither name nor id: it is the left-most button on the tool bar.
+  `qt_adapter(ids = FALSE)` does this.
+- **Qt Quick.** Controls have names from their text, so buttons, tabs and menu items are found by
+  name with or without `Accessible.name`. An item with no `objectName` adds its QML type to the id
+  chain (`KHomeButton_QMLTYPE_19`). The number depends on load order, so match the type name and
+  never the number. Result cells are ListItems in the Controls kit and DataItems in the bare kit.
+  The message box is a Window holding a Text with the message. Qt Quick's FileDialog is the shell
+  dialog, so the shared Save As code works unchanged.
+- **Bare Qt Quick is in the tree only through `Accessible.*`.** With the property, a Rectangle
+  button is a Button, a cell a DataItem, and the page is as easy as the Controls one. Without it,
+  UIA shows the window, its title bar and one empty Group, nothing else. A Text is no different:
+  the bare kit's labels needed `Accessible.role: StaticText` before the tab checks could see them.
+  A `objectName` on a field's wrapper Rectangle is lost too, because the wrapper is not in the
+  tree; only its TextInput child is.
+- **The root makes no difference** to automation: `Window` and `ApplicationWindow` give the same
+  tree below the content item.
+- **WebEngine** bridges Chromium's tree itself. The page is a Document, and AutomationIds are Qt
+  chains ending in the DOM id (`…QWebEngineView.QObject.view-login.QObject.user`). One element
+  lost its id: `#proc-input` comes through with no id at all, and is found by its label
+  "Procedure no.". `webview2_uia_adapter(host = "qt")` handles the chain and the label.
+  Over CDP, the Electron adapter worked as it is.
+
+The bare build without `Accessible.*` is driven like Dear PyGui, from the screen
+(`pyside_qml_ocr_adapter()` in [R/pyside.R](R/pyside.R)). OCR finds the labels; the fields and
+the icon-only Home button are clicked at the layout's offsets, scaled by the window's DPI; each
+field is read back with Ctrl+A, Ctrl+C. The message box text is read from the dimmed page. Save As
+is still the shell dialog.
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Widgets | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 3.2 / 4.3 | pass, < 3.0% |
+| Widgets, no objectNames | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 3.0 / 4.0 | pass, < 3.0% |
+| Widgets, QFileDialog | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 2.3 / 2.9 | pass, < 3.0% |
+| Qt Quick Controls | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 3.9 / 7.1 | pass, < 3.0% |
+| Qt Quick Controls, `Window` root | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 4.9 / 9.5 | pass, < 3.0% |
+| Qt Quick Controls, no Accessible, no objectNames | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 8.0 / 10.0 | pass, < 3.0% |
+| Qt Quick bare, with Accessible | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 6.8 / 9.2 | pass, < 3.0% |
+| Qt Quick bare, no Accessible (OCR) | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 10.7 / 14.7 | F-pass, < 3.0% |
+| WebEngine over CDP | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 3.9 / 8.1 | pass, < 3.0% |
+| WebEngine over UIA only | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 5.6 / 7.5 | pass, < 3.0% |
+
+The dialog counts differ by 7 only because the QML output folders already held all 11 PDFs, so
+every save there asked "already exists".
+
+Read the times as rough. The same Qt Quick Controls build with the same seed took between 4.0 and
+9.9 s per row in short runs on the same day, so these rows do not rank the variants by speed.
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. The OCR run read the window 4,451 times
+(p95 90 ms) and found every label it checked (2,178 of 2,178 words); the p95 step took 2.45 s.
+No step failed, so the F-pass rule of a screenshot and OCR dump per failure was never needed.
+
+**One winrpa fix: `rpa_type()` now checks that SetValue took.** On WebEngine's bridged Edit,
+ValuePattern.SetValue returns success and changes nothing. The field stayed empty, the search ran
+on "", and the step failed. In auto mode `rpa_type()` now reads the value back after SetValue; if
+it doesn't match, it focuses the control, selects all and types the text (fix 20 below).
+
+**One runner fix.** Builds that share an event log (the three Widgets variants) ran back to back,
+and the last save of one run fell inside the 2-second slack of the next run's log window. That
+showed as one log mismatch. The cross-check now starts at the app's own "start" event.
+
+**Two traps in Qt Quick Controls, both about popups.**
+- **Popups scale in.** A Menu and a Dialog both grow from a point. A click on "Export PDF..." sent
+  as soon as the item appeared landed beside it, and the menu stayed open. The adapter now waits
+  until the item's rectangle holds still before clicking.
+- **The app reuses one message box.** A Yes to "Record not filled" or "Unsigned report" can open
+  the session warning at once in the same box, within the same frame, so the box is never seen
+  closed. The first 9-round runs of the four UIA-driven QML builds failed on this: the adapter
+  waited for the box to close, timed out, and retried the step. In each build four exports failed and
+  16 more tab steps needed a retry. The adapter now counts a dialog as answered when the box
+  closes *or* shows a different text. If neither happens, the click missed, and the next poll
+  answers it again. A single-round run at chaos 0.7 (61 dialogs) was then clean, and the four
+  builds were run again for 9 rounds (rows above).
+
+**A second runner fix: a retry could act on a step that was already finished.** This is why those
+four exports failed instead of recovering. Attempt 2 began by answering the session warning left
+over from attempt 1, and the app went on to open Save As by itself. The runner then clicked
+Actions behind that modal dialog and timed out, twice. After answering a leftover dialog on a
+retry, `cis_step()` now first checks whether the step is done, and acts only if it is not. The
+change was made after the runs above. It affects retries only, and those runs had none.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -630,6 +731,7 @@ setting.
 | 17 | WPF, standard virtualization | Reads ran at about 75 ms a row: rows are laid out after `GetItem` returns, so each batch found only a few. | Wait until the realised row's rectangle holds still: about 17 ms a row. |
 | 18 | WPF, no virtualization | `rpa_find_all()` over the grid failed with a bare "UIA subtree query failed.", and `rpa_read_table()` retried a timed-out walk of the whole grid twice for every row. | Subtree errors give the HRESULT and say when it is UIA's timeout. `rpa_read_table()` raises that timeout to 2 minutes for its own calls and reads cell by cell after a walk times out. |
 | 19 | WPF, no virtualization | With a record open, every UIA search scoped to the window first listed its children, which took 65 s and passed UIA's timeout; a search of the grid listed its 20,000 realised rows. | New `rpa_element_at(x, y, control_type =)`: the element at a screen point, or its nearest ancestor of a type, by hit test and parent walk. It never lists a container. |
+| 20 | Qt WebEngine | ValuePattern.SetValue on the bridged Chromium Edit returned success and changed nothing, so `rpa_type()` searched for an empty procedure number. | In auto mode `rpa_type()` reads the value back after SetValue. If it does not match, it focuses the control, selects all and types the text. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -689,5 +791,15 @@ Rscript stress/run_stress.R wpf-20k-group 9 --direct --fast --chaos 0.2 --seed 1
 Rscript stress/run_stress.R wpf-20k-novirt 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R mshtml 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
 Rscript stress/run_stress.R hta 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
+Rscript stress/run_stress.R pyside 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-nonames 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qtdialog 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-window 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-plain 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-bare-a11y 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-bare 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-web 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-web-uia 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
