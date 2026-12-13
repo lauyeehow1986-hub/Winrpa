@@ -3,10 +3,12 @@
 winrpa was run against several builds of the same synthetic cardiology information system
 (see [DESIGN.md](DESIGN.md)): **Electron** (driven over CDP, with native dialogs over UI Automation),
 **plain Win32 C++**, **Object Pascal** built twice (Lazarus LCL and Delphi 13 Community Edition
-VCL), **WPF** on .NET 10, and a **WinForms host with an embedded WebView2** page. The WebView2
+VCL), **WPF** on .NET 10, a **WinForms host with an embedded WebView2** page, and **Qt 6 Widgets**
+in C++. The WebView2
 build was driven two ways: over CDP, and over UI Automation alone. The last two builds came out of
 a framework survey, [Windows UI frameworks for winrpa testing](../reports/Windows%20UI%20frameworks%20for%20winrpa%20testing.md),
-which ranks the stacks hospital software actually runs on.
+which ranks the stacks hospital software actually runs on. The Qt build is the first one from the
+follow-up survey of app types not yet covered.
 
 Each run does the following for every procedure number in `data/run_list.csv`:
 1. Double-click the app's shortcut in Explorer.
@@ -44,7 +46,33 @@ full run should end with 11 ok and 1 not found.
 | chaos 0.4, seed 31, 2 rounds | WebView2 over CDP | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 4.7 |
 | chaos 0.3, seed 31, 2 rounds | **WebView2 over UIA only** | 22 / 2 / 0 | 66 | 0 | 0 | 22 | 4.8 |
 | chaos 0.4, seed 31, 2 rounds | WebView2 over UIA only | 22 / 2 / 0 | 80 | 0 | 0 | 22 | 5.0 |
+| chaos 0.3, seed 31, 2 rounds | **Qt 6 Widgets**, shell Save As | 22 / 2 / 0 | 80 (incl. 17 "replace?") | 0 | 0 | 22 | 3.7 |
+| chaos 0.4, seed 31, 2 rounds | Qt 6 Widgets, shell Save As | 22 / 2 / 0 | 92 (incl. 22 "replace?") | 0 | 0 | 22 | 3.7 |
+| chaos 0.3, seed 31, 2 rounds | **Qt 6 Widgets, Qt's own QFileDialog** | 22 / 2 / 0 | 80 (incl. 17 "replace?") | 0 | 0 | 22 | 2.8 |
+| chaos 0.4, seed 31, 2 rounds | Qt 6 Widgets, QFileDialog | 22 / 2 / 0 | 92 (incl. 22 "replace?") | 0 | 0 | 22 | 3.0 |
 <!-- RESULTS -->
+
+### S-pass: 9 rounds per build
+
+The S-pass bar (see `reports/Uncovered Windows app types for winrpa.md`) asks for about 100 found
+rows with no failure: with 0 failures in n rows, the 95% upper bound on the failure rate is about
+3/n. It also asks for 0 log mismatches, every PDF valid, and no step retried more than once.
+`run_stress.R all 9 --fast --chaos 0.4 --seed 21`; chaos 0.4 means about 4 in 10 tab changes
+and exports raise the session warning.
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Win32 | 99 / 9 / 0 | 417 | 0 | 0 | 99 | 4.1 / 5.4 | pass, failure rate < 3.0% |
+| Lazarus | 99 / 9 / 0 | 421 | 0 | 0 | 99 | 4.3 / 5.3 | pass, < 3.0% |
+| Electron (CDP+UIA) | 99 / 9 / 0 | 408 | 0 | 0 | 99 | 4.1 / 6.7 | pass, < 3.0% |
+| WPF | 99 / 9 / 0 | 409 | 0 | 0 | 99 | 10.6 / 23.8 | pass, < 3.0% |
+| WebView2 (CDP+UIA) | 99 / 9 / 0 | 409 | 0 | 0 | 99 | 3.8 / 5.2 | pass, < 3.0% |
+| Qt 6 Widgets | 99 / 9 / 0 | 417 | 0 | 0 | 99 | 7.0 / 9.8 | pass, < 3.0% |
+
+The first WebView2 run stopped in round 9, after 96 rows (88 ok, 8 not found, 0 failed). A
+console window from another program opened over the next click point. winrpa's covered-click
+check refused to click through it and stopped the run, as designed (item 9 below). Run again on
+its own with the same seed, WebView2 passed (the row above).
 
 The WPF rows above were run before winrpa fixes 10 and 11. Rerun on the committed build with the
 same seed, they came out the same: 22 / 2 / 0 at both chaos levels, 73 and 80 dialogs, 0 retries,
@@ -143,6 +171,681 @@ The first UIA run failed every row: winrpa refused every mouse click on the page
 After the fix, the first diagnosis was slowed by failure dumps that stopped above the page
 (fix 11).
 
+### Qt 6 Widgets: no Win32 controls, still easy
+Qt was the first pick of the follow-up survey,
+[Uncovered Windows app types for winrpa](../reports/Uncovered%20Windows%20app%20types%20for%20winrpa.md).
+The build ([qt/](qt/README.md)) is one C++17 file against Qt 6.12 with MSVC. Qt draws every
+control itself, so nothing in the window is a Win32 control, and UIA sees it only through Qt's
+own bridge in `qwindows.dll`. The bridge turned out to be good, and the adapter
+([R/qt.R](R/qt.R)) is the shortest one so far:
+- **AutomationIds are the objectName chain**, e.g. `QApplication.MainWindow.pages.homePage.procEdit`.
+  Any widget with an objectName, which every Designer form gives, can be found by id. The adapter
+  matches the end of the chain, so it survives a renamed parent. The unnamed login edits and the
+  icon-only Home button are found that way.
+- **UIA ClassName is the Qt class**, not the Win32 window class: `QMainWindow`, `QMessageBox`,
+  `QFileDialog`. The shared dialog code only knew `#32770`, so it now also answers
+  `QMessageBox` windows (the "kind qt" rows in each run's dialog log) and fills in either kind of
+  Save As. By default Qt shows the shell's Save As, so a `#32770` with the usual ids (`1001`, `1`,
+  `2`). With `--qt-dialog` it is a `QFileDialog` with a `fileNameEdit`, Save and Cancel, and its
+  "replace?" prompt is a `QMessageBox` with the same caption as the dialog.
+- **The table is easy.** QTableView cells are DataItems named after their text, and clicking the
+  procedure-number cell selects the row. Tabs are TabItems that `rpa_select()` switches, and the
+  menu's items appear inside the main window's subtree as soon as the menu opens, with no fade to
+  wait out (unlike WPF's popup).
+- **Hidden pages leave the tree**, as with WPF and WebView2, so "Summary is gone" is a reliable
+  check that the app went Home.
+
+**One problem, in the test app, not in winrpa.** In the first smoke runs every row after the first
+failed with "UIA subtree query failed". The app had died: it deleted the record tabs' child
+widgets while walking the list of children, corrupted its heap and exited (`0xc0000374` in the
+Application event log). Rebuilding each tab inside a fresh container widget fixed it. The finding
+for winrpa is the message: once the window's process has gone, `rpa_find()` still reports a
+failed UIA query instead of saying the process exited. That is noted, not fixed.
+
+### WinForms: a 10,000-row grid decides everything
+WinForms was task 1 of the follow-up survey. The build ([winforms/](winforms/Program.cs)) is one
+C# file compiled three ways: .NET Framework 4.8; the same exe with the legacy accessibility
+switches on (`Switch.UseLegacyAccessibilityFeatures[.2/.3/.4]`, standing in for an app built for
+4.6/4.7); and .NET 10. A fourth run, `winforms-noscroll`, is the .NET 10 build with `--no-scroll`:
+Search selects the matching row but leaves it scrolled out of view. The worklist is a
+`DataGridView` with 10,000 rows, the procedure number is a `MaskedTextBox`, Export PDF is on a
+ToolStrip drop-down and Home is an icon-only ToolStrip button. Controls carry their `Name`, which
+WinForms gives UIA as the AutomationId.
+
+**The grid sets the rules.** UIA lists all 10,000 rows and 60,000 cells, so any search whose
+scope contains the grid visits them:
+- An AutomationId search from the main window took about 3.2 s; scoped to the pane that holds the
+  control, 0.01 s. A regex search over the window ran for more than 2 minutes.
+- **On .NET Framework 4.8, touching cells killed the app.** A cell-name search scoped to the grid,
+  a walk over its rows (`max_depth = 1`), and `GridPattern.GetItem` each ended with the app dying
+  of a `StackOverflowException`, with or without the legacy switches. `GetItem` returned no cell
+  even with 300 rows, or with the row headers shown. On .NET 10 the same calls are instant and safe:
+  the new `rpa_grid_cell(grid, 9973, "Procedure no.")` returns the cell in under 0.01 s.
+- **Since task 9, winrpa reads these grids through MSAA instead** (fix 27 below). On the 4.8 build
+  `rpa_grid_cell(grid, 9973, "Procedure no.")` now returns the cell in 0.11 s and
+  `rpa_read_table()` reads all 10,000 rows in 26 s, and the app lives. The adapter below was
+  written before that and still leaves the 4.8 grid alone; its runs are unchanged.
+
+So the adapter ([R/winforms.R](R/winforms.R)) looks every home-view control up once after login,
+inside the panes that don't hold the grid, and keeps the elements. On the 4.8 builds it never
+reads the grid: the status bar ("Found at row 9973. Open it.") says the search worked, and the
+record header after Open says it was the right record. On .NET 10 it also reads the found row's
+procedure-number cell with `rpa_grid_cell()`.
+
+**Off-screen rows.** DataGridView cells have no ScrollItemPattern, so `rpa_scroll_into_view()`
+could not bring the hidden row in `winforms-noscroll` into view. It now falls back to MSAA
+`accSelect` through LegacyIAccessiblePattern, which makes the cell current and scrolls it into
+view (fix 12 below); every noscroll row went through that path.
+
+**UIA differences across the builds**
+
+| | .NET 4.8 | 4.8 + legacy switches | .NET 10 |
+|---|---|---|---|
+| Grid cells (`GetItem`, scoped search, row walk) | app dies (StackOverflowException); `rpa_grid_cell()` and `rpa_read_table()` now go through MSAA | same | instant |
+| Cell ScrollItemPattern | (not reached) | (not reached) | none; LegacyIAccessible select works |
+| ToolStrip items | Buttons, no AutomationId; icon-only Home has no name | Home a Button; Report a MenuItem whose drop-down items are its children (no bounds until it opens) | as 4.8 |
+| DateTimePicker (`fromDate`) | ComboBox named "From date", Value only | same | ComboBox with no name; Invoke, Value, ExpandCollapse (expands to a `DropDown` window) |
+| MaskedTextBox | Edit, Value | same | same |
+
+The legacy switches changed one thing, and it was enough to stop the first run at login: the
+Report drop-down stopped being a Button. The adapter looked for the bar's one named Button and
+found none. One direct launch without chaos still showed a Button, so the adapter now takes the
+item named "Report" as either type and, for the MenuItem form, picks "Export PDF..." from its
+children once they have bounds (the drop-down is open).
+
+**The MaskedTextBox can be bypassed, and keystrokes can shift.** On all three builds, setting the
+value through ValuePattern (`rpa_type(mode = "value")`) wrote `XY-ABCD-12` into a box whose mask
+is `\C\P-0000-0000`: the mask only filters keystrokes. Typed keystrokes are filtered, but a
+rejected character does not hold its place: typing `CP-20Z6-0003` gave `CP-2060-003_`, a
+different procedure number. And a box whose mask is already full takes no keystrokes at all. The
+first 9-round run failed every row after the first "No procedure found": the box still held
+`CP-2026-9999`, typing the next number changed nothing, and every later search step failed. The
+adapter now clicks into the box, selects all and deletes before typing, then reads the value back
+before it clicks Search. A script that sets values through ValuePattern instead has to check the
+mask's rules itself.
+
+**Results.** Same S-pass settings as the table above (`run_stress.R <build> 9 --fast --chaos 0.4
+--seed 21 --answer-no-once`), each build on its own.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| .NET 4.8 | 99 / 9 / 0 | 410 | 1 | 0 | 99 | 4.9 / 7.1 | pass, < 3.0% |
+| 4.8 + legacy switches | 99 / 9 / 0 | 403 | 1 | 0 | 99 | 5.1 / 6.8 | pass, < 3.0% |
+| .NET 10 (`rpa_grid_cell`) | 99 / 9 / 0 | 403 | 2 | 0 | 99 | 6.9 / 11.4 | pass, < 3.0% |
+| .NET 10 `--no-scroll` | 99 / 9 / 0 | 403 | 3 | 0 | 99 | 9.5 / 20.3 | pass, < 3.0% |
+
+The no-scroll rows take longest because every found row is scrolled into view through MSAA
+before its cell is read. The grid is read-only, so the survey's "edit a cell with F2" step does
+not apply to this build.
+
+### Dear PyGui: nothing for UIA, so OCR does the reading
+Dear PyGui was task 2 of the follow-up survey. It draws everything itself with Dear ImGui on
+DirectX 11, so UIA sees one window and no controls. The build ([dearpygui/](dearpygui/cardiosys_dpg.py))
+is one Python file. Its adapter ([R/dearpygui.R](R/dearpygui.R)) uses only screen access:
+`rpa_ocr()` and `rpa_find_text()` to read, `rpa_wait_image()` to find the icon-only Home button,
+and mouse clicks and keystrokes to act. Every step is checked by reading the screen again: the
+patient's name after Open, LVEF and cardiac output on Haemodynamics, the first drug on
+Medications, and the status line after Save. In-page warnings are ImGui modals, which the adapter
+finds by their text and answers by clicking the button word on the same line.
+
+**ImGui needs a person-shaped mouse.** These were found while getting the first rows through:
+- *A click counts only on an item that was hovered on an earlier frame.* A teleported mouse that
+  goes down and up in the same frame does nothing. The adapter moves the mouse, waits 60 ms (a few
+  frames), then clicks.
+- *A modal opened in the same frame that closes another one is never shown.* In the app, answering
+  the session warning and opening the Save dialog in one callback lost the dialog. The app now opens
+  the next modal one frame later. Native apps don't have this; an ImGui app under test might.
+- *The default 13 px bitmap font OCRs badly.* Names such as "Omar Pillai" were not read at all.
+  The build loads Segoe UI at 18 px (`--font default` keeps the bitmap font).
+- *Tooltips cover text.* After a hover-click on Home, its "Home" tooltip sat over the page title,
+  so the check for "Procedure search" failed. The adapter moves the mouse away afterwards.
+
+**What Windows OCR gets wrong on this screen.** "OK" reads as `0K`, so the button pattern is
+`^[O0]K$`. "47 %" reads as `4796` (the % as 96, the space lost), so numbers are matched with an
+optional `%` or `96` tail and nothing else, which still rejects 470 or 14.9. It reads a capital I as l
+("Lina lyer"), so text checks let I, l and 1 stand for each other, still as whole words. It can
+drop a long token outright: `CP-2026-0014_cath_report.pdf already exists` came back as "already
+exists", so the line seemed to start 300 px to the right of the popup's buttons, the adapter
+found no Yes under it, and the unanswered popup blocked every later row. Buttons are now looked
+for across the popup's width, not under the first word read. And it splits words where two glyphs
+nearly touch ("Haemodynami cs", "angi ogram"), which `rpa_find_text()` could not match (fix 13
+below).
+
+**A drawn popup sits on top of the page, and OCR reads both.** The adapter first built a popup's
+text from every word in its rows, so it picked up grid cells beside the popup: "No procedure found"
+arrived as "CP-2025-01495 M8856097 ... No procedure found", the runner's `^No procedure found` test
+failed, and CP-2026-9999 timed out instead of ending as not found. It now keeps only the words
+inside the popup's columns.
+
+**F-pass figures.** The runner prints these for adapters that read the screen. *Label words* is a
+separate check: on each view, one fresh OCR pass looks for that view's fixed labels ("Date of
+birth", "Aortic pressure", "Report status" and so on) and counts the words found.
+
+**Results.** `run_stress.R dearpygui 9 --fast --chaos 0.3 --seed 21 --answer-no-once`, the same
+settings as the other 9-round runs apart from chaos 0.3, as the survey asks for this build.
+
+| Run | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| 9 rounds, `--fast` | 99 / 9 / 0 | 364 | 2 | 0 | 99 | 16.5 / 18.7 | 1.96 s (n = 801) | 2376 / 2376 | pass, < 3.0% |
+| 1 round, app latency on (no `--fast`) | 11 / 1 / 0 | 39 | 1 | 0 | 11 | 17.4 / 19.8 | 3.22 s (n = 89) | 264 / 264 | clean |
+
+A step's time covers the whole action: one or two OCR reads (p95 124 ms over 4,622 reads), the
+mouse or keys, any popups answered on the way, and the read-back. The survey's "p95 action under
+2 s" holds only just, and only with `--fast`. Per step, search (p95 2.7 s: type, copy the value
+back, wait for "Found at row"), export (2.4 s) and the Reports tab (2.4 s, which answers up to
+two popups) are over 2 s; Home, Open and the other tabs are under 1.9 s. With the app's own
+latency on (search takes 0.3 to 1.2 s), search's median is 2.9 s. Rows run at about 16 s against
+3 to 10 s on the UIA builds: every check is a screen read, not a property read.
+
+After the 9-round run, two fixes went into how the adapter builds a popup's text: lines in
+top-to-bottom order, and nothing below the first wrapped line. Before them, one round-7 popup's
+text read "2025-10-23 2025-04-27 No procedure found ...", picking up grid dates below the popup;
+that row recovered on a retry. A 12-row round after the fixes (seed 23) was clean: 11 / 1 / 0,
+0 mismatches, every popup's text its own.
+
+### Java Swing: the Access Bridge, or OCR without it
+Swing was task 3 of the follow-up survey. Swing draws every control itself inside one
+`SunAwtFrame`, so UI Automation sees each top-level window as one opaque pane. Its message boxes
+are JOptionPanes and Save As is a JFileChooser, all drawn by Java in their own `SunAwtDialog`
+windows. The build ([swing/](swing/CardioSysSwing.java)) is one Java file, built with JDK 25 and
+packaged by `jpackage` as an app image. `--no-jab` starts it with no assistive technology loaded,
+whatever the per-user setting.
+
+**New in winrpa: a Java Access Bridge client** ([R/jab.R](../R/jab.R), `src/jab_bridge.cpp`).
+`rpa_jab_window()` returns the Java root of a window. `rpa_jab_tree()`, `rpa_jab_find()` and
+`rpa_jab_wait_find()` search it by role, name and description. `rpa_jab_click()`,
+`rpa_jab_set_text()`/`rpa_jab_get_text()`, `rpa_jab_select()` and
+`rpa_jab_table_info()`/`rpa_jab_table_cell()` act on and read the controls. The bridge DLL is
+loaded at run time from the installed JDK/JRE, so winrpa still has no build dependency. All
+bridge calls run on one background thread with its own message loop, as the bridge requires.
+`rpa_jab_click()` clicks with the mouse by default. A Swing button's accessible action runs
+through `invokeAndWait`, so an action that opens a JOptionPane doesn't return until the dialog
+closes.
+
+The survey asks for two runs against this build, plus a check of the error message.
+
+**(b) JAB on: S-pass.** The adapter ([R/swing.R](R/swing.R), `swing_jab_adapter`) reads and
+acts only through the bridge: text fields by their label, tabs as `page tab`, the JOptionPane's
+message from its labels, and the file name as the JFileChooser's only editable text field.
+`swing-jab 9 --fast --chaos 0.3 --seed 21 --answer-no-once`: 99 / 9 / 0, 348 dialogs, 1 retried
+step (the `--answer-no-once` No), 0 mismatches, 99 valid PDFs. Mean 3.5 s and max 6.7 s per row,
+p95 step 0.61 s (n = 801). That is about as fast as the Win32 and Lazarus builds.
+
+**(a) JAB off: F-pass over OCR.** The other adapter (`swing_adapter`) uses only what Windows
+gives any app: window titles from UIA, `rpa_ocr()`, an image match for the icon-only Home
+button, and the mouse and keyboard. Every action is checked by reading the screen again, or the
+field's text over the clipboard. A failed check saves the window and the OCR text.
+`swing 9 --fast --chaos 0.3 --seed 21 --answer-no-once`: 99 / 9 / 0, 355 dialogs, 1 retried
+step, 0 mismatches, 99 valid PDFs. Mean 11.7 s and max 14.6 s per row, p95 step 1.49 s
+(n = 801; Open 1.64 s, search 1.73 s), OCR p95 307 ms over 3,373 reads. Label words read:
+2178 / 2376. The only label missed was "Export PDF", read as `Export POF` in all 99 rows, so the
+Reports page is proved by "Report status" and the export click uses `Export P[DO0]F`.
+
+**X: the bridge off and the JAB adapter.** `swing-jab-off` starts the app with `--no-jab`, then
+runs the JAB adapter. The run stops at login with: *"This is a Java window (SunAwtFrame), but the
+Java Access Bridge is not serving it. The bridge is enabled for this user now; restart the app so
+it loads it."* The whole run, including the launch, took 9 s. When the per-user switch is off,
+the message says to run `jabswitch -enable` instead. These runs used the per-user setting as it
+was; the tests never run jabswitch.
+
+**What Windows OCR gets wrong on Swing's 12 px font.**
+- *Scale.* At the default scale 2, OCR drops short words (MRN, GTN, Missing) and reads
+  "Medication 1" as "Medication I". Scale 4 reads every label except "Export PDF", but loses
+  "65 %" on the Haemodynamics page, which scales 2 and 3 both read. The adapter reads at scale
+  4, and looks for a missed value again at 2 and 3 before failing.
+- *Characters.* "OK" reads as `0K`.
+- *Focus ring.* A focused tab or button carries a focus-ring glyph inside the word or line:
+  `Repor•ts`, `Yes • No`. Both buttons of a JOptionPane come back on one OCR line, so a
+  whole-line pattern like `^Yes$` never matches. Buttons are matched as whole words instead.
+- *Painting.* A JOptionPane captured before Java paints it shows whatever is behind it. One run
+  stopped on an "unknown dialog" whose text was a file list from the desktop. The caption is
+  drawn by Windows, so a capture without "CardioSys" in it is treated as not painted yet.
+- *Small buttons.* OCR often misses the small Open button, so the adapter double-clicks the found
+  row, found by its procedure number.
+
+**Two runner bugs the first 9-round F-pass found.** It ended 37 / 4 / 67. Both bugs were in the
+OCR adapter, not winrpa.
+- *A late answer.* A "No procedure found for CP-2026-9999" popup was decided before its button
+  had painted, so the click never happened. It was answered during the next row's search, which
+  marked CP-2026-0001 as not found. That was a silent wrong outcome. The adapter now decides only
+  once it can see the button. `cis_choose()` also counts a "No procedure found" message only if
+  it names the current row.
+- *A modal left open.* In round 4 the JFileChooser's file name read back empty over the
+  clipboard. The row failed as it should, but the dialog stayed open, modal over the main window,
+  and every later row failed behind it. The adapter now closes a leftover Save dialog before
+  search and Home. The read-back now copies up to three times and retypes once before giving up.
+
+### WPF with 20,000 rows: virtualization, stale elements, and reading it all
+Task 4 of the follow-up survey. The WPF build gained `--rows N`: the home view becomes a
+worklist `DataGrid` with N rows (synthetic filler `CP-2025-nnnnn` plus the 30 real procedures,
+the first at row 7,342), row virtualization on, `VirtualizationMode=Recycling`. Variants:
+`--standard` uses WPF's default non-recycling mode, `--group` groups by cardiologist with
+`IsVirtualizingWhenGrouping`, `--no-virtualize` is the control, and `--row-names` names rows after
+the procedure number. Without it a row is named after its .NET type, "CardioSysWpf.ProcRow", as
+in most WPF apps. Search reports "Found at row N. Select it, then Open." but neither selects nor
+scrolls, so the robot has to reach the row and click it. A click on the wrong row shows up as
+"Selected <other proc>." in the status bar.
+
+**What UIA sees.** GridPattern reports 20,000 rows; about 19 DataItems exist in the tree. A search
+by name finds nothing until the row is on screen. `GridPattern.GetItem(r, c)` makes the grid
+scroll row r into view and returns the cell (0.03 s for row 7,342). A cell held from before a
+scroll goes dead rather than being reused: its name turns into "Item: CardioSysWpf.ProcRow,
+Column Display Index: 0" with an empty rectangle. WPF peers belong to the item, not the
+recycled container, so the held element never names another row. TablePattern returns no
+column headers; the HeaderItem children carry them. Two more traps:
+- UIA answers `GridItem.Row` and `GridItem.Column` with 0 for an element that has no GridItem
+  pattern, so header text blocks and column-resize thumbs look like cell (0, 0).
+- A row realised by `FindItemByProperty` and `Realize` has an empty rectangle and no cells for
+  about 0.1 s. Its cells can keep the placeholder name for up to 0.5 s.
+
+**New in winrpa**
+- `rpa_find_item(container, value, property)`: ItemContainerPattern `FindItemByProperty`, then
+  `VirtualizedItem.Realize` and `ScrollItem.ScrollIntoView`. It reaches rows that are off screen,
+  then waits (`settle`, 2 s at most) until the row has been laid out. Its `how` attribute says
+  what it did.
+- `rpa_click(expect_name =)`: after scrolling the element into view, its name is read again. If
+  it is not `expect_name`, the click is refused with a `winrpa_stale_element` error.
+- `rpa_read_table()` reads every row GridPattern reports, not the visible slice. It asks
+  `GetItem` for the row a page below the first missing one (the grid scrolls that page into view),
+  waits for that row's rectangle to hold still, then reads the rows and their cells in one cached
+  call (children of the grid, then children of each row) and repeats. Only elements with the
+  GridItem pattern count as cells; rows, group items and headers never do. A cell a recycled row
+  still reports with no rectangle is skipped, and an empty value never replaces text already
+  read. If a row cannot be read it stops with an error. The scroll position is put back
+  afterwards. `rows =` reads a range; the `ms` attribute splits time between `GetItem` and the
+  batched reads. `rpa_grid_info()` also falls back to HeaderItems.
+
+**Reading 20,000 rows.** Three designs were timed on the recycling grid:
+
+| Read | Rows 7000–7400 | All 20,000 | Note |
+|---|---|---|---|
+| one `GetItem` per cell | | about 7.5 min (estimate, 3.75 ms a cell) | |
+| `GetItem` on the first missing row, then a cached descendants search | 23.8 s | stopped at row 7,713 | each page was 1 new row; the run ended with "GetItem returned no cell" |
+| `GetItem` a page ahead, cached descendants search | 5.0 s | 372 s | correct, but the descendants search also walked each cell's text element |
+| `GetItem` a page ahead, cached children of grid and rows (shipped) | 5.6 s | 194–197 s | 1,886–1,898 batch reads, 0 single cells, 0 duplicates, 0 empty cells |
+
+Almost all the time is WPF realising rows: about 10 ms a row. The shipped read on each variant:
+
+| Variant | Rows 7000–7400 | All 20,000 | Result |
+|---|---|---|---|
+| recycling | 5.6 s | 194–197 s | correct |
+| standard (non-recycling) | 10.8 s | 332 s, 1,147 batch reads | correct, 0 duplicates, 0 empty, 30 CP-2026 rows |
+| grouped by cardiologist | 8.4 s | 239 s, 1,156 batch reads | correct |
+| no virtualization | 1,413 s | not run (hours) | correct for the range |
+
+The first grouped read took 1,707 s and was wrong: 1 duplicate, 31 CP-2026 rows, and row 7,342
+held another procedure. Recycled containers had overwritten good values with placeholders, and
+header text blocks had been read as cell (0, 0). Walking into the headers also tripled the batch
+reads. In standard mode a batch read straight after `GetItem` found only a few rows laid out (75
+ms a row); waiting for the realised row's rectangle to hold still brought it to about 17 ms.
+
+**No virtualization is the slow case, not the easy one.** The app takes 90 s to start and holds
+5.5 GB. WPF finds each next row by listing all 20,000 of them, so a walk of the grid grows with
+the square of the row count. `rpa_find_all(grid, control_type = "DataItem")` times out after 66 s
+(UIA's transaction timeout, `0x80131505`; the error now says so). `rpa_read_table()` raises that
+timeout to 2 minutes for its own calls; when the walk still times out it reads cell by cell. Rows
+7000–7400 took 1,413 s, measured with a 10-minute limit, so up to 10 of those minutes were the
+walk that timed out. `rpa_find_item()` (0.4 s) and `rpa_grid_cell()` (0.7 s) stay quick, so that build's
+adapter opens rows through those and skips the full read.
+
+**S-pass, 9 rounds each** (`--fast --chaos 0.2 --seed 11`; round 5 sorts the grid by
+Cardiologist, which moves every row; every round starts with a held-element probe):
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| wpf-20k | 99 / 9 / 0 | 320 | 0 | 0 | 99 | 9.3 / 10.4 | pass |
+| wpf-20k-typenames | 99 / 9 / 0 | 320 | 0 | 0 | 99 | 9.4 / 11.3 | pass |
+| wpf-20k-group | 99 / 9 / 0 | 320 | 0 | 0 | 99 | 13.1 / 18.6 | pass |
+| wpf-20k-novirt | 99 / 9 / 0 | 322 | 3 | 0 | 99 | 47.2 / 604.5 | pass |
+
+Logins took 146.0 s, 149.0 s, 246.8 s and 163.5 s: the app builds its 20,000 rows before the
+sign-in window answers. On wpf-20k, `rpa_read_table()` read all 20,000 rows in 144 s at the
+end of the run.
+
+The adapter ([R/wpf.R](R/wpf.R), `wpf20k_adapter`) opens a row by `rpa_find_item` where rows
+carry the procedure number. For type-named rows, and for the no-virtualization build, it uses
+`rpa_grid_cell(grid, N, 1)` with N from the status text, then checks the cell's name. Both
+routes click with `expect_name` and then require "Selected <proc>." in the status bar. The
+probe holds the top visible cell (on the no-virtualization build, cell (1, 1)), scrolls to row
+15,000 or 20, and clicks the held element again: winrpa scrolls it back into view, reads its
+name, and clicks it only if it still names the same row.
+
+The first S-pass round found two problems in the test app and harness rather than winrpa. Row 1
+started out selected: an explicit `ListCollectionView` as `ItemsSource` syncs the current item,
+so clicking row 1 changed nothing and the round-1 probe saw "no selection". The app now sets
+`IsSynchronizedWithCurrentItem = false`. On the recycling build 59 of 108 opens needed a retry,
+because the row had been realised but not yet laid out; `rpa_find_item()` now waits for that.
+
+**With a record open, the no-virtualization window stops answering.** The first 9-round run on
+that build failed its first search three times, at about 2 minutes an attempt. The adapter's
+searches for the overlay, the Open button and the absent Summary tab had no depth limit. UIA's
+`FindFirst` searches depth-first, so a search for anything that comes after the grid in tree order,
+or for something that is not there, walks all of the grid's ~140,000 elements. The window's panels
+have no automation peers, so these controls are children of the window (the tabs one level down),
+and `max_depth = 1` or `2` fixed the home view. The record view stayed stuck: the Open check
+failed twice, at 4–5 minutes an attempt, while the screenshot showed the record open. With a
+record open, the home view is Collapsed but still holds its 20,000 realised rows, and WPF then
+took 65 s to list the window's children. On Home the same depth-1 walk takes 0.0 s. A bounded
+search of the window took 183–196 s and found nothing, and managed UIA's `FindAll(Children)` hit
+the timeout. Every search scoped to the window lists those children first. In the same state,
+`ElementFromPoint` stayed instant, and so did walking up from the hit and listing the tab
+control's children.
+
+So winrpa gained `rpa_element_at(x, y, control_type =)`: the element at a screen point, or its
+nearest ancestor of a given type, found by a hit test and a walk up the parents, never by listing
+a container. With `points = TRUE` the adapter finds the status bar, the toolbar and the Actions
+menu once on Home and holds them. It finds the tab control from the window's centre: in record
+view that point lies in the open tab page, whose ancestors are its TabItem and the Tab, and on
+Home it lies in the worklist, which has no Tab above it. With the overlay up, the hit at the
+centre is either its text or the window itself (the card and the dimmed backdrop have no peers),
+so only then does the adapter scan a column of points for the text, then the row below it for the
+Yes and No buttons. The UIA timeout error now points to `rpa_element_at()` too.
+
+The next 9-round run stalled in the runner, not the adapter. The trial's PDFs were still in the
+output folder, so the export asked "... already exists. Do you want to replace it?". The runner
+looked for that prompt with `rpa_find_all()` from the desktop root, and that search descends into
+the app window. It never found the prompt in time, and row 1 failed after 19 minutes. The runner
+now reaches the prompt by its window: `rpa_window()` returns the top owned window, and a hit test
+at each dialog's centre covers the case where it does not. A 3-row trial then answered all three
+replace prompts.
+
+The run after that failed once, in round 5, where the worklist is sorted by Cardiologist. The
+sort found the column header by listing the grid's children, which on this build are the 20,000
+realised rows, so UIA timed out (491 s). In points mode the adapter now takes the grid from the
+point at the window's centre, and finds the header by hit tests along the grid's top edge. After
+the sort, the unvirtualized grid re-lays out every row: `GetItem` returned no cell for 85.6 s, so
+the sort step waits until cell (1, 1) comes back with its text.
+
+The fourth run passed. The sort row (round 5, CP-2026-0001) took 604.5 s, which includes the
+93 s wait for the grid. The probe straight after the sort raised an error rather than a wrong
+click: the held cell (1, 1), CP-2026-0030 after the sort, was clicked, but the status bar kept
+"No match." from the last search and the row was not selected. The other 8 probes clicked the
+right row. On the grouped build 1 of 9 probes also raised an error: `rpa_click()` refused the
+click because another window covered the point (item 9 below). No probe on any build clicked a
+wrong row.
+
+### MSHTML: Internet Explorer's engine in a WinForms host and in an HTA
+MSHTML (Trident) was task 6. Internet Explorer is gone from Windows 11, but its engine is still
+there and still runs line-of-business apps: WinForms and VB6 programs built on the WebBrowser
+control, and HTML Applications run by `mshta.exe`. One page ([mshtml/page/](mshtml/page/app.js),
+ES5 only) runs in two hosts:
+
+- **MSHTML** ([mshtml/winforms/](mshtml/winforms/Program.cs)) is a .NET Framework 4.8 WinForms
+  window around the WebBrowser control. The host gives the page `window.external` for login, data
+  and the event log, plus its own MessageBox and SaveFileDialog.
+- **HTA** ([cardiosys.hta](mshtml/page/cardiosys.hta)) is the same page under `mshta.exe`, with no
+  program of its own. `hta.js` does the host's work over ActiveX. "Save report as" is a dialog
+  inside the page with a path box, because an HTA has no file dialog. Replacing a file asks with
+  `confirm()`.
+
+What UIA sees is close to WebView2. The page is an `Internet Explorer_Server` pane, and DOM ids
+come through as AutomationIds, so `#user`, `#proc-input` and `#open-btn` work as selectors. Result
+cells are DataItems named by their text, and `role="tab"` buttons are TabItems. Elements with the
+`hidden` attribute drop out of the tree, so "is it shown" is just "can it be found".
+
+There are three kinds of dialog:
+- `alert()` and `confirm()` are ordinary `#32770` boxes ("Message from webpage" in the WinForms
+  host, the window title in the HTA) with a Static text and OK/Cancel. The runner answers them like
+  any native box.
+- `confirm()` has no No button, so the runner now maps a No answer to Cancel.
+- The in-page "Unsigned report" modal (`role="dialog"`) is answered through its buttons.
+
+The adapter ([R/mshtml.R](R/mshtml.R)) is about 130 lines, and the two hosts differ only in
+`save_as`. Neither needed a change in winrpa.
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| MSHTML (WebBrowser in WinForms, .NET 4.8) | 99 / 9 / 0 | 312 | 1 | 0 | 99 | 4.5 / 5.9 | pass, < 3.0% |
+| HTA (`mshta.exe`) | 99 / 9 / 0 | 311 | 1 | 0 | 99 | 3.7 / 4.7 | pass, < 3.0% |
+
+Both runs used `9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once`. The one retried step
+in each is the planned No (here Cancel) to the first "Record not filled" warning. Each run
+answered 27 in-page modals, about 100 session warnings, and 89 "already exists" prompts.
+
+**One build trap: an HTA must not ask for IE=edge.** With `X-UA-Compatible: IE=edge`, the first
+HTA launch stopped on a "Script Error" box: "Unable to get property 'match' of undefined or null
+reference". From IE10 mode on, `mshta` ignores the `<hta:application>` element, so
+`cisapp.commandLine` was undefined. The page now asks for `IE=9`, as HTAs in the wild usually do.
+The modal also centres with `margin: auto`, because IE9 mode has no flexbox. The WinForms host is
+not affected: its page, `index.html`, keeps `IE=edge`, which selects IE11 mode without any registry
+setting.
+
+### PySide6: Qt Widgets, Qt Quick and Qt WebEngine from Python
+Qt for Python was task 7. Three apps in [pyside/](pyside/) share one data layer
+([cis_data.py](pyside/cis_data.py)), and switches pick the variants:
+
+- **Widgets** ([cardiosys_qtwidgets.py](pyside/cardiosys_qtwidgets.py)) is the Qt C++ build again,
+  written in Python. `--no-names` clears every `objectName`; `--qt-dialog` uses Qt's own
+  QFileDialog instead of the shell's Save As.
+- **Qt Quick** ([cardiosys_qml.py](pyside/cardiosys_qml.py), [qml/](pyside/qml/CisApp.qml)) is one
+  QML scene. Its widgets come from a small kit in two versions: Qt Quick Controls, or bare
+  `Rectangle` + `MouseArea` items (`--bare`). `--no-a11y` leaves out every `Accessible.*`
+  property, `--no-names` every `objectName`, and `--window-root` swaps the `ApplicationWindow`
+  root for a plain `Window`.
+- **WebEngine** ([cardiosys_qtweb.py](pyside/cardiosys_qtweb.py)) is the Electron page in a
+  QWebEngineView, with a Python bridge over QWebChannel. `--cdp-port` sets
+  `QTWEBENGINE_REMOTE_DEBUGGING` before Qt starts.
+
+What UIA sees:
+
+- **Widgets with no names.** AutomationIds become class chains
+  (`QApplication.QMainWindow.QStackedWidget.QWidget.QLineEdit`). Every control can still be found
+  by its name: the line edit takes its name from its buddy label. The one exception is Home, an
+  icon-only tool button with neither name nor id: it is the left-most button on the tool bar.
+  `qt_adapter(ids = FALSE)` does this.
+- **Qt Quick.** Controls have names from their text, so buttons, tabs and menu items are found by
+  name with or without `Accessible.name`. An item with no `objectName` adds its QML type to the id
+  chain (`KHomeButton_QMLTYPE_19`). The number depends on load order, so match the type name and
+  never the number. Result cells are ListItems in the Controls kit and DataItems in the bare kit.
+  The message box is a Window holding a Text with the message. Qt Quick's FileDialog is the shell
+  dialog, so the shared Save As code works unchanged.
+- **Bare Qt Quick is in the tree only through `Accessible.*`.** With the property, a Rectangle
+  button is a Button, a cell a DataItem, and the page is as easy as the Controls one. Without it,
+  UIA shows the window, its title bar and one empty Group, nothing else. A Text is no different:
+  the bare kit's labels needed `Accessible.role: StaticText` before the tab checks could see them.
+  A `objectName` on a field's wrapper Rectangle is lost too, because the wrapper is not in the
+  tree; only its TextInput child is.
+- **The root makes no difference** to automation: `Window` and `ApplicationWindow` give the same
+  tree below the content item.
+- **WebEngine** bridges Chromium's tree itself. The page is a Document, and AutomationIds are Qt
+  chains ending in the DOM id (`…QWebEngineView.QObject.view-login.QObject.user`). One element
+  lost its id: `#proc-input` comes through with no id at all, and is found by its label
+  "Procedure no.". `webview2_uia_adapter(host = "qt")` handles the chain and the label.
+  Over CDP, the Electron adapter worked as it is.
+
+The bare build without `Accessible.*` is driven like Dear PyGui, from the screen
+(`pyside_qml_ocr_adapter()` in [R/pyside.R](R/pyside.R)). OCR finds the labels; the fields and
+the icon-only Home button are clicked at the layout's offsets, scaled by the window's DPI; each
+field is read back with Ctrl+A, Ctrl+C. The message box text is read from the dimmed page. Save As
+is still the shell dialog.
+
+| App | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Widgets | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 3.2 / 4.3 | pass, < 3.0% |
+| Widgets, no objectNames | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 3.0 / 4.0 | pass, < 3.0% |
+| Widgets, QFileDialog | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 2.3 / 2.9 | pass, < 3.0% |
+| Qt Quick Controls | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 3.9 / 7.1 | pass, < 3.0% |
+| Qt Quick Controls, `Window` root | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 4.9 / 9.5 | pass, < 3.0% |
+| Qt Quick Controls, no Accessible, no objectNames | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 8.0 / 10.0 | pass, < 3.0% |
+| Qt Quick bare, with Accessible | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 6.8 / 9.2 | pass, < 3.0% |
+| Qt Quick bare, no Accessible (OCR) | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 10.7 / 14.7 | F-pass, < 3.0% |
+| WebEngine over CDP | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 3.9 / 8.1 | pass, < 3.0% |
+| WebEngine over UIA only | 99 / 9 / 0 | 308 | 0 | 0 | 99 | 5.6 / 7.5 | pass, < 3.0% |
+
+The dialog counts differ by 7 only because the QML output folders already held all 11 PDFs, so
+every save there asked "already exists".
+
+Read the times as rough. The same Qt Quick Controls build with the same seed took between 4.0 and
+9.9 s per row in short runs on the same day, so these rows do not rank the variants by speed.
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. The OCR run read the window 4,451 times
+(p95 90 ms) and found every label it checked (2,178 of 2,178 words); the p95 step took 2.45 s.
+No step failed, so the F-pass rule of a screenshot and OCR dump per failure was never needed.
+
+**One winrpa fix: `rpa_type()` now checks that SetValue took.** On WebEngine's bridged Edit,
+ValuePattern.SetValue returns success and changes nothing. The field stayed empty, the search ran
+on "", and the step failed. In auto mode `rpa_type()` now reads the value back after SetValue; if
+it doesn't match, it focuses the control, selects all and types the text (fix 20 below).
+
+**One runner fix.** Builds that share an event log (the three Widgets variants) ran back to back,
+and the last save of one run fell inside the 2-second slack of the next run's log window. That
+showed as one log mismatch. The cross-check now starts at the app's own "start" event.
+
+**Two traps in Qt Quick Controls, both about popups.**
+- **Popups scale in.** A Menu and a Dialog both grow from a point. A click on "Export PDF..." sent
+  as soon as the item appeared landed beside it, and the menu stayed open. The adapter now waits
+  until the item's rectangle holds still before clicking.
+- **The app reuses one message box.** A Yes to "Record not filled" or "Unsigned report" can open
+  the session warning at once in the same box, within the same frame, so the box is never seen
+  closed. The first 9-round runs of the four UIA-driven QML builds failed on this: the adapter
+  waited for the box to close, timed out, and retried the step. In each build four exports failed and
+  16 more tab steps needed a retry. The adapter now counts a dialog as answered when the box
+  closes *or* shows a different text. If neither happens, the click missed, and the next poll
+  answers it again. A single-round run at chaos 0.7 (61 dialogs) was then clean, and the four
+  builds were run again for 9 rounds (rows above).
+
+**A second runner fix: a retry could act on a step that was already finished.** This is why those
+four exports failed instead of recovering. Attempt 2 began by answering the session warning left
+over from attempt 1, and the app went on to open Save As by itself. The runner then clicked
+Actions behind that modal dialog and timed out, twice. After answering a leftover dialog on a
+retry, `cis_step()` now first checks whether the step is done, and acts only if it is not. The
+change was made after the runs above. It affects retries only, and those runs had none.
+
+### Win32 list of 50,000 rows, and ActiveX hosts in ATL and WinForms
+Task 8 has two parts: a classic ListView too large to walk, and programs whose window holds
+another vendor's ActiveX control.
+
+**The list.** The Win32 build takes `--rows 50000` and then shows its worklist in an owner-data
+("virtual") `SysListView32`: the control stores no text and asks the app for each cell. There are
+three variants: 64-bit; 32-bit and not DPI-aware, driven from 64-bit R; and `--drawn`, where the app
+paints every cell itself and gives the control no text. winrpa's new `rpa_listview_*()` functions ask
+the control with `LVM_*` messages, passing the structures through memory allocated in the app.
+
+| Working on 50,000 rows (64-bit app) | Time |
+|---|---|
+| Read every row and 7 columns, `rpa_listview_read()` | 5.4 to 6.8 s (32-bit app: 7.4 to 8.7 s) |
+| Find a row by its first column, `rpa_listview_find()` | 1 ms (p95) where the app answers `LVN_ODFINDITEM`; about 0.7 s by scanning |
+| Find a row by name over UIA, `rpa_find()` | 8.5 s |
+| List the rows over UIA, `rpa_find_all(control_type = "ListItem")` | 59 s, for the first 100 |
+| Find a control that comes *after* the list over UIA | 42 to 45 s; 0.01 s with `max_depth = 1` |
+
+- **Any UIA search that passes the list pays for all of it**, even a search for a button. The
+  adapter ([R/win32.R](R/win32.R)) looks for controls among the window's direct children only. In
+  the 32-bit app an unbounded search ran into UIA's timeout after 66 s.
+- **Row numbers go stale.** `rpa_listview_select(expect =)` reads the first column again and
+  refuses a row that no longer holds it. Each run asked for the wrong row once per record: 99 of 99
+  refused, none selected.
+- **Painted cells read as empty.** `rpa_listview_read()` warns (`winrpa_listview_blank`) instead of
+  passing off 50,000 blank rows as data. The adapter selects the row, takes its rectangle from the
+  control and reads it by OCR. OCR scale mattered: of 30 captured rows, 1.5x read all 30, 2x read
+  28, 2.5x read 2, and 3x or 4x none. The adapter reads at 2x, and again at 1.5x if the record's
+  identifiers don't match.
+
+**The ActiveX hosts.**
+- **ATL** ([atl/](atl/main.cpp)) is a C++ frame whose `CAxWindow` hosts `Shell.Explorer`, showing the
+  MSHTML page above. The host talks to the page through a hand-written `IDispatch`. UIA sees an
+  `AtlAxWin140` pane and the same page elements below it as in the WinForms host, so the MSHTML adapter
+  drove it unchanged.
+- **AxHost** ([axhost/](axhost/Angiogram.cs)) is the .NET 4.8 WinForms build, 32-bit, with a sixth tab
+  holding the Windows Media Player control through an AxImp wrapper. The runner opens that tab for
+  every record and plays a short synthetic angiogram.
+
+**UIA stops at the media player's edge.** It shows one pane with no children and no patterns. The
+control does describe its buttons, but only through MSAA's *window* object (`OBJID_WINDOW`): asked
+for its *client* object, which is the one UIA's bridge uses, it reports no children. The pane's name
+is wrong as well: WinForms names a control after the label before it, so the player is called
+"Signed". winrpa does not read `OBJID_WINDOW`. The adapter ([R/winforms.R](R/winforms.R)) finds the pane
+by its class, checks that the point where Play should be belongs to it, clicks, and reads the
+player's status line by OCR until it says "Playing". The app logs the control's own
+`PlayStateChange` event as an independent check: 99 plays by the runner, 99 in the log, for the
+same records.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Win32, 50,000 rows, 64-bit | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.2 / 5.0 | pass, < 3.0% |
+| Win32, 50,000 rows, 32-bit | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.7 / 6.1 | pass, < 3.0% |
+| Win32, 50,000 painted rows (OCR) | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.0 / 6.5 | pass, < 3.0% |
+| ATL `CAxWindow` with MSHTML | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.6 / 9.3 | pass, < 3.0% |
+| WinForms AxHost with Media Player | 99 / 9 / 0 | 335 | 0 | 0 | 99 | 6.6 / 12.9 | pass, < 3.0% |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. On the painted list OCR read 594 of 594
+cells. The first ATL run stopped at login, before its first record: another program's window was in
+front, and winrpa refused to click into it (fix 9 below). The row above is the rerun.
+
+The Win32 and WinForms sources changed for these builds (shared code moved to
+[win32/core.h](win32/core.h); the extra tab), so the plain builds were run again for one round: 11 ok
+and 1 not found each, no retries or mismatches. So was Dear PyGui, because fix 22 changes what OCR
+is given: the same result, 264 of 264 label words.
+
+**Building them.** `win32\build_msvc.cmd` and `atl\build.cmd` need Visual Studio 2026 with ATL;
+`axhost\build.cmd` needs the .NET SDK and AxImp from the Windows SDK. The Win32 sources were
+missing from the repository until now: an ignore rule meant for Delphi's `Win32/` output also
+matched `win32/` on Windows.
+
+### Mixed hosting: WinForms inside WPF, and WPF inside WinForms
+Task 9 puts one UI framework inside the other, where the two meet at a child window.
+- **WPF host** ([mixed/wpfhost/](mixed/wpfhost/HostedWorklist.cs)) is the WPF build with its
+  worklist replaced by a `WindowsFormsHost`. Inside it are a WinForms ComboBox (cardiologist), a
+  DateTimePicker (from date) and a 1,000-row DataGridView.
+- **WinForms host** ([mixed/formshost/](mixed/formshost/HostedWorklist.cs)) is the WinForms build
+  with its worklist replaced by an `ElementHost`. Inside it are a WPF ToggleButton that opens a WPF
+  `Popup` listing the cardiologists, and a virtualizing WPF DataGrid with all 10,000 rows.
+
+Each is built for .NET 10 and for .NET Framework 4.8. In both, the filters decide which rows the
+grid shows, and Search only reports the row: "Found at row 412 of 431. Select it, then Open."
+
+**What the runner does** ([R/mixed.R](R/mixed.R)). It crosses each seam by keyboard and checks every
+landing with the new `rpa_focused()`:
+- WPF host: procedure box, then Tab to Search, then Tab into the hosted ComboBox (WPF to WinForms)
+  and Tab to the date.
+- WinForms host: Tab from Search to the date, then Tab into the hosted filter (WinForms to WPF),
+  and after the choice Shift+Tab back out (WPF to WinForms).
+- It picks the cardiologist from the opened list.
+- In the WPF host it types the date part by part and opens the calendar drop-down every third
+  search.
+- It fetches the found row's cell with `rpa_grid_cell()`, checks it holds the procedure number,
+  scrolls it into view and clicks it. In the WPF host it then Tabs from the grid to Open (WinForms
+  to WPF) and presses Space.
+
+The app logs the filters it applied with every search. Across the four runs below all 432 searches
+were logged (108 each, one per click on Search) with the procedure's own cardiologist. Every from
+date fell on, or up to 40 days before, the procedure's date.
+
+**What the seam did and didn't do**
+- **Tab crossed cleanly every time**, both ways, on both runtimes: 207 crossings per WPF-host run
+  and 216 per WinForms-host run, with the focus where expected each time.
+- **The trees join up.** UIA shows the hosted controls under the host's pane, so each is found by
+  `max_depth = 1` steps from the window. The WPF popup and the WinForms calendar are separate
+  top-level windows, and items in the popup are still found from the main window.
+- **The hosted DataGridView is a WinForms grid with the same problems.** The 4.8 build died on
+  `GetItem` (StackOverflowException), and over UIA `rpa_read_table()` on the .NET 10 build had not
+  read 1,000 rows after 400 s. winrpa now reads WinForms grids through MSAA (fix 27): 1.6 s on
+  .NET 10 and 2.7 s on 4.8, with `rpa_grid_cell()` in 0.004 s and 0.1 s.
+- **The DateTimePicker accepts a ValuePattern write and ignores it.** `rpa_set_value()` returned
+  success and the date stayed at 2025-01-01 on both runtimes. winrpa now warns when a control's
+  value doesn't change (fix 28).
+- **Typing the date needs care.** The control keeps the part edited last selected, and Left and
+  Right wrap around. The first trial typed the second search's year into the day. The runner now
+  clicks the year before typing, then reads the date back.
+- **The WPF grid scrolls itself.** The cell `rpa_grid_cell()` returns from the WPF DataGrid is
+  already in view. Rows in the WinForms grid were scrolled in through MSAA `accSelect` (99 of 99).
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| WPF host, .NET 10 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.5 / 7.1 | pass, < 3.0% |
+| WPF host, .NET 4.8 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.9 / 8.7 | pass, < 3.0% |
+| WinForms host, .NET 10 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.7 / 7.5 | pass, < 3.0% |
+| WinForms host, .NET 4.8 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.8 / 7.5 | pass, < 3.0% |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. The plain WinForms build (.NET 4.8) shares its source with the WinForms host, so it was run again for one round: 11 ok and 1 not found, no retries or mismatches.
+
+**Not tested: a per-monitor DPI mismatch.** This PC has one display at 100% scale, so a DPI-aware
+and a DPI-unaware build look the same. Testing it needs a second display or a change to the display
+scale.
+
+**Building them.** `mixed\build.cmd` needs the .NET 10 SDK and the .NET Framework 4.8 targeting
+pack. The WPF and WinForms sources are shared with the plain builds (`#if WFHOST`, `#if WPFHOST`).
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -159,6 +862,23 @@ After the fix, the first diagnosis was slowed by failure dumps that stopped abov
 | 9 | Every desktop app | Halfway through the chaos 0.4 run, Windows put up a firewall prompt for another program (`adb.exe`, unrelated to the test). It dims the whole screen with a `Shell_SystemDim` layer. `rpa_click(method = "mouse")` clicked into that layer and returned as if it had worked: the Save button never got the click, the Save As dialog stayed open, and every later row failed at "search" after three retries, about 48 s each. | Before a mouse click, `rpa_click()` checks which window is under the click point. If it belongs to another process, winrpa brings the target forward once, then stops with an error of class `winrpa_click_covered` that names the covering window, or says a system prompt is up. The stress runner stops the run on that error instead of failing each row. |
 | 10 | WebView2 | Every mouse click on the web page was refused as "covered by another window", and the window named was the app's own main window. UIA reports page elements with the pid of `msedgewebview2.exe`, but the window under the point climbs to the host's top-level window, so item 9's pid check saw a mismatch. | `cpp_window_at_point()` also returns the pid of every window from the hit window up to its root. A click is allowed when the target's pid is in that chain, which covers content another process draws inside the app's window. A third process covering the target is still refused. |
 | 11 | WebView2, Electron | Failure dumps (`rpa_step()` and `rpa_wait_for()`) kept 3 levels of the UIA tree. Web content starts 4 levels down, so a dump from a web-hosted app showed only empty panes. | Dumps go 12 levels and 400 nodes deep, settable with `options(winrpa.debug_tree_depth, winrpa.debug_tree_nodes)`. |
+| 12 | WinForms | `rpa_scroll_into_view()` needs ScrollItemPattern, which DataGridView cells don't have, so a found row left out of view stayed out of view. | It falls back to LegacyIAccessiblePattern `accSelect` (take focus and select), which makes the cell current and scrolls the grid to it. |
+| 13 | Dear PyGui | Windows OCR splits a word where two glyphs nearly touch ("Haemodynami cs", "Medi cati ons"). `rpa_find_text("Haemodynamics")` matched whole words only, so it found nothing and the tab click failed. | When the whole-word search finds nothing, it tries again with the spaces between OCR words dropped. The match must still start and end on word edges, so "dynamics" or "Medicat" don't match. The row returned spans the joined words. |
+| 14 | WPF, 20,000 rows | Off-screen rows of a virtualizing grid have no UIA element. `rpa_find()` could not reach them, and `rpa_read_table()` read only the rows on screen. | New `rpa_find_item()`: ItemContainerPattern, `Realize`, then a wait until the row is laid out. `rpa_read_table()` reads page by page through `GridPattern.GetItem`. |
+| 15 | WPF, 20,000 rows | An element held from before a scroll could be clicked without checking it still named the same row. | `rpa_click(expect_name =)` scrolls the element in, waits for its rectangle to hold still, reads the name again, and refuses a mismatch with `winrpa_stale_element`. |
+| 16 | WPF, grouped grid | The batched read took header text blocks and resize thumbs as cell (0, 0), because UIA answers `GridItem.Row` with 0 for elements without the pattern. Recycled placeholders also overwrote values. Result: 1,707 s, 1 duplicate, 31 CP-2026 rows. | Only elements with the GridItem pattern count as cells; rows, groups and headers never do. Cells with no rectangle are skipped, the first non-empty text is kept, and headers are not walked: 239 s, correct. |
+| 17 | WPF, standard virtualization | Reads ran at about 75 ms a row: rows are laid out after `GetItem` returns, so each batch found only a few. | Wait until the realised row's rectangle holds still: about 17 ms a row. |
+| 18 | WPF, no virtualization | `rpa_find_all()` over the grid failed with a bare "UIA subtree query failed.", and `rpa_read_table()` retried a timed-out walk of the whole grid twice for every row. | Subtree errors give the HRESULT and say when it is UIA's timeout. `rpa_read_table()` raises that timeout to 2 minutes for its own calls and reads cell by cell after a walk times out. |
+| 19 | WPF, no virtualization | With a record open, every UIA search scoped to the window first listed its children, which took 65 s and passed UIA's timeout; a search of the grid listed its 20,000 realised rows. | New `rpa_element_at(x, y, control_type =)`: the element at a screen point, or its nearest ancestor of a type, by hit test and parent walk. It never lists a container. |
+| 20 | Qt WebEngine | ValuePattern.SetValue on the bridged Chromium Edit returned success and changed nothing, so `rpa_type()` searched for an empty procedure number. | In auto mode `rpa_type()` reads the value back after SetValue. If it does not match, it focuses the control, selects all and types the text. |
+| 21 | Windows CI | `rpa_ocr()` crashed R in every normally optimised build. Its COM interfaces were declared in an anonymous namespace, so GCC assumed nothing else could implement them and turned the calls into traps. Development builds are not optimised and worked. | The interfaces are in a named namespace. |
+| 22 | Win32 painted rows | Windows OCR returns nothing, with no error, for an image under 40 px high, and misreads text that touches the edge, so a single grid row often read as empty. | `rpa_ocr()` adds a margin around thin regions. |
+| 23 | Headless Edge | With an update waiting, Edge starts a fresh copy of itself and the process winrpa launched exits, so `rpa_web_close()` ended the wrong one and the browser stayed. The connection was also dropped right after the request to close, which cancels it and can lose cookies. | The browser runs in a job object, so the copy is known. Close waits for the browser to quit, then ends what is left. |
+| 24 | Windows CI | After `rpa_web_switch_tab()`, a popup that took any time to load read as an empty, finished page. | The switch waits, within its timeout, for the tab's own page. |
+| 25 | Win32, 50,000 rows | UIA makes one element per row, so reading or searching a large list took from 8 s to over a minute, and painted rows have no text at all. | New `rpa_listview_info()`, `_read()`, `_find()`, `_select()` and `_rect()` ask the control by message. |
+| 26 | Mixed hosting | There was no way to ask which element has the keyboard focus, so a script could not check where Tab had gone. | New `rpa_focused()`. |
+| 27 | WinForms on .NET 4.8 | `GridPattern.GetItem`, and any search or walk over a DataGridView's rows, ended the app with a `StackOverflowException`. On .NET 10 the calls work, but reading 1,000 rows over UIA took more than 6 minutes. | `rpa_grid_cell()`, `rpa_grid_info()` and `rpa_read_table()` read WinForms grids through MSAA (`accChild` on the grid's window): rows, cells, headers, hidden rows and columns skipped, display order kept. The cell comes back as a UIA element, so it can be read, scrolled to and clicked. `rpa_read_table()` reports `attr(, "via")`. |
+| 28 | WinForms DateTimePicker | `rpa_set_value()` and `rpa_type(mode = "value")` returned success when the control ignored the value. | They read the value back and warn (`winrpa_value_unchanged`), naming neither value when `secret = TRUE`. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -206,5 +926,36 @@ Rscript stress/record_electron.R
 Rscript stress/replay_electron.R edited
 Rscript stress/run_stress.R wpf 2 --fast --chaos 0.4 --seed 31
 Rscript stress/run_stress.R webview2-uia 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R qt 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R qt-qtdialog 2 --fast --chaos 0.4 --seed 31
+Rscript stress/run_stress.R dearpygui 9 --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R swing 9 --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R swing-jab 9 --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R swing-jab-off 1 --limit 2 --fast
+Rscript stress/run_stress.R wpf-20k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpf-20k-typenames 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpf-20k-group 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpf-20k-novirt 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R mshtml 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
+Rscript stress/run_stress.R hta 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
+Rscript stress/run_stress.R pyside 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-nonames 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qtdialog 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-window 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-plain 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-bare-a11y 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-qml-bare 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-web 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R pyside-web-uia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R win32-50k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R win32-50k-x86 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R win32-50k-drawn 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R atl 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R axhost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpfhost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpfhost-net48 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R formshost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R formshost-net48 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

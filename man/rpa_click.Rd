@@ -8,7 +8,8 @@ rpa_click(
   target,
   button = c("left", "right", "middle"),
   clicks = 1L,
-  method = c("auto", "invoke", "mouse")
+  method = c("auto", "invoke", "mouse"),
+  expect_name = NULL
 )
 }
 \arguments{
@@ -25,6 +26,13 @@ the target's process. If another app's window covers it (a firewall or UAC-style
 prompt, a toast, a chat window), the target's window is brought forward once; if it is
 still covered, the click stops with an error of class \code{winrpa_click_covered} instead of
 clicking the wrong window. \code{options(winrpa.click_hit_test = FALSE)} turns the check off.}
+
+\item{expect_name}{Optional character scalar. For a mouse click, the element's name is read
+again after it is scrolled into view, just before the click; if it is not \code{expect_name},
+the click stops with an error of class \code{winrpa_stale_element}. Use it when clicking an
+element found earlier in a virtualizing list or grid: scrolling, sorting or a refresh can
+leave a held element dead (an empty rectangle, a placeholder name) or, in lists that
+recycle their item containers, showing another row.}
 }
 \value{
 Invisibly returns \code{target} for pipe chaining.

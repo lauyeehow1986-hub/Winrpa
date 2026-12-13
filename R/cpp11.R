@@ -180,6 +180,90 @@ cpp_window_at_point <- function(x, y) {
   .Call(`_winrpa_cpp_window_at_point`, x, y)
 }
 
+cpp_jab_start <- function(dll, timeout) {
+  .Call(`_winrpa_cpp_jab_start`, dll, timeout)
+}
+
+cpp_jab_started <- function() {
+  .Call(`_winrpa_cpp_jab_started`)
+}
+
+cpp_jab_is_java_window <- function(hwnd, timeout) {
+  .Call(`_winrpa_cpp_jab_is_java_window`, hwnd, timeout)
+}
+
+cpp_jab_from_hwnd <- function(hwnd, timeout) {
+  .Call(`_winrpa_cpp_jab_from_hwnd`, hwnd, timeout)
+}
+
+cpp_jab_focused <- function(hwnd, timeout) {
+  .Call(`_winrpa_cpp_jab_focused`, hwnd, timeout)
+}
+
+cpp_jab_info <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_info`, el, timeout)
+}
+
+cpp_jab_child <- function(el, index, timeout) {
+  .Call(`_winrpa_cpp_jab_child`, el, index, timeout)
+}
+
+cpp_jab_parent <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_parent`, el, timeout)
+}
+
+cpp_jab_walk <- function(el, max_depth, max_nodes, max_children, timeout) {
+  .Call(`_winrpa_cpp_jab_walk`, el, max_depth, max_nodes, max_children, timeout)
+}
+
+cpp_jab_do_action <- function(el, action, timeout) {
+  .Call(`_winrpa_cpp_jab_do_action`, el, action, timeout)
+}
+
+cpp_jab_set_text <- function(el, text, timeout) {
+  .Call(`_winrpa_cpp_jab_set_text`, el, text, timeout)
+}
+
+cpp_jab_focus <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_focus`, el, timeout)
+}
+
+cpp_jab_select_child <- function(el, index, clear, timeout) {
+  .Call(`_winrpa_cpp_jab_select_child`, el, index, clear, timeout)
+}
+
+cpp_jab_table_info <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_table_info`, el, timeout)
+}
+
+cpp_jab_table_cell <- function(table, row, column, timeout) {
+  .Call(`_winrpa_cpp_jab_table_cell`, table, row, column, timeout)
+}
+
+cpp_jab_version <- function(el, timeout) {
+  .Call(`_winrpa_cpp_jab_version`, el, timeout)
+}
+
+cpp_listview_info <- function(hwnd_hex) {
+  .Call(`_winrpa_cpp_listview_info`, hwnd_hex)
+}
+
+cpp_listview_read <- function(hwnd_hex, rows, cols) {
+  .Call(`_winrpa_cpp_listview_read`, hwnd_hex, rows, cols)
+}
+
+cpp_listview_find <- function(hwnd_hex, text, col, start, partial) {
+  .Call(`_winrpa_cpp_listview_find`, hwnd_hex, text, col, start, partial)
+}
+
+cpp_listview_select <- function(hwnd_hex, row) {
+  .Call(`_winrpa_cpp_listview_select`, hwnd_hex, row)
+}
+
+cpp_listview_rect <- function(hwnd_hex, row, col, scroll) {
+  .Call(`_winrpa_cpp_listview_rect`, hwnd_hex, row, col, scroll)
+}
+
 cpp_shutdown_runtime <- function() {
   invisible(.Call(`_winrpa_cpp_shutdown_runtime`))
 }
@@ -214,6 +298,14 @@ cpp_ring_buffer_selftest <- function(n_push) {
 
 cpp_encode_bmp_test <- function(width, height) {
   .Call(`_winrpa_cpp_encode_bmp_test`, width, height)
+}
+
+cpp_ocr <- function(image_path, region, scale, language, interp) {
+  .Call(`_winrpa_cpp_ocr`, image_path, region, scale, language, interp)
+}
+
+cpp_region_signature <- function(region, step) {
+  .Call(`_winrpa_cpp_region_signature`, region, step)
 }
 
 cpp_record_start <- function(include_wheel, redact_passwords, install_stop_hotkey, stop_mods, stop_vk, image_dir, patch_w, patch_h) {
@@ -301,7 +393,7 @@ cpp_uia_get_value <- function(elem_xptr) {
 }
 
 cpp_uia_set_value <- function(elem_xptr, value) {
-  invisible(.Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value))
+  .Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value)
 }
 
 cpp_uia_toggle <- function(elem_xptr, timeout_ms) {
@@ -316,10 +408,30 @@ cpp_uia_expand_collapse <- function(elem_xptr, expand, timeout_ms) {
   .Call(`_winrpa_cpp_uia_expand_collapse`, elem_xptr, expand, timeout_ms)
 }
 
-cpp_uia_scroll_into_view <- function(elem_xptr) {
-  invisible(.Call(`_winrpa_cpp_uia_scroll_into_view`, elem_xptr))
+cpp_uia_scroll_into_view <- function(elem_xptr, fallback) {
+  .Call(`_winrpa_cpp_uia_scroll_into_view`, elem_xptr, fallback)
 }
 
-cpp_uia_read_table <- function(elem_xptr) {
-  .Call(`_winrpa_cpp_uia_read_table`, elem_xptr)
+cpp_uia_read_table <- function(elem_xptr, rows_from, rows_to) {
+  .Call(`_winrpa_cpp_uia_read_table`, elem_xptr, rows_from, rows_to)
+}
+
+cpp_uia_find_item <- function(elem_xptr, property, value, realize) {
+  .Call(`_winrpa_cpp_uia_find_item`, elem_xptr, property, value, realize)
+}
+
+cpp_uia_grid_cell <- function(elem_xptr, row, col) {
+  .Call(`_winrpa_cpp_uia_grid_cell`, elem_xptr, row, col)
+}
+
+cpp_uia_element_at <- function(x, y, control_type) {
+  .Call(`_winrpa_cpp_uia_element_at`, x, y, control_type)
+}
+
+cpp_uia_focused <- function() {
+  .Call(`_winrpa_cpp_uia_focused`)
+}
+
+cpp_uia_grid_info <- function(elem_xptr) {
+  .Call(`_winrpa_cpp_uia_grid_info`, elem_xptr)
 }

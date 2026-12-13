@@ -359,6 +359,73 @@ rpa_find <- function(parent = NULL,
   matches[[1L]]
 }
 
+#' Get the UI Element at a Screen Point
+#'
+#' `rpa_element_at()` asks UI Automation which element is at screen point
+#' `(x, y)`, the way a mouse hover would, and returns it. With `control_type`,
+#' it returns the nearest element of that type at or above the hit instead, for
+#' example the `"Tab"` control around a point inside a tab page.
+#'
+#' A hit test and a walk up the parents never list any container's children.
+#' [rpa_find()] does, and on some apps listing one container is very slow: a
+#' WPF window whose collapsed view still holds a grid with every row realised
+#' can take over a minute to list its own children, so every search scoped to
+#' that window stalls, while the element at a point comes back at once. Take the
+#' point from something already known, such as a window's or a held element's
+#' rectangle (see [rpa_element_info()]).
+#'
+#' @param x,y Screen coordinates in physical pixels, as in the `left`, `top`,
+#'   `right` and `bottom` fields of [rpa_element_info()].
+#' @param control_type Optional UIA control type, as in [rpa_find()]. When
+#'   given, the hit or its nearest ancestor of this type is returned.
+#'
+#' @return A `winrpa_element`, or `NULL` when `control_type` is given and no
+#'   element of that type contains the point.
+#' @seealso [rpa_find()], [rpa_grid_cell()], [rpa_find_item()]
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' wins <- rpa_windows()
+#' if (nrow(wins) > 0L) {
+#'   w <- rpa_window(pid = wins$pid[1L])
+#'   r <- rpa_element_info(w)
+#'   el <- rpa_element_at((r$left + r$right) / 2, (r$top + r$bottom) / 2)
+#'   rpa_element_info(el)$control_type
+#' }
+rpa_element_at <- function(x, y, control_type = NULL) {
+  ok_num <- function(v) is.numeric(v) && length(v) == 1L && !is.na(v) && is.finite(v)
+  if (!ok_num(x) || !ok_num(y)) {
+    rlang::abort("'x' and 'y' must be single finite numbers.")
+  }
+  if (!is.null(control_type) &&
+      (!is.character(control_type) || length(control_type) != 1L || is.na(control_type) ||
+       !nzchar(control_type))) {
+    rlang::abort("'control_type' must be NULL or a single non-empty string.")
+  }
+  rpa_session_check()
+  as_winrpa_element(cpp_uia_element_at(as.double(x), as.double(y), control_type %||% ""))
+}
+
+#' Get the Element with the Keyboard Focus
+#'
+#' `rpa_focused()` returns the element that the next keystroke goes to, in
+#' whichever window is in front. Use it to check where Tab went before typing,
+#' for example in a form that mixes two toolkits (a WPF window hosting Windows
+#' Forms controls, or the reverse), where each side keeps its own tab order.
+#'
+#' Focus moves a moment after the key that moves it, so wait for the element you
+#' expect with [rpa_wait_for()] rather than reading it once.
+#'
+#' @return A `winrpa_element`, or `NULL` when no element has the focus.
+#' @seealso [rpa_key_chord()], [rpa_element_at()]
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' el <- rpa_focused()
+#' if (!is.null(el)) rpa_element_info(el)$control_type
+rpa_focused <- function() {
+  rpa_session_check()
+  as_winrpa_element(cpp_uia_focused())
+}
+
 #' Inspect Cached Properties and Supported Patterns of a UI Element
 #'
 #' @param target A `winrpa_element` object.

@@ -12,13 +12,68 @@ cis_titles <- c(
   delphi = paste("CardioSys", EM, "Pascal"),
   wpf = paste("CardioSys", EM, "WPF"),
   webview2 = paste("CardioSys", EM, "WebView2"),
-  `webview2-uia` = paste("CardioSys", EM, "WebView2")
+  `webview2-uia` = paste("CardioSys", EM, "WebView2"),
+  qt = paste("CardioSys", EM, "Qt"),
+  `qt-qtdialog` = paste("CardioSys", EM, "Qt"),
+  dearpygui = paste("CardioSys", EM, "Dear PyGui"),
+  winforms = paste("CardioSys", EM, "WinForms"),
+  `winforms-legacy` = paste("CardioSys", EM, "WinForms"),
+  `winforms-net10` = paste("CardioSys", EM, "WinForms"),
+  `winforms-noscroll` = paste("CardioSys", EM, "WinForms"),
+  swing = paste("CardioSys", EM, "Swing"),
+  `swing-jab` = paste("CardioSys", EM, "Swing"),
+  `swing-jab-off` = paste("CardioSys", EM, "Swing"),
+  `wpf-20k` = paste("CardioSys", EM, "WPF"),
+  `wpf-20k-group` = paste("CardioSys", EM, "WPF"),
+  `wpf-20k-typenames` = paste("CardioSys", EM, "WPF"),
+  `wpf-20k-novirt` = paste("CardioSys", EM, "WPF"),
+  mshtml = paste("CardioSys", EM, "MSHTML"),
+  hta = paste("CardioSys", EM, "HTA"),
+  pyside = paste("CardioSys", EM, "PySide"),
+  `pyside-nonames` = paste("CardioSys", EM, "PySide"),
+  `pyside-qtdialog` = paste("CardioSys", EM, "PySide"),
+  `pyside-qml` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-window` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-plain` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-bare-a11y` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-qml-bare` = paste("CardioSys", EM, "PySide QML"),
+  `pyside-web` = paste("CardioSys", EM, "PySide Web"),
+  `pyside-web-uia` = paste("CardioSys", EM, "PySide Web"),
+  `win32-50k` = paste("CardioSys", EM, "Win32"),
+  `win32-50k-x86` = paste("CardioSys", EM, "Win32"),
+  `win32-50k-drawn` = paste("CardioSys", EM, "Win32"),
+  atl = paste("CardioSys", EM, "ATL"),
+  axhost = paste("CardioSys", EM, "AxHost"),
+  wpfhost = paste("CardioSys", EM, "WPF host"),
+  `wpfhost-net48` = paste("CardioSys", EM, "WPF host"),
+  formshost = paste("CardioSys", EM, "WinForms host"),
+  `formshost-net48` = paste("CardioSys", EM, "WinForms host")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    pascal = "CardioSys Pascal", delphi = "CardioSys Delphi",
                    wpf = "CardioSys WPF", webview2 = "CardioSys WebView2",
-                   `webview2-uia` = "CardioSys WebView2 no CDP")
+                   `webview2-uia` = "CardioSys WebView2 no CDP",
+                   qt = "CardioSys Qt", `qt-qtdialog` = "CardioSys Qt dialog",
+                   dearpygui = "CardioSys Dear PyGui", winforms = "CardioSys WinForms",
+                   `winforms-legacy` = "CardioSys WinForms legacy", `winforms-net10` = "CardioSys WinForms net10",
+                   `winforms-noscroll` = "CardioSys WinForms no scroll",
+                   swing = "CardioSys Swing no JAB", `swing-jab` = "CardioSys Swing",
+                   `swing-jab-off` = "CardioSys Swing no JAB",
+                   `wpf-20k` = "CardioSys WPF 20k", `wpf-20k-group` = "CardioSys WPF 20k grouped",
+                   `wpf-20k-typenames` = "CardioSys WPF 20k type names",
+                   `wpf-20k-novirt` = "CardioSys WPF 20k no virtualization",
+                   mshtml = "CardioSys MSHTML", hta = "CardioSys HTA",
+                   pyside = "CardioSys PySide", `pyside-nonames` = "CardioSys PySide no names",
+                   `pyside-qtdialog` = "CardioSys PySide Qt dialog", `pyside-qml` = "CardioSys PySide QML",
+                   `pyside-qml-window` = "CardioSys PySide QML Window", `pyside-qml-plain` = "CardioSys PySide QML plain",
+                   `pyside-qml-bare-a11y` = "CardioSys PySide QML bare a11y", `pyside-qml-bare` = "CardioSys PySide QML bare",
+                   `pyside-web` = "CardioSys PySide Web", `pyside-web-uia` = "CardioSys PySide Web no CDP",
+                   `win32-50k` = "CardioSys Win32 50k", `win32-50k-x86` = "CardioSys Win32 50k x86",
+                   `win32-50k-drawn` = "CardioSys Win32 50k drawn",
+                   atl = "CardioSys ATL", axhost = "CardioSys AxHost",
+                   wpfhost = "CardioSys WPF host", `wpfhost-net48` = "CardioSys WPF host net48",
+                   formshost = "CardioSys WinForms host", `formshost-net48` = "CardioSys WinForms host net48")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -33,7 +88,12 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", app)
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = "wpf",
+                     `pyside-nonames` = , `pyside-qtdialog` = "pyside",
+                     `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
+                     `pyside-web` = , `pyside-web-uia` = "pysideweb",
+                     `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
+                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -51,7 +111,10 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
 # Decide the answer for a warning. Default Yes/OK; "Record not filled" is answered No once
 # when the runner was started with --answer-no-once, to check the app and runner recover.
 cis_choose <- function(ctx, text, buttons) {
-  if (grepl("^No procedure found", text)) ctx$not_found <- TRUE
+  # Only this row's message counts: a late answer to the last row's prompt must not mark
+  # this one not found.
+  if (grepl("^No procedure found", text) &&
+      (!grepl("CP-\\d{4}-\\d{4}", text) || grepl(ctx$proc, text, fixed = TRUE))) ctx$not_found <- TRUE
   want <- if (grepl("^Record not filled", text) && ctx$answer_no_once && !ctx$no_used) {
     ctx$no_used <- TRUE
     ctx$retry_now <- TRUE
@@ -61,6 +124,8 @@ cis_choose <- function(ctx, text, buttons) {
   } else {
     "OK"
   }
+  # confirm() in MSHTML has OK and Cancel only: its No is Cancel.
+  if (identical(want, "No") && !"No" %in% buttons && "Cancel" %in% buttons) want <- "Cancel"
   if (!want %in% buttons && length(buttons)) want <- buttons[[1]]
   want
 }
@@ -72,12 +137,38 @@ cis_note_dialog <- function(ctx, kind, text, answer) {
   )
 }
 
-# Native modal windows (#32770) that belong to the app: message boxes, TaskDialogs, the
-# "Confirm Save As" replace prompt. The Save As dialog itself is handled by cis_save_as().
+# Modal windows that belong to the app: native message boxes, TaskDialogs and the "Confirm
+# Save As" replace prompt (#32770), plus Qt's own QMessageBox, which Qt draws itself (UIA class
+# "QMessageBox"; it is no #32770). Qt's file dialog asks "replace?" in a QMessageBox captioned
+# "Save report as", so that name is only skipped for #32770. The Save As dialog itself is
+# handled by cis_save_as().
 cis_native_dialogs <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & w$class_name == "#32770" & w$name != "Save report as", , drop = FALSE]
+  w[w$pid == pid & ((w$class_name == "#32770" & w$name != "Save report as") |
+                      w$class_name == "QMessageBox"), , drop = FALSE]
+}
+
+# File dialogs: the shell's (#32770, also what Qt shows by default) and Qt's own QFileDialog.
+cis_file_dialog_classes <- c("#32770", "QFileDialog")
+file_dialog_parts <- function(sv, class_name) {
+  if (identical(class_name, "QFileDialog")) {
+    list(name = rpa_wait_find(sv, automation_id = "fileNameEdit$", control_type = "Edit", regex = TRUE, timeout = 5),
+         ok = function() rpa_find(sv, name = "Save", control_type = "Button", exact = TRUE),
+         cancel = function() rpa_find(sv, name = "Cancel", control_type = "Button", exact = TRUE))
+  } else {
+    list(name = rpa_wait_find(sv, automation_id = "1001", control_type = "Edit", timeout = 5),
+         ok = function() rpa_find(sv, automation_id = "1", control_type = "Button"),
+         cancel = function() rpa_find(sv, automation_id = "2", control_type = "Button"))
+  }
+}
+save_as_window <- function(pid) {
+  w <- save_as_windows(pid)
+  if (!nrow(w)) return(NULL)
+  el <- tryCatch(rpa_window("Save report as", class_name = w$class_name[1], pid = pid),
+                 error = function(e) NULL)
+  if (!is.null(el)) attr(el, "cis_class") <- w$class_name[1]
+  el
 }
 
 cis_known_prompt <- function(text) {
@@ -90,9 +181,10 @@ cis_known_prompt <- function(text) {
 cis_answer_native <- function(ctx) {
   d <- cis_native_dialogs(ctx$pid)
   if (!nrow(d)) return(FALSE)
-  el <- tryCatch(rpa_window(title = d$name[1], class_name = "#32770", pid = ctx$pid),
+  el <- tryCatch(rpa_window(title = d$name[1], class_name = d$class_name[1], pid = ctx$pid),
                  error = function(e) NULL)
   if (is.null(el)) return(FALSE)
+  kind <- if (d$class_name[1] == "QMessageBox") "qt" else "native"
   tr <- rpa_inspect_tree(el, max_depth = 4)
   texts <- tr$name[tr$control_type == "Text" & nzchar(tr$name)]
   text <- if (length(texts)) texts[[which.max(nchar(texts))]] else d$name[1]
@@ -108,7 +200,7 @@ cis_answer_native <- function(ctx) {
   ans <- cis_choose(ctx, text, buttons)
   btn <- rpa_find(el, name = ans, control_type = "Button", exact = TRUE)
   rpa_click(btn, method = "mouse")
-  cis_note_dialog(ctx, "native", text, ans)
+  cis_note_dialog(ctx, kind, text, ans)
   hwnd <- d$hwnd[1]
   tryCatch(rpa_wait_for(function() !hwnd %in% cis_native_dialogs(ctx$pid)$hwnd,
                         timeout = 5, label = "dialog to close"),
@@ -121,12 +213,21 @@ cis_answer_native <- function(ctx) {
 # two #32770 windows called "Save report as", and only one of them is the file dialog. Find
 # the one without the File name box (automation id 1001) and answer it.
 cis_answer_save_as_prompt <- function(ctx) {
-  if (nrow(save_as_windows(ctx$pid)) < 2L) return(FALSE)
-  cands <- tryCatch(rpa_find_all(NULL, name = "Save report as", control_type = "Window"),
-                    error = function(e) list())
-  for (el in cands) {
+  w <- save_as_windows(ctx$pid)
+  if (nrow(w) < 2L) return(FALSE)
+  # Reach both windows without searching the desktop tree: a search from the root descends
+  # into the app window, which in the no-virtualization WPF build takes a minute or more per
+  # call. rpa_window() picks the top owned window (normally the prompt); the hit test at
+  # each window's centre finds the other one when it does not.
+  cands <- c(list(tryCatch(rpa_window("Save report as", class_name = w$class_name[1], pid = ctx$pid),
+                           error = function(e) NULL)),
+             lapply(order((w$right - w$left) * (w$bottom - w$top)), function(k) {
+               tryCatch(rpa_element_at((w$left[k] + w$right[k]) / 2, (w$top[k] + w$bottom[k]) / 2, "Window"),
+                        error = function(e) NULL)
+             }))
+  for (el in Filter(Negate(is.null), cands)) {
     i <- tryCatch(info(el), error = function(e) NULL)
-    if (is.null(i) || !identical(as.numeric(i$pid), as.numeric(ctx$pid))) next
+    if (is.null(i) || !identical(as.numeric(i$pid), as.numeric(ctx$pid)) || !identical(i$name, "Save report as")) next
     tr <- rpa_inspect_tree(el, max_depth = 3)
     if ("1001" %in% tr$automation_id) next
     texts <- tr$name[tr$control_type == "Text" & nzchar(tr$name)]
@@ -178,16 +279,39 @@ cis_until <- function(ctx, pred, timeout = 10, label = "condition") {
 # One workflow step: answer stray dialogs, act, then wait for proof the step worked. A step
 # interrupted by a dialog (or that did not take) is repeated.
 cis_step <- function(ctx, label, action, check, timeout = 10, retries = 2L) {
+  attempt <- 0L
+  run <- function() {
+    attempt <<- attempt + 1L
+    answered <- cis_answer_all(ctx)
+    # On a retry, the dialog just answered may have been all that held the last attempt up: the
+    # app then finishes the step itself (opens Save As, say), and acting again would click
+    # behind it. Give it a moment, and act only if the step is still not done.
+    if (attempt > 1L && answered > 0L) {
+      done <- tryCatch({ cis_until(ctx, check, timeout = 2, label = label); TRUE }, error = function(e) FALSE)
+      if (done) return(invisible(TRUE))
+    }
+    action()
+    cis_until(ctx, check, timeout = timeout, label = label)
+  }
   rpa_step(
     sprintf("%s %s", ctx$proc, label),
-    {
-      cis_answer_all(ctx)
-      action()
-      cis_until(ctx, check, timeout = timeout, label = label)
-    },
+    run(),
     on_error = "retry", retries = retries, retry_wait = 0.3,
     window = ctx$main, session = ctx$web, log_dir = ctx$log_dir
   )
+}
+
+# A check that fails outside rpa_step (the F-pass read-back) leaves the same evidence a failed
+# step does: the window as captured, and what OCR read in it. Returns the two paths.
+cis_evidence <- function(ctx, label, words = NULL) {
+  dir.create(ctx$log_dir, recursive = TRUE, showWarnings = FALSE)
+  stem <- file.path(ctx$log_dir, sprintf("%s_%s_%s", ctx$proc, gsub("[^A-Za-z0-9]+", "_", label),
+                                          format(Sys.time(), "%Y%m%d_%H%M%S")))
+  png <- tryCatch(rpa_screenshot(ctx$main, path = paste0(stem, ".bmp")), error = function(e) NA_character_)
+  txt <- paste0(stem, "_ocr.txt")
+  lines <- if (is.null(words)) character() else attr(words, "lines")
+  writeLines(c(sprintf("%s %s: OCR lines", ctx$proc, label), lines), txt, useBytes = TRUE)
+  c(screenshot = png, dump = txt)
 }
 
 # ---- launch and login ----------------------------------------------------------------------
@@ -266,26 +390,24 @@ cis_login_native <- function(ctx, timeout = 40) {
 cis_save_as <- function(ctx, path) {
   sv <- NULL
   cis_until(ctx, function() {
-    sv <<- tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                    error = function(e) NULL)
+    sv <<- save_as_window(ctx$pid)
     !is.null(sv)
   }, timeout = 15, label = "Save As dialog")
   started <- Sys.time()
-  name_box <- rpa_wait_find(sv, automation_id = "1001", control_type = "Edit", timeout = 5)
-  rpa_type(name_box, normalizePath(path, winslash = "\\", mustWork = FALSE))
-  rpa_click(rpa_find(sv, automation_id = "1", control_type = "Button"), method = "mouse")
-  # The "already exists. Replace it?" prompt is a #32770 owned by Save As; cis_until answers it.
+  parts <- file_dialog_parts(sv, attr(sv, "cis_class"))
+  rpa_type(parts$name, normalizePath(path, winslash = "\\", mustWork = FALSE))
+  rpa_click(parts$ok(), method = "mouse")
+  # The "already exists. Replace it?" prompt (a #32770 owned by the shell dialog, or a
+  # QMessageBox from Qt's dialog) is answered by cis_until.
   cis_until(ctx, function() {
-    file.exists(path) && file.mtime(path) >= started - 1 &&
-      is.null(tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                       error = function(e) NULL))
+    file.exists(path) && file.mtime(path) >= started - 1 && !nrow(save_as_windows(ctx$pid))
   }, timeout = 15, label = "PDF on disk")
 }
 
 save_as_windows <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & w$class_name == "#32770" & w$name == "Save report as", , drop = FALSE]
+  w[w$pid == pid & w$class_name %in% cis_file_dialog_classes & w$name == "Save report as", , drop = FALSE]
 }
 
 # Cancel every Save As the app has open (a failed step can leave more than one).
@@ -294,9 +416,8 @@ cis_cancel_save_as <- function(ctx) {
     w <- save_as_windows(ctx$pid)
     if (!nrow(w)) return(invisible(TRUE))
     for (i in seq_len(nrow(w))) {
-      sv <- tryCatch(rpa_window("Save report as", class_name = "#32770", pid = ctx$pid),
-                     error = function(e) NULL)
-      if (!is.null(sv)) try(rpa_click(rpa_find(sv, automation_id = "2", control_type = "Button"),
+      sv <- save_as_window(ctx$pid)
+      if (!is.null(sv)) try(rpa_click(file_dialog_parts(sv, attr(sv, "cis_class"))$cancel(),
                                       method = "mouse"), silent = TRUE)
       Sys.sleep(0.4)
       try(cis_answer_native(ctx), silent = TRUE)
@@ -333,11 +454,14 @@ cis_do_one <- function(ctx, ad, proc_no) {
     if (!found) {
       list(status = "not_found")
     } else {
-      ad$open(ctx)
-      for (t in c("Procedure", "Haemodynamics", "Medications", "Reports")) ad$tab(ctx, t)
-      ad$export(ctx)
-      cis_save_as(ctx, target)
-      ad$home(ctx)
+      verify <- function(step) if (!is.null(ad$verify)) ad$verify(ctx, step)
+      verify("search")
+      ad$open(ctx); verify("open")
+      for (t in c("Procedure", "Haemodynamics", "Medications", "Reports")) { ad$tab(ctx, t); verify(paste("tab", t)) }
+      ad$export(ctx); verify("export")
+      # Adapters whose app draws its own file dialog (Swing, Dear PyGui, ...) supply save_as.
+      (if (is.null(ad$save_as)) cis_save_as else ad$save_as)(ctx, target); verify("save")
+      ad$home(ctx); verify("home")
       list(status = "ok")
     }
   }, error = function(e) {
@@ -376,9 +500,15 @@ cis_events <- function(kind, since) {
     vapply(m, function(x) if (length(x) == 2) x[2] else NA_character_, "")
   }
   ev <- data.frame(ts = get("ts"), event = get("event"), proc_no = get("proc_no"),
-                   text = get("text"), answer = get("answer"), stringsAsFactors = FALSE)
+                   text = get("text"), answer = get("answer"), state = get("state"),
+                   cardiologist = get("cardiologist"), from = get("from"), stringsAsFactors = FALSE)
   ts <- as.POSIXct(sub("Z$", "", ev$ts), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")
-  ev[!is.na(ts) & ts >= since - 2, , drop = FALSE]
+  keep <- !is.na(ts) & ts >= since - 2
+  # Builds that share a log kind run back to back: the last save of the previous run can fall
+  # inside the 2 s slack, so start at this run's own "start" event when there is one.
+  first <- which(keep & ev$event == "start")
+  if (length(first)) keep <- keep & seq_along(keep) >= first[1]
+  ev[keep, , drop = FALSE]
 }
 
 cis_cross_check <- function(results, ev) {
@@ -394,3 +524,16 @@ cis_cross_check <- function(results, ev) {
   )
 }
 `%|na|%` <- function(x, y) ifelse(is.na(x), y, x)
+
+# ---- standard-pass verdict -----------------------------------------------------------------
+# S-pass (reports/Uncovered Windows app types for winrpa.md): every round ends with all found rows
+# ok and only the planted CP-2026-9999 not found, 0 event-log mismatches, every PDF valid, and no
+# step needing more than one retry. With n found rows and 0 failures, the 95% upper bound on the
+# failure rate is about 3/n (rule of three); S-pass asks for n >= ~100, i.e. 9 rounds.
+spass_verdict <- function(res, steps, mismatch, rounds) {
+  ok <- res[res$status == "ok", , drop = FALSE]
+  clean <- !any(res$status == "failed") && all(res$proc_no[res$status == "not_found"] == "CP-2026-9999") &&
+    !nrow(mismatch) && all(ok$pdf_ok) && all(steps$attempts <= 2)
+  bound <- sprintf("<%.1f%%", 100 * 3 / max(1, nrow(ok)))
+  if (!clean) "fail" else if (nrow(ok) >= 99) paste("pass", bound) else paste("clean", bound)
+}

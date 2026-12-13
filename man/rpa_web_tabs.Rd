@@ -27,7 +27,7 @@ or title. With neither (and no \code{index}), the newest other tab is used.}
 
 \item{index}{Optional position in \code{rpa_web_tabs()} instead of a pattern.}
 
-\item{timeout}{Seconds to wait for a matching tab to appear.}
+\item{timeout}{Seconds to wait for a matching tab to appear and show its page.}
 
 \item{activate}{Logical; bring the tab to the front (needed for real
 desktop input such as \code{\link[=rpa_mouse_click]{rpa_mouse_click()}} or for screenshots of visible

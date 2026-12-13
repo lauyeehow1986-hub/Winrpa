@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The WinForms CardioSys (../winforms/Program.cs) plus an Angiogram tab that hosts the Windows
+       Media Player ActiveX control through AxHost. 32-bit, as nearly every app with a licensed
+       OCX is. build.cmd makes the wrappers in interop\ with AxImp first. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>CardioSysAxHost</AssemblyName>
+    <RootNamespace>CardioSysWinForms</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);AXHOST</DefineConstants>
+    <AppConfig>..\winforms\app.config</AppConfig>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\winforms\Program.cs" />
+    <Reference Include="System.Configuration" />
+    <Reference Include="AxWMPLib"><HintPath>interop\AxWMPLib.dll</HintPath></Reference>
+    <Reference Include="WMPLib"><HintPath>interop\WMPLib.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

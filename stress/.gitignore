@@ -8,8 +8,8 @@ out/
 lib/
 backup/
 __history/
-Win32/
-Win64/
+pascal/Win32/
+pascal/Win64/
 *.dcu
 *.identcache
 *.local
@@ -17,3 +17,10 @@ launch/*.lnk
 *.dproj
 bin/
 obj/
+qt/build/
+winforms/build/
+swing/build/
+win32/build/
+atl/build/
+axhost/build/
+axhost/interop/

@@ -4,17 +4,58 @@
 \alias{rpa_read_table}
 \title{Extract a UI Automation Grid or Table as a Data Frame}
 \usage{
-rpa_read_table(target)
+rpa_read_table(target, rows = NULL)
 }
 \arguments{
 \item{target}{A \code{winrpa_element} supporting \code{GridPattern} (and optionally
-\code{TablePattern} for column headers).}
+\code{TablePattern} for column headers; without them the grid's \code{HeaderItem}
+children are used).}
+
+\item{rows}{Optional range of 1-based row numbers to read, such as \code{1:100}.
+Only its smallest and largest values are used. \code{NULL} reads every row.
+
+A WinForms \code{DataGridView} is read row by row through MSAA, the older
+accessibility interface, with the attribute \code{via} set to \code{"msaa"}. On .NET
+Framework, \code{GetItem} ends the application (see \code{\link[=rpa_grid_cell]{rpa_grid_cell()}}); on .NET
+10, the walk over the UIA rows took more than 6 minutes for 1,000 rows,
+where MSAA takes about 3 seconds.}
 }
 \value{
-A \code{data.frame} containing the table cells as character columns.
+A \code{data.frame} containing the table cells as character columns. Its
+attributes \code{via} (\code{"uia"} or \code{"msaa"}), \code{grid_rows} (rows in the grid), \code{first_row}, \code{pages} (batched
+reads), \code{single_cells} (cells read one by one) and \code{ms} (milliseconds
+spent in \code{GetItem} and in the batched reads) describe the read.
 }
 \description{
-Extract a UI Automation Grid or Table as a Data Frame
+Reads every row the grid reports through \code{GridPattern.RowCount}, not only the
+rows on screen. A virtualizing grid (a WPF \code{DataGrid}, a WinUI \code{ListView})
+has UIA elements only for the rows in view, so a tree walk sees a slice of
+the data. \code{rpa_read_table()} asks for the row a page below the first
+missing one with \code{GridPattern.GetItem} (which makes the grid scroll it into
+view), then reads every realised row and its cells in one batched call with
+a UIA cache request, and repeats until all rows are read. The grid's scroll
+position is put back afterwards. If a row cannot be read the call stops with
+an error rather than return part of the table.
+}
+\details{
+A 20,000-row, six-column WPF \code{DataGrid} reads in about three minutes this
+way (about 10 ms a row, almost all of it the grid realising rows); a cell by
+cell read takes several times longer. With WPF's default, non-recycling
+virtualization it is nearer 18 ms a row, and with grouping about 12 ms. Pass
+\code{rows} to read part of a large grid: rows 7000 to 7400 of the same grid take
+about 6 seconds.
+
+A large grid with virtualization turned off is the slow case. WPF finds each
+next row by listing all of them, so one walk of a 20,000-row grid outlasts UI
+Automation's timeout. The read then falls back to one cell at a time: rows
+7000 to 7400 of such a grid took 24 minutes. Use \code{rows} for small ranges, or
+\code{\link[=rpa_grid_cell]{rpa_grid_cell()}} for single cells.
+
+Only elements with the \code{GridItem} pattern count as cells, and rows, group
+items and column headers never do (UIA answers \code{GridItem.Row} with 0 for an
+element without the pattern). A cell that a recycled row still reports with
+no rectangle is skipped and read again later, and an empty value never
+replaces text already read for that cell.
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}

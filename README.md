@@ -18,7 +18,8 @@
 ## Key Features
 
 - **Native C++17 Web Browser CDP Engine (`rpa_web_*`):** Launches or connects to Microsoft Edge / Google Chrome over built-in Windows WinHTTP WebSockets (`-lwinhttp`, zero extra R dependencies) with **CSS & XPath selectors**, trusted `Input.dispatchMouseEvent` / `Input.insertText`, true **`DOMContentLoaded` and XHR/fetch network-idle waits**, headless `<input type="file">` uploads (`DOM.setFileInputFiles`), lossless PNG screenshots, and UIA window handoff (`rpa_web_window()`).
-- **Dedicated MTA COM UI Automation Worker:** Isolates `IUIAutomation` from R's STA GUI thread with server-side property filtering (`exact = TRUE`, `control_type`, `automation_id`), `FindFirstBuildCache` fast lookup, bounded `max_depth` BFS, `rpa_inspect_tree()`, post-scroll `rpa_click()` coordinate re-query, window lifecycle controls (`rpa_window_focus()`, `rpa_window_maximize()`, `rpa_window_minimize()`, `rpa_window_restore()`, `rpa_window_close()`), and `rpa_read_table()`.
+- **Dedicated MTA COM UI Automation Worker:** Isolates `IUIAutomation` from R's STA GUI thread with server-side property filtering (`exact = TRUE`, `control_type`, `automation_id`), `FindFirstBuildCache` fast lookup, bounded `max_depth` BFS, `rpa_inspect_tree()`, post-scroll `rpa_click()` coordinate re-query, window lifecycle controls (`rpa_window_focus()`, `rpa_window_maximize()`, `rpa_window_minimize()`, `rpa_window_restore()`, `rpa_window_close()`), `rpa_focused()`, and `rpa_read_table()` (WinForms grids are read through MSAA, which is faster and does not crash .NET Framework apps).
+- **Large Win32 Lists by Message (`rpa_listview_*`):** Reads, finds and selects rows of a `SysListView32` (WinForms `ListView`, Delphi `TListView`) by asking the control, not by walking one UIA element per row: 50,000 rows x 7 columns in about 6 s, from 64-bit R on 32-bit apps too.
 - **Non-Stealing Background Desktop Messaging:** `rpa_post_click()` and `rpa_post_text()` send `WM_LBUTTONDOWN/UP` and UTF-16 `WM_CHAR` messages to occluded Win32 controls via `PostMessageW()` without moving the physical cursor or stealing focus (while locked Windows screens still require headless CDP `rpa_web_*()` because the Windows kernel isolates `Winlogon` from GUI rendering).
 - **Multi-Mode Input Injection & RAII Chords:** Supports `auto`, `value`, grouped UTF-16 `unicode` surrogate pairs (`>= 2ms` yield for RichEditD2DPT), hardware `scancode`, transactional `paste`, and `secret = TRUE` masking.
 - **Per-Monitor V2 DPI & VirtualDesk Mouse Control:** Handles negative multi-monitor coordinates cleanly via `MOUSEEVENTF_VIRTUALDESK` (`0..65535`) and queries `GetDpiForMonitor()`.
@@ -71,6 +72,16 @@ rpa_record_start(image_dir = "clicks")   # saves a patch per click; unnamed clic
 rpa_schedule("run.R", "daily-report", at = "08:30", repeat_mode = "weekly",
              days = c("mon", "tue", "wed", "thu", "fri"))
 rpa_schedule_list()
+
+# A 50,000-row Win32 list: ask the control, and refuse a row that has moved
+grid <- rpa_find(rpa_window("Worklist", regex = TRUE), class_name = "SysListView32")
+row <- rpa_listview_find(grid, "CP-2026-0003")
+rpa_listview_select(grid, row, expect = "CP-2026-0003")
+
+# Java Swing / AWT: UIA sees one pane; the Java Access Bridge sees the controls
+root <- rpa_jab_window(rpa_window("CardioSys", class_name = "SunAwtFrame", regex = TRUE))
+rpa_jab_set_text(rpa_jab_find(root, role = "text", name = "Procedure no."), "CP-2026-0003")
+rpa_jab_click(rpa_jab_find(root, role = "push button", name = "Search"))
 ```
 
 In RStudio, **Addins > Record actions (panel)** records, offers a CSV loop and inserts the code at

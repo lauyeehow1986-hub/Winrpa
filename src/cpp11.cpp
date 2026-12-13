@@ -334,6 +334,153 @@ extern "C" SEXP _winrpa_cpp_window_at_point(SEXP x, SEXP y) {
     return cpp11::as_sexp(cpp_window_at_point(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y)));
   END_CPP11
 }
+// jab_bridge.cpp
+cpp11::list cpp_jab_start(std::string dll, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_start(SEXP dll, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_start(cpp11::as_cpp<cpp11::decay_t<std::string>>(dll), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_started();
+extern "C" SEXP _winrpa_cpp_jab_started() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_started());
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_is_java_window(double hwnd, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_is_java_window(SEXP hwnd, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_is_java_window(cpp11::as_cpp<cpp11::decay_t<double>>(hwnd), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_from_hwnd(double hwnd, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_from_hwnd(SEXP hwnd, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_from_hwnd(cpp11::as_cpp<cpp11::decay_t<double>>(hwnd), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_focused(double hwnd, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_focused(SEXP hwnd, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_focused(cpp11::as_cpp<cpp11::decay_t<double>>(hwnd), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_info(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_info(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_info(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_child(SEXP el, int index, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_child(SEXP el, SEXP index, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_child(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<int>>(index), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::sexp cpp_jab_parent(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_parent(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_parent(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_walk(SEXP el, int max_depth, int max_nodes, int max_children, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_walk(SEXP el, SEXP max_depth, SEXP max_nodes, SEXP max_children, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_walk(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<int>>(max_depth), cpp11::as_cpp<cpp11::decay_t<int>>(max_nodes), cpp11::as_cpp<cpp11::decay_t<int>>(max_children), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_do_action(SEXP el, std::string action, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_do_action(SEXP el, SEXP action, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_do_action(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<std::string>>(action), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_set_text(SEXP el, std::string text, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_set_text(SEXP el, SEXP text, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_set_text(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<std::string>>(text), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_focus(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_focus(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_focus(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+bool cpp_jab_select_child(SEXP el, int index, bool clear, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_select_child(SEXP el, SEXP index, SEXP clear, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_select_child(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<int>>(index), cpp11::as_cpp<cpp11::decay_t<bool>>(clear), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_table_info(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_table_info(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_table_info(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_table_cell(SEXP table, int row, int column, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_table_cell(SEXP table, SEXP row, SEXP column, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_table_cell(cpp11::as_cpp<cpp11::decay_t<SEXP>>(table), cpp11::as_cpp<cpp11::decay_t<int>>(row), cpp11::as_cpp<cpp11::decay_t<int>>(column), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// jab_bridge.cpp
+cpp11::list cpp_jab_version(SEXP el, double timeout);
+extern "C" SEXP _winrpa_cpp_jab_version(SEXP el, SEXP timeout) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_jab_version(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
+  END_CPP11
+}
+// listview.cpp
+cpp11::list cpp_listview_info(std::string hwnd_hex);
+extern "C" SEXP _winrpa_cpp_listview_info(SEXP hwnd_hex) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_info(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex)));
+  END_CPP11
+}
+// listview.cpp
+cpp11::strings cpp_listview_read(std::string hwnd_hex, cpp11::integers rows, cpp11::integers cols);
+extern "C" SEXP _winrpa_cpp_listview_read(SEXP hwnd_hex, SEXP rows, SEXP cols) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_read(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(rows), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(cols)));
+  END_CPP11
+}
+// listview.cpp
+int cpp_listview_find(std::string hwnd_hex, std::string text, int col, int start, bool partial);
+extern "C" SEXP _winrpa_cpp_listview_find(SEXP hwnd_hex, SEXP text, SEXP col, SEXP start, SEXP partial) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_find(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<std::string>>(text), cpp11::as_cpp<cpp11::decay_t<int>>(col), cpp11::as_cpp<cpp11::decay_t<int>>(start), cpp11::as_cpp<cpp11::decay_t<bool>>(partial)));
+  END_CPP11
+}
+// listview.cpp
+bool cpp_listview_select(std::string hwnd_hex, int row);
+extern "C" SEXP _winrpa_cpp_listview_select(SEXP hwnd_hex, SEXP row) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_select(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<int>>(row)));
+  END_CPP11
+}
+// listview.cpp
+cpp11::integers cpp_listview_rect(std::string hwnd_hex, int row, int col, bool scroll);
+extern "C" SEXP _winrpa_cpp_listview_rect(SEXP hwnd_hex, SEXP row, SEXP col, SEXP scroll) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_rect(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<int>>(row), cpp11::as_cpp<cpp11::decay_t<int>>(col), cpp11::as_cpp<cpp11::decay_t<bool>>(scroll)));
+  END_CPP11
+}
 // mta_worker.cpp
 void cpp_shutdown_runtime();
 extern "C" SEXP _winrpa_cpp_shutdown_runtime() {
@@ -398,6 +545,20 @@ cpp11::writable::raws cpp_encode_bmp_test(int width, int height);
 extern "C" SEXP _winrpa_cpp_encode_bmp_test(SEXP width, SEXP height) {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_encode_bmp_test(cpp11::as_cpp<cpp11::decay_t<int>>(width), cpp11::as_cpp<cpp11::decay_t<int>>(height)));
+  END_CPP11
+}
+// ocr.cpp
+cpp11::writable::list cpp_ocr(std::string image_path, cpp11::integers region, double scale, std::string language, int interp);
+extern "C" SEXP _winrpa_cpp_ocr(SEXP image_path, SEXP region, SEXP scale, SEXP language, SEXP interp) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_ocr(cpp11::as_cpp<cpp11::decay_t<std::string>>(image_path), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(region), cpp11::as_cpp<cpp11::decay_t<double>>(scale), cpp11::as_cpp<cpp11::decay_t<std::string>>(language), cpp11::as_cpp<cpp11::decay_t<int>>(interp)));
+  END_CPP11
+}
+// ocr.cpp
+cpp11::writable::list cpp_region_signature(cpp11::integers region, int step);
+extern "C" SEXP _winrpa_cpp_region_signature(SEXP region, SEXP step) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_region_signature(cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(region), cpp11::as_cpp<cpp11::decay_t<int>>(step)));
   END_CPP11
 }
 // recorder.cpp
@@ -551,11 +712,10 @@ extern "C" SEXP _winrpa_cpp_uia_get_value(SEXP elem_xptr) {
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_set_value(SEXP elem_xptr, std::string value);
+cpp11::writable::list cpp_uia_set_value(SEXP elem_xptr, std::string value);
 extern "C" SEXP _winrpa_cpp_uia_set_value(SEXP elem_xptr, SEXP value) {
   BEGIN_CPP11
-    cpp_uia_set_value(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(value));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_set_value(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(value)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -580,18 +740,52 @@ extern "C" SEXP _winrpa_cpp_uia_expand_collapse(SEXP elem_xptr, SEXP expand, SEX
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_scroll_into_view(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_scroll_into_view(SEXP elem_xptr) {
+std::string cpp_uia_scroll_into_view(SEXP elem_xptr, bool fallback);
+extern "C" SEXP _winrpa_cpp_uia_scroll_into_view(SEXP elem_xptr, SEXP fallback) {
   BEGIN_CPP11
-    cpp_uia_scroll_into_view(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_scroll_into_view(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(fallback)));
   END_CPP11
 }
 // uia_engine.cpp
-cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr);
-extern "C" SEXP _winrpa_cpp_uia_read_table(SEXP elem_xptr) {
+cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr, int rows_from, int rows_to);
+extern "C" SEXP _winrpa_cpp_uia_read_table(SEXP elem_xptr, SEXP rows_from, SEXP rows_to) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_uia_read_table(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+    return cpp11::as_sexp(cpp_uia_read_table(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(rows_from), cpp11::as_cpp<cpp11::decay_t<int>>(rows_to)));
+  END_CPP11
+}
+// uia_engine.cpp
+SEXP cpp_uia_find_item(SEXP elem_xptr, std::string property, std::string value, bool realize);
+extern "C" SEXP _winrpa_cpp_uia_find_item(SEXP elem_xptr, SEXP property, SEXP value, SEXP realize) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_find_item(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(property), cpp11::as_cpp<cpp11::decay_t<std::string>>(value), cpp11::as_cpp<cpp11::decay_t<bool>>(realize)));
+  END_CPP11
+}
+// uia_engine.cpp
+SEXP cpp_uia_grid_cell(SEXP elem_xptr, int row, int col);
+extern "C" SEXP _winrpa_cpp_uia_grid_cell(SEXP elem_xptr, SEXP row, SEXP col) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_grid_cell(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<int>>(row), cpp11::as_cpp<cpp11::decay_t<int>>(col)));
+  END_CPP11
+}
+// uia_engine.cpp
+SEXP cpp_uia_element_at(double x, double y, std::string control_type);
+extern "C" SEXP _winrpa_cpp_uia_element_at(SEXP x, SEXP y, SEXP control_type) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_element_at(cpp11::as_cpp<cpp11::decay_t<double>>(x), cpp11::as_cpp<cpp11::decay_t<double>>(y), cpp11::as_cpp<cpp11::decay_t<std::string>>(control_type)));
+  END_CPP11
+}
+// uia_engine.cpp
+SEXP cpp_uia_focused();
+extern "C" SEXP _winrpa_cpp_uia_focused() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_focused());
+  END_CPP11
+}
+// uia_engine.cpp
+cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr);
+extern "C" SEXP _winrpa_cpp_uia_grid_info(SEXP elem_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_grid_info(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
   END_CPP11
 }
 
@@ -636,7 +830,28 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_hook_stop",                     (DL_FUNC) &_winrpa_cpp_hook_stop,                     0},
     {"_winrpa_cpp_image_find",                    (DL_FUNC) &_winrpa_cpp_image_find,                    5},
     {"_winrpa_cpp_is_interactive_desktop",        (DL_FUNC) &_winrpa_cpp_is_interactive_desktop,        0},
+    {"_winrpa_cpp_jab_child",                     (DL_FUNC) &_winrpa_cpp_jab_child,                     3},
+    {"_winrpa_cpp_jab_do_action",                 (DL_FUNC) &_winrpa_cpp_jab_do_action,                 3},
+    {"_winrpa_cpp_jab_focus",                     (DL_FUNC) &_winrpa_cpp_jab_focus,                     2},
+    {"_winrpa_cpp_jab_focused",                   (DL_FUNC) &_winrpa_cpp_jab_focused,                   2},
+    {"_winrpa_cpp_jab_from_hwnd",                 (DL_FUNC) &_winrpa_cpp_jab_from_hwnd,                 2},
+    {"_winrpa_cpp_jab_info",                      (DL_FUNC) &_winrpa_cpp_jab_info,                      2},
+    {"_winrpa_cpp_jab_is_java_window",            (DL_FUNC) &_winrpa_cpp_jab_is_java_window,            2},
+    {"_winrpa_cpp_jab_parent",                    (DL_FUNC) &_winrpa_cpp_jab_parent,                    2},
+    {"_winrpa_cpp_jab_select_child",              (DL_FUNC) &_winrpa_cpp_jab_select_child,              4},
+    {"_winrpa_cpp_jab_set_text",                  (DL_FUNC) &_winrpa_cpp_jab_set_text,                  3},
+    {"_winrpa_cpp_jab_start",                     (DL_FUNC) &_winrpa_cpp_jab_start,                     2},
+    {"_winrpa_cpp_jab_started",                   (DL_FUNC) &_winrpa_cpp_jab_started,                   0},
+    {"_winrpa_cpp_jab_table_cell",                (DL_FUNC) &_winrpa_cpp_jab_table_cell,                4},
+    {"_winrpa_cpp_jab_table_info",                (DL_FUNC) &_winrpa_cpp_jab_table_info,                2},
+    {"_winrpa_cpp_jab_version",                   (DL_FUNC) &_winrpa_cpp_jab_version,                   2},
+    {"_winrpa_cpp_jab_walk",                      (DL_FUNC) &_winrpa_cpp_jab_walk,                      5},
     {"_winrpa_cpp_key_chord",                     (DL_FUNC) &_winrpa_cpp_key_chord,                     2},
+    {"_winrpa_cpp_listview_find",                 (DL_FUNC) &_winrpa_cpp_listview_find,                 5},
+    {"_winrpa_cpp_listview_info",                 (DL_FUNC) &_winrpa_cpp_listview_info,                 1},
+    {"_winrpa_cpp_listview_read",                 (DL_FUNC) &_winrpa_cpp_listview_read,                 3},
+    {"_winrpa_cpp_listview_rect",                 (DL_FUNC) &_winrpa_cpp_listview_rect,                 4},
+    {"_winrpa_cpp_listview_select",               (DL_FUNC) &_winrpa_cpp_listview_select,               2},
     {"_winrpa_cpp_message_box",                   (DL_FUNC) &_winrpa_cpp_message_box,                   2},
     {"_winrpa_cpp_mouse_click",                   (DL_FUNC) &_winrpa_cpp_mouse_click,                   5},
     {"_winrpa_cpp_mouse_drag",                    (DL_FUNC) &_winrpa_cpp_mouse_drag,                    7},
@@ -644,6 +859,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_mouse_position",                (DL_FUNC) &_winrpa_cpp_mouse_position,                0},
     {"_winrpa_cpp_mouse_scroll",                  (DL_FUNC) &_winrpa_cpp_mouse_scroll,                  2},
     {"_winrpa_cpp_normalize_virtual_coords",      (DL_FUNC) &_winrpa_cpp_normalize_virtual_coords,      6},
+    {"_winrpa_cpp_ocr",                           (DL_FUNC) &_winrpa_cpp_ocr,                           5},
     {"_winrpa_cpp_post_click",                    (DL_FUNC) &_winrpa_cpp_post_click,                    5},
     {"_winrpa_cpp_post_text",                     (DL_FUNC) &_winrpa_cpp_post_text,                     2},
     {"_winrpa_cpp_record_ring_selftest",          (DL_FUNC) &_winrpa_cpp_record_ring_selftest,          1},
@@ -652,6 +868,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_record_stop",                   (DL_FUNC) &_winrpa_cpp_record_stop,                   0},
     {"_winrpa_cpp_record_system_metrics",         (DL_FUNC) &_winrpa_cpp_record_system_metrics,         0},
     {"_winrpa_cpp_record_vk_selftest",            (DL_FUNC) &_winrpa_cpp_record_vk_selftest,            0},
+    {"_winrpa_cpp_region_signature",              (DL_FUNC) &_winrpa_cpp_region_signature,              2},
     {"_winrpa_cpp_reset_abort",                   (DL_FUNC) &_winrpa_cpp_reset_abort,                   0},
     {"_winrpa_cpp_ring_buffer_selftest",          (DL_FUNC) &_winrpa_cpp_ring_buffer_selftest,          1},
     {"_winrpa_cpp_shutdown_runtime",              (DL_FUNC) &_winrpa_cpp_shutdown_runtime,              0},
@@ -660,15 +877,20 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_trigger_abort",                 (DL_FUNC) &_winrpa_cpp_trigger_abort,                 0},
     {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    0},
     {"_winrpa_cpp_type_text",                     (DL_FUNC) &_winrpa_cpp_type_text,                     3},
+    {"_winrpa_cpp_uia_element_at",                (DL_FUNC) &_winrpa_cpp_uia_element_at,                3},
     {"_winrpa_cpp_uia_element_info",              (DL_FUNC) &_winrpa_cpp_uia_element_info,              1},
     {"_winrpa_cpp_uia_expand_collapse",           (DL_FUNC) &_winrpa_cpp_uia_expand_collapse,           3},
     {"_winrpa_cpp_uia_find_elements",             (DL_FUNC) &_winrpa_cpp_uia_find_elements,             9},
+    {"_winrpa_cpp_uia_find_item",                 (DL_FUNC) &_winrpa_cpp_uia_find_item,                 4},
     {"_winrpa_cpp_uia_find_window",               (DL_FUNC) &_winrpa_cpp_uia_find_window,               4},
+    {"_winrpa_cpp_uia_focused",                   (DL_FUNC) &_winrpa_cpp_uia_focused,                   0},
     {"_winrpa_cpp_uia_get_value",                 (DL_FUNC) &_winrpa_cpp_uia_get_value,                 1},
+    {"_winrpa_cpp_uia_grid_cell",                 (DL_FUNC) &_winrpa_cpp_uia_grid_cell,                 3},
+    {"_winrpa_cpp_uia_grid_info",                 (DL_FUNC) &_winrpa_cpp_uia_grid_info,                 1},
     {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    2},
     {"_winrpa_cpp_uia_list_windows",              (DL_FUNC) &_winrpa_cpp_uia_list_windows,              0},
-    {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                1},
-    {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          1},
+    {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                3},
+    {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          2},
     {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    2},
     {"_winrpa_cpp_uia_set_focus",                 (DL_FUNC) &_winrpa_cpp_uia_set_focus,                 1},
     {"_winrpa_cpp_uia_set_value",                 (DL_FUNC) &_winrpa_cpp_uia_set_value,                 2},

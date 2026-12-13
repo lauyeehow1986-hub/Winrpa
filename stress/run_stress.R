@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -19,7 +19,7 @@ suppressPackageStartupMessages(library(winrpa))
 
 file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
-for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "wpf.R", "webview2.R")) source(file.path(root, "R", f))
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R")) source(file.path(root, "R", f))
 
 args <- commandArgs(TRUE)
 opt <- function(name, default = NULL) {
@@ -27,7 +27,7 @@ opt <- function(name, default = NULL) {
   if (is.na(i)) default else args[[i + 1L]]
 }
 flag <- function(name) name %in% args
-positional <- args[!startsWith(args, "--") & !args %in% c(opt("--chaos", ""), opt("--seed", ""), opt("--limit", ""))]
+positional <- args[!startsWith(args, "--") & !args %in% c(opt("--chaos", ""), opt("--seed", ""), opt("--limit", ""), opt("--rounds-min", ""))]
 which_app <- if (length(positional) >= 1) positional[[1]] else "win32"
 rounds <- if (length(positional) >= 2) as.integer(positional[[2]]) else 1L
 chaos <- as.numeric(opt("--chaos", "0.2"))
@@ -35,18 +35,47 @@ seed <- as.integer(opt("--seed", NA))
 fast <- flag("--fast")
 direct <- flag("--direct")
 limit <- as.integer(opt("--limit", NA))
+# --rounds-min 9: at least 9 rounds (about 100 found rows), enough for the S-pass verdict below.
+rounds <- max(rounds, as.integer(opt("--rounds-min", "0")))
 
-apps <- if (which_app == "all") c("win32", "pascal", "electron", "wpf", "webview2") else which_app
+apps <- if (which_app == "all") c("win32", "pascal", "electron", "wpf", "webview2", "qt") else which_app
 stopifnot(all(apps %in% names(cis_titles)))
 run_list <- read.csv(file.path(root, "data", "run_list.csv"), stringsAsFactors = FALSE)$proc_no
 if (!is.na(limit)) run_list <- head(run_list, limit)
 
+# Script and switches for each PySide variant (shared with make_shortcuts.ps1, which repeats them).
+pyside_args <- function(root, app) {
+  script <- if (startsWith(app, "pyside-qml")) "cardiosys_qml.py" else if (startsWith(app, "pyside-web")) "cardiosys_qtweb.py" else "cardiosys_qtwidgets.py"
+  c(file.path(root, "pyside", script),
+    switch(app, `pyside-nonames` = "--no-names", `pyside-qtdialog` = "--qt-dialog", `pyside-qml-window` = "--window-root",
+           `pyside-qml-plain` = c("--no-a11y", "--no-names"), `pyside-qml-bare-a11y` = "--bare",
+           `pyside-qml-bare` = c("--bare", "--no-a11y", "--no-names"), `pyside-web` = c("--cdp-port", "9235"), NULL))
+}
+
 exe_of <- function(app) switch(app,
   electron = file.path(root, "electron/node_modules/electron/dist/electron.exe"),
   win32 = file.path(root, "win32/cardiosys-win32.exe"),
+  `win32-50k` = , `win32-50k-drawn` = file.path(root, "win32/build/cardiosys-win32-x64.exe"),
+  `win32-50k-x86` = file.path(root, "win32/build/cardiosys-win32-x86.exe"),
   pascal = file.path(root, "pascal/cardiosys-pascal.exe"),
-  wpf = file.path(root, "wpf/bin/Release/net10.0-windows/CardioSysWpf.exe"),
+  wpf = , `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = file.path(root, "wpf/bin/Release/net10.0-windows/CardioSysWpf.exe"),
   webview2 = , `webview2-uia` = file.path(root, "webview2/bin/Release/net10.0-windows/CardioSysWebView2.exe"),
+  qt = , `qt-qtdialog` = file.path(root, "qt/build/CardioSysQt.exe"),
+  winforms = file.path(root, "winforms/build/net48/CardioSysWinForms.exe"),
+  `winforms-legacy` = file.path(root, "winforms/build/net48-legacy/CardioSysWinForms.exe"),
+  `winforms-net10` = , `winforms-noscroll` = file.path(root, "winforms/build/net10/CardioSysWinForms.exe"),
+  swing = , `swing-jab` = , `swing-jab-off` = file.path(root, "swing/build/CardioSysSwing/CardioSysSwing.exe"),
+  mshtml = file.path(root, "mshtml/winforms/bin/Release/net48/CardioSysMshtml.exe"),
+  atl = file.path(root, "atl/build/cardiosys-atl.exe"),
+  axhost = file.path(root, "axhost/build/CardioSysAxHost.exe"),
+  wpfhost = file.path(root, "mixed/wpfhost/bin/Release/net10.0-windows/CardioSysWpfHost.exe"),
+  `wpfhost-net48` = file.path(root, "mixed/wpfhost/bin/Release/net48/CardioSysWpfHost.exe"),
+  formshost = file.path(root, "mixed/formshost/bin/Release/net10.0-windows/CardioSysFormsHost.exe"),
+  `formshost-net48` = file.path(root, "mixed/formshost/bin/Release/net48/CardioSysFormsHost.exe"),
+  hta = file.path(Sys.getenv("SystemRoot", "C:/Windows"), "System32", "mshta.exe"),
+  dearpygui = , pyside = , `pyside-nonames` = , `pyside-qtdialog` = , `pyside-qml` = , `pyside-qml-window` = ,
+  `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = , `pyside-web` = , `pyside-web-uia` =
+    Sys.getenv("CIS_PYTHONW", file.path(Sys.getenv("USERPROFILE"), "winrpa-tools/pygui/Scripts/pythonw.exe")),
   delphi = Filter(file.exists, file.path(root, "pascal", c("Win32/Release", "Win32/Debug", "Win64/Release", "Win64/Debug", "."), "CardioSysDelphi.exe"))[1]
 )
 
@@ -64,8 +93,24 @@ for (app in apps) {
   log_dir <- file.path(out_dir, "steps")
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
   ctx <- cis_ctx(app, out_dir, log_dir, answer_no_once = flag("--answer-no-once"))
-  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
-               webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter())
+  ctx$run_first <- run_list[1]
+  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(),
+               `win32-50k` = , `win32-50k-x86` = win32_50k_adapter(root), `win32-50k-drawn` = win32_50k_adapter(root, drawn = TRUE), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
+               `wpf-20k` = , `wpf-20k-group` = wpf20k_adapter(route = "item"), `wpf-20k-typenames` = wpf20k_adapter(route = "row"),
+               `wpf-20k-novirt` = wpf20k_adapter(route = "row", held = "cell", read = FALSE, points = TRUE),
+               webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter(), qt = , `qt-qtdialog` = qt_adapter(), dearpygui = dpg_adapter(root),
+               winforms = , `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = winforms_adapter(root, cells = app %in% c("winforms-net10", "winforms-noscroll")),
+               swing = swing_adapter(root), `swing-jab` = , `swing-jab-off` = swing_jab_adapter(root),
+               axhost = axhost_adapter(root),
+               wpfhost = , `wpfhost-net48` = mixed_adapter(root, "wpf"),
+               formshost = , `formshost-net48` = mixed_adapter(root, "forms"),
+               mshtml = , atl = mshtml_adapter(), hta = mshtml_adapter(hta = TRUE),
+               pyside = , `pyside-qtdialog` = qt_adapter(), `pyside-nonames` = qt_adapter(ids = FALSE),
+               `pyside-qml` = , `pyside-qml-window` = pyside_qml_adapter(),
+               `pyside-qml-plain` = pyside_qml_adapter(named = FALSE),
+               `pyside-qml-bare-a11y` = pyside_qml_adapter(cell = "DataItem"),
+               `pyside-qml-bare` = pyside_qml_ocr_adapter(root),
+               `pyside-web` = electron_adapter(port = 9235L), `pyside-web-uia` = webview2_uia_adapter(host = "qt"))
   rpa_run_log(reset = TRUE)
   started <- Sys.time()
   cat(sprintf("\n== %s: %d round(s) x %d procedures, chaos %.2f%s\n", app, rounds, length(run_list),
@@ -74,9 +119,23 @@ for (app in apps) {
   results <- list()
   tryCatch({
     t0 <- Sys.time()
-    if (direct) {
-      a <- c(if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
+    if (!is.null(ad$launch)) {
+      ad$launch(ctx, root, direct)   # AUMID, console host, pythonw, ...
+    } else if (direct) {
+      a <- c(if (app == "hta") file.path(root, "mshtml", "page", "cardiosys.hta"),
+             if (app == "dearpygui") file.path(root, "dearpygui", "cardiosys_dpg.py"),
+             if (startsWith(app, "pyside")) pyside_args(root, app),
+             if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
              if (app == "webview2") c("--cdp-port", "9234"),
+             if (app == "qt-qtdialog") "--qt-dialog",
+             if (app == "winforms-noscroll") "--no-scroll",
+             if (app %in% c("swing", "swing-jab-off")) "--no-jab",
+             if (startsWith(app, "win32-50k")) c("--rows", "50000"),
+             if (app == "win32-50k-drawn") "--drawn",
+             if (startsWith(app, "wpf-20k")) c("--rows", "20000"),
+             if (app %in% c("wpf-20k", "wpf-20k-group", "wpf-20k-novirt")) "--row-names",
+             if (app == "wpf-20k-group") "--group",
+             if (app == "wpf-20k-novirt") "--no-virtualize",
              "--chaos", format(chaos), if (!is.na(seed)) c("--seed", seed), if (fast) "--fast")
       rpa_launch(exe_of(app), args = a)
     } else {
@@ -102,6 +161,7 @@ for (app in apps) {
     if (!is.na(ctx$pid)) try(tools::pskill(ctx$pid), silent = TRUE)
   })
 
+  if (!is.null(ad$report)) try(ad$report(ctx), silent = FALSE)
   res <- if (length(results)) do.call(rbind, results) else data.frame()
   dlg <- if (length(ctx$dialogs)) do.call(rbind, ctx$dialogs) else data.frame()
   steps <- rpa_run_log()
@@ -120,9 +180,21 @@ for (app in apps) {
       not_found = sum(res$status == "not_found"), failed = sum(res$status == "failed"),
       mean_s = round(mean(ok$seconds), 1), max_s = round(max(c(0, ok$seconds)), 1),
       dialogs = nrow(dlg), retried_steps = retried,
-      log_mismatch = nrow(mismatch), pdfs_valid = sum(ok$pdf_ok)
+      log_mismatch = nrow(mismatch), pdfs_valid = sum(ok$pdf_ok),
+      access_path = if (is.null(ad$access_path)) "uia" else ad$access_path,
+      spass = spass_verdict(res, steps, mismatch, rounds)
     )
     if (nrow(mismatch)) { cat("  event-log mismatches:\n"); print(mismatch) }
+    if (length(ctx$ocr_ms) || length(ctx$label_words)) {
+      # F-pass figures for adapters that read the screen ("Uncovered Windows app types" report: p95 action under 2 s,
+      # OCR word accuracy on the CardioSys labels).
+      q <- function(x) if (length(x)) round(stats::quantile(x, 0.95, names = FALSE), 2) else NA
+      cat(sprintf("  fallback: p95 step %.2f s (n=%d); OCR reads %d, p95 %.0f ms; label words %d/%d (%.2f%%)\n",
+                  q(steps$elapsed_sec[steps$status == "ok"]), sum(steps$status == "ok"), length(ctx$ocr_ms), q(ctx$ocr_ms),
+                  sum(ctx$label_hits), sum(ctx$label_words),
+                  100 * sum(ctx$label_hits) / max(1, sum(ctx$label_words))))
+      if (length(ctx$label_miss)) { cat("  labels missed:\n"); print(table(ctx$label_miss)) }
+    }
     if (nrow(dlg)) { cat("  dialogs answered:\n"); print(as.data.frame(table(kind = dlg$kind, answer = dlg$answer, text = substr(dlg$text, 1, 40))) |> subset(Freq > 0), row.names = FALSE) }
   }
 }

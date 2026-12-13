@@ -5,7 +5,9 @@ param(
   [double]$Chaos = 0.2,
   [int]$Seed = 0,
   [switch]$Fast,
-  [int]$Port = 9233
+  [int]$Port = 9233,
+  # Python with dearpygui installed (a venv's pythonw.exe); the Dear PyGui shortcut is skipped without it.
+  [string]$PythonW = $(if ($env:CIS_PYTHONW) { $env:CIS_PYTHONW } else { "$env:USERPROFILE\winrpa-tools\pygui\Scripts\pythonw.exe" })
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -24,13 +26,47 @@ $apps = @(
   @{ Name = 'CardioSys Electron'; Exe = "$root\electron\node_modules\electron\dist\electron.exe"
      Args = @("`"$root\electron`"", "--remote-debugging-port=$Port") + $common; Dir = "$root\electron" },
   @{ Name = 'CardioSys Win32'; Exe = "$root\win32\cardiosys-win32.exe"; Args = $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Win32 50k'; Exe = "$root\win32\build\cardiosys-win32-x64.exe"; Args = @('--rows', '50000') + $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Win32 50k x86'; Exe = "$root\win32\build\cardiosys-win32-x86.exe"; Args = @('--rows', '50000') + $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Win32 50k drawn'; Exe = "$root\win32\build\cardiosys-win32-x64.exe"; Args = @('--rows', '50000', '--drawn') + $common; Dir = "$root\win32" },
   @{ Name = 'CardioSys Pascal'; Exe = "$root\pascal\cardiosys-pascal.exe"; Args = $common; Dir = "$root\pascal" },
   @{ Name = 'CardioSys Delphi'; Exe = $delphi; Args = $common; Dir = "$root\pascal" },
   @{ Name = 'CardioSys WPF'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = $common; Dir = "$root\wpf" },
   @{ Name = 'CardioSys WebView2'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
      Args = @('--cdp-port', "$($Port + 1)") + $common; Dir = "$root\webview2" },
   @{ Name = 'CardioSys WebView2 no CDP'; Exe = "$root\webview2\bin\Release\net10.0-windows\CardioSysWebView2.exe"
-     Args = $common; Dir = "$root\webview2" }
+     Args = $common; Dir = "$root\webview2" },
+  @{ Name = 'CardioSys Qt'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = $common; Dir = "$root\qt" },
+  @{ Name = 'CardioSys WinForms'; Exe = "$root\winforms\build\net48\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys WinForms legacy'; Exe = "$root\winforms\build\net48-legacy\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys WinForms net10'; Exe = "$root\winforms\build\net10\CardioSysWinForms.exe"; Args = $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys WinForms no scroll'; Exe = "$root\winforms\build\net10\CardioSysWinForms.exe"; Args = @('--no-scroll') + $common; Dir = "$root\winforms" },
+  @{ Name = 'CardioSys Dear PyGui'; Exe = $PythonW; Args = @("`"$root\dearpygui\cardiosys_dpg.py`"") + $common; Dir = "$root\dearpygui" },
+  @{ Name = 'CardioSys Swing'; Exe = "$root\swing\build\CardioSysSwing\CardioSysSwing.exe"; Args = $common; Dir = "$root\swing" },
+  @{ Name = 'CardioSys Swing no JAB'; Exe = "$root\swing\build\CardioSysSwing\CardioSysSwing.exe"; Args = @('--no-jab') + $common; Dir = "$root\swing" },
+  @{ Name = 'CardioSys WPF 20k'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WPF 20k grouped'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--group') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WPF 20k type names'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys WPF 20k no virtualization'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--no-virtualize') + $common; Dir = "$root\wpf" },
+  @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" },
+  @{ Name = 'CardioSys MSHTML'; Exe = "$root\mshtml\winforms\bin\Release\net48\CardioSysMshtml.exe"; Args = $common; Dir = "$root\mshtml\winforms" },
+  @{ Name = 'CardioSys ATL'; Exe = "$root\atl\build\cardiosys-atl.exe"; Args = $common; Dir = "$root\atl" },
+  @{ Name = 'CardioSys AxHost'; Exe = "$root\axhost\build\CardioSysAxHost.exe"; Args = $common; Dir = "$root\axhost" },
+  @{ Name = 'CardioSys WPF host'; Exe = "$root\mixed\wpfhost\bin\Release\net10.0-windows\CardioSysWpfHost.exe"; Args = $common; Dir = "$root\mixed\wpfhost" },
+  @{ Name = 'CardioSys WPF host net48'; Exe = "$root\mixed\wpfhost\bin\Release\net48\CardioSysWpfHost.exe"; Args = $common; Dir = "$root\mixed\wpfhost" },
+  @{ Name = 'CardioSys WinForms host'; Exe = "$root\mixed\formshost\bin\Release\net10.0-windows\CardioSysFormsHost.exe"; Args = $common; Dir = "$root\mixed\formshost" },
+  @{ Name = 'CardioSys WinForms host net48'; Exe = "$root\mixed\formshost\bin\Release\net48\CardioSysFormsHost.exe"; Args = $common; Dir = "$root\mixed\formshost" },
+  @{ Name = 'CardioSys PySide'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide no names'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--no-names') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide Qt dialog'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--qt-dialog') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML Window'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--window-root') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML plain'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--no-a11y', '--no-names') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML bare a11y'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--bare') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide QML bare'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--bare', '--no-a11y', '--no-names') + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide Web'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtweb.py`"", '--cdp-port', "$($Port + 2)") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys PySide Web no CDP'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtweb.py`"") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys HTA'; Exe = "$env:SystemRoot\System32\mshta.exe"; Args = @("`"$root\mshtml\page\cardiosys.hta`"") + $common; Dir = "$root\mshtml\page" }
 )
 
 $shell = New-Object -ComObject WScript.Shell

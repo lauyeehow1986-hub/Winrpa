@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- IE=9, not edge: from IE10 mode on, mshta ignores <hta:application>, so cisapp.commandLine
+       would be undefined. HTAs in the wild pin IE9 or lower for the same reason. -->
+  <meta http-equiv="X-UA-Compatible" content="IE=9">
+  <meta charset="utf-8">
+  <title>CardioSys — Sign in</title>
+  <!-- CardioSys as an HTML Application: mshta.exe runs the same page as the WinForms WebBrowser
+       build, with window.cis written in JScript over ActiveX (hta.js). Synthetic data only. -->
+  <hta:application id="cisapp" applicationname="CardioSys" border="thick" icon="" scroll="no"
+                   singleinstance="no" sysmenu="yes" contextmenu="no" selection="no">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <script src="markup.js"></script>
+  <script src="hta.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

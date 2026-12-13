@@ -28,6 +28,12 @@
 #'   prompt, a toast, a chat window), the target's window is brought forward once; if it is
 #'   still covered, the click stops with an error of class `winrpa_click_covered` instead of
 #'   clicking the wrong window. `options(winrpa.click_hit_test = FALSE)` turns the check off.
+#' @param expect_name Optional character scalar. For a mouse click, the element's name is read
+#'   again after it is scrolled into view, just before the click; if it is not `expect_name`,
+#'   the click stops with an error of class `winrpa_stale_element`. Use it when clicking an
+#'   element found earlier in a virtualizing list or grid: scrolling, sorting or a refresh can
+#'   leave a held element dead (an empty rectangle, a placeholder name) or, in lists that
+#'   recycle their item containers, showing another row.
 #'
 #' @return Invisibly returns `target` for pipe chaining.
 #' @export
@@ -37,8 +43,12 @@
 rpa_click <- function(target,
                       button = c("left", "right", "middle"),
                       clicks = 1L,
-                      method = c("auto", "invoke", "mouse")) {
+                      method = c("auto", "invoke", "mouse"),
+                      expect_name = NULL) {
   assert_element(target)
+  if (!is.null(expect_name) && (!is.character(expect_name) || length(expect_name) != 1L || is.na(expect_name))) {
+    rlang::abort("'expect_name' must be NULL or a single string.")
+  }
   button <- match.arg(button)
   method <- match.arg(method)
   if (!is.numeric(clicks) || length(clicks) != 1L || is.na(clicks) || clicks < 1) {
@@ -55,7 +65,7 @@ rpa_click <- function(target,
   }
 
   info <- cpp_uia_element_info(target$ptr)
-  if (method == "auto" && button == "left" && clicks_int == 1L &&
+  if (method == "auto" && button == "left" && clicks_int == 1L && is.null(expect_name) &&
       "Invoke" %in% info$patterns &&
       !identical(info$control_type, "ListItem") &&
       !identical(info$control_type, "DataItem") &&
@@ -76,14 +86,31 @@ rpa_click <- function(target,
 
   scrolled <- tryCatch(
     {
-      cpp_uia_scroll_into_view(target$ptr)
+      cpp_uia_scroll_into_view(target$ptr, FALSE)
       TRUE
     },
     error = function(e) FALSE
   )
   if (isTRUE(scrolled)) {
-    Sys.sleep(0.03)
-    info <- cpp_uia_element_info(target$ptr)
+    # Wait for the scroll's layout pass: a virtualizing list moves the row after
+    # ScrollIntoView returns, so read the rectangle until two reads agree.
+    prev <- NULL
+    for (i in seq_len(20L)) {
+      Sys.sleep(0.03)
+      info <- cpp_uia_element_info(target$ptr)
+      rect <- c(info$left, info$top, info$right, info$bottom)
+      if (!is.null(prev) && identical(rect, prev)) break
+      prev <- rect
+    }
+  }
+  if (!is.null(expect_name) && !identical(info$name, expect_name)) {
+    rlang::abort(
+      sprintf(paste0(
+        "The element now reads \"%s\", not \"%s\": it was found before the list scrolled, ",
+        "sorted or refreshed and no longer stands for that item. Find it again."),
+        info$name, expect_name),
+      class = "winrpa_stale_element", found = info$name, expected = expect_name
+    )
   }
   if (info$right <= info$left || info$bottom <= info$top) {
     rlang::abort("Target element has an empty bounding rectangle and cannot be clicked.")
@@ -189,7 +216,7 @@ rpa_type <- function(target,
 
   run_type <- function() {
     if (mode == "value") {
-      cpp_uia_set_value(target$ptr, text)
+      warn_value_unchanged(cpp_uia_set_value(target$ptr, text), text, secret)
       return(invisible(target))
     }
     if (mode == "paste") {
@@ -214,7 +241,19 @@ rpa_type <- function(target,
           },
           error = function(e) FALSE
         )
+        # Some providers accept SetValue and do nothing (Qt's bridge into Chromium page
+        # content, for one). Read the value back where the provider allows it; on a
+        # mismatch, replace the field's content by keystrokes instead. A password field
+        # refuses the read, and then the SetValue result is all there is to go on.
+        if (used_value && value_took(target, text)) {
+          return(invisible(target))
+        }
         if (used_value) {
+          cpp_uia_set_focus(target$ptr)
+          Sys.sleep(0.05)
+          rpa_key_chord(c("ctrl", "a"))
+          Sys.sleep(0.03)
+          cpp_type_text(text, "unicode", as.integer(delay_ms))
           return(invisible(target))
         }
       }
@@ -269,6 +308,12 @@ rpa_key_chord <- function(keys, use_scancode = FALSE) {
 
 #' Read or Write a Control's Value Pattern
 #'
+#' Some controls answer a `ValuePattern` write with success and change nothing
+#' (a WinForms `DateTimePicker`, for one). `rpa_set_value()` reads the control
+#' before and after. When the value is still the old one after half a second, it
+#' warns with class `"winrpa_value_unchanged"`: type the value instead. Password
+#' fields, and controls whose value cannot be read, are not checked.
+#'
 #' @param target A `winrpa_element` object.
 #' @param value Character scalar to assign via `ValuePattern`.
 #' @param secret Logical scalar; when `TRUE`, masks `value` from any error
@@ -286,6 +331,22 @@ rpa_get_value <- function(target) {
   cpp_uia_get_value(target$ptr)
 }
 
+# A ValuePattern write that succeeded and changed nothing (see cpp_uia_set_value()).
+warn_value_unchanged <- function(res, value, secret) {
+  if (!isTRUE(res$unchanged)) {
+    return(invisible(FALSE))
+  }
+  rlang::warn(
+    c(
+      "The control accepted the value but did not change.",
+      i = if (!isTRUE(secret)) sprintf("It still reads '%s', not '%s'.", res$shows, value),
+      i = "Some controls ignore `ValuePattern`: type the value with `rpa_type()` or `rpa_key_chord()` instead."
+    ),
+    class = "winrpa_value_unchanged"
+  )
+  invisible(TRUE)
+}
+
 #' @rdname rpa_get_value
 #' @export
 rpa_set_value <- function(target, value, secret = FALSE) {
@@ -298,15 +359,16 @@ rpa_set_value <- function(target, value, secret = FALSE) {
   }
   rpa_session_check()
   if (isTRUE(secret)) {
-    tryCatch(
+    res <- tryCatch(
       cpp_uia_set_value(target$ptr, value),
       error = function(e) {
         rlang::abort("Failed to assign secret value on target element.")
       }
     )
   } else {
-    cpp_uia_set_value(target$ptr, value)
+    res <- cpp_uia_set_value(target$ptr, value)
   }
+  warn_value_unchanged(res, value, secret)
   invisible(target)
 }
 
@@ -323,10 +385,18 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 #'   (the default) clicks tab items that are on screen and uses the pattern for
 #'   everything else, because a tab change often opens a validation dialog
 #'   and the pattern call does not return until that dialog closes.
+#' @param fallback For `rpa_scroll_into_view()`: when the element has no
+#'   `ScrollItemPattern`, select it through its MSAA `LegacyIAccessiblePattern`
+#'   (`accSelect` with take-focus and take-selection), which makes MSAA-backed
+#'   items such as WinForms `DataGridView` cells scroll themselves into view.
+#'   This moves keyboard focus and the selection to the element, as a click
+#'   would. `FALSE` errors instead.
 #'
 #' @return `rpa_toggle()` returns the updated toggle state (`"off"`, `"on"`,
 #'   `"indeterminate"`, or `"pending"` when the application did not answer in
-#'   time); the other actions invisibly return `target`.
+#'   time); `rpa_scroll_into_view()` invisibly returns `target` with attribute
+#'   `"scroll_method"` (`"scroll_item"` or `"legacy_select"`); the other
+#'   actions invisibly return `target`.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' wins <- rpa_windows()
@@ -393,28 +463,81 @@ rpa_collapse <- function(target) {
 
 #' @rdname rpa_toggle
 #' @export
-rpa_scroll_into_view <- function(target) {
+rpa_scroll_into_view <- function(target, fallback = TRUE) {
   assert_element(target)
+  if (!is.logical(fallback) || length(fallback) != 1L || is.na(fallback)) {
+    stop("'fallback' must be TRUE or FALSE.", call. = FALSE)
+  }
   rpa_session_check()
-  cpp_uia_scroll_into_view(target$ptr)
+  attr(target, "scroll_method") <- cpp_uia_scroll_into_view(target$ptr, fallback)
   invisible(target)
 }
 
 #' Extract a UI Automation Grid or Table as a Data Frame
 #'
-#' @param target A `winrpa_element` supporting `GridPattern` (and optionally
-#'   `TablePattern` for column headers).
+#' Reads every row the grid reports through `GridPattern.RowCount`, not only the
+#' rows on screen. A virtualizing grid (a WPF `DataGrid`, a WinUI `ListView`)
+#' has UIA elements only for the rows in view, so a tree walk sees a slice of
+#' the data. `rpa_read_table()` asks for the row a page below the first
+#' missing one with `GridPattern.GetItem` (which makes the grid scroll it into
+#' view), then reads every realised row and its cells in one batched call with
+#' a UIA cache request, and repeats until all rows are read. The grid's scroll
+#' position is put back afterwards. If a row cannot be read the call stops with
+#' an error rather than return part of the table.
 #'
-#' @return A `data.frame` containing the table cells as character columns.
+#' A 20,000-row, six-column WPF `DataGrid` reads in about three minutes this
+#' way (about 10 ms a row, almost all of it the grid realising rows); a cell by
+#' cell read takes several times longer. With WPF's default, non-recycling
+#' virtualization it is nearer 18 ms a row, and with grouping about 12 ms. Pass
+#' `rows` to read part of a large grid: rows 7000 to 7400 of the same grid take
+#' about 6 seconds.
+#'
+#' A large grid with virtualization turned off is the slow case. WPF finds each
+#' next row by listing all of them, so one walk of a 20,000-row grid outlasts UI
+#' Automation's timeout. The read then falls back to one cell at a time: rows
+#' 7000 to 7400 of such a grid took 24 minutes. Use `rows` for small ranges, or
+#' [rpa_grid_cell()] for single cells.
+#'
+#' Only elements with the `GridItem` pattern count as cells, and rows, group
+#' items and column headers never do (UIA answers `GridItem.Row` with 0 for an
+#' element without the pattern). A cell that a recycled row still reports with
+#' no rectangle is skipped and read again later, and an empty value never
+#' replaces text already read for that cell.
+#'
+#' @param target A `winrpa_element` supporting `GridPattern` (and optionally
+#'   `TablePattern` for column headers; without them the grid's `HeaderItem`
+#'   children are used).
+#' @param rows Optional range of 1-based row numbers to read, such as `1:100`.
+#'   Only its smallest and largest values are used. `NULL` reads every row.
+#'
+#' A WinForms `DataGridView` is read row by row through MSAA, the older
+#' accessibility interface, with the attribute `via` set to `"msaa"`. On .NET
+#' Framework, `GetItem` ends the application (see [rpa_grid_cell()]); on .NET
+#' 10, the walk over the UIA rows took more than 6 minutes for 1,000 rows,
+#' where MSAA takes about 3 seconds.
+#'
+#' @return A `data.frame` containing the table cells as character columns. Its
+#'   attributes `via` (`"uia"` or `"msaa"`), `grid_rows` (rows in the grid), `first_row`, `pages` (batched
+#'   reads), `single_cells` (cells read one by one) and `ms` (milliseconds
+#'   spent in `GetItem` and in the batched reads) describe the read.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' wins <- rpa_windows()
 #' nrow(wins)
-rpa_read_table <- function(target) {
+rpa_read_table <- function(target, rows = NULL) {
   assert_element(target)
+  from <- -1L
+  to <- -1L
+  if (!is.null(rows)) {
+    if (!is.numeric(rows) || !length(rows) || anyNA(rows) || any(rows < 1) || any(rows != round(rows))) {
+      rlang::abort("'rows' must be NULL or positive whole row numbers.")
+    }
+    from <- as.integer(min(rows)) - 1L
+    to <- as.integer(max(rows))
+  }
   rpa_session_check()
-  raw_tbl <- cpp_uia_read_table(target$ptr)
-  nrow_n <- as.integer(raw_tbl$nrow)
+  raw_tbl <- cpp_uia_read_table(target$ptr, from, to)
+  nrow_n <- as.integer(raw_tbl$count)
   ncol_n <- as.integer(raw_tbl$ncol)
   if (ncol_n <= 0L) {
     return(data.frame(stringsAsFactors = FALSE))
@@ -440,7 +563,88 @@ rpa_read_table <- function(target) {
   mat <- matrix(raw_tbl$cells, nrow = nrow_n, ncol = ncol_n, byrow = TRUE)
   cols <- lapply(seq_len(ncol_n), function(j) mat[, j])
   names(cols) <- col_names
-  as.data.frame(cols, stringsAsFactors = FALSE)
+  out <- as.data.frame(cols, stringsAsFactors = FALSE)
+  attr(out, "grid_rows") <- as.integer(raw_tbl$nrow)
+  attr(out, "first_row") <- as.integer(raw_tbl$first) + 1L
+  attr(out, "via") <- raw_tbl$via
+  attr(out, "pages") <- as.integer(raw_tbl$pages)
+  attr(out, "single_cells") <- as.integer(raw_tbl$single)
+  attr(out, "ms") <- c(get_item = raw_tbl$ms_getitem, batch = raw_tbl$ms_batch)
+  out
+}
+
+#' Get One Cell of a Large UI Automation Grid
+#'
+#' `rpa_grid_cell()` returns the element for one cell of a grid control,
+#' fetched directly through UIA `GridPattern.GetItem`. A selector search or tree
+#' walk visits every row before it reaches the cell. On a grid with thousands of
+#' rows (a WinForms `DataGridView`, a WPF `DataGrid`) that takes seconds.
+#' `GetItem` asks the grid for that one cell only. Off-screen rows of a
+#' virtualizing grid may have no cell until they are scrolled into view; then
+#' the result is `NULL`.
+#'
+#' A WinForms `DataGridView` on .NET 10 answers `GetItem` for any of 10,000
+#' rows at once. On .NET Framework 4.8 that call ends the application with a
+#' `StackOverflowException`, so winrpa never makes it there: it recognises such a
+#' grid and fetches the cell by row number through MSAA, the older accessibility
+#' interface. The element it returns has a value, a position and
+#' [rpa_scroll_into_view()], but no `GridItem` pattern. Don't search a large .NET
+#' Framework grid with `rpa_find()` or `rpa_find_all()`: with 10,000 rows, that
+#' ends the application too.
+#'
+#' `rpa_grid_info()` returns the row and column counts and the column headers
+#' without reading any cells.
+#'
+#' @param target A `winrpa_element` supporting `GridPattern` (the grid itself,
+#'   not a row or cell).
+#' @param row 1-based row number, not counting the header row.
+#' @param column 1-based column number, or a column header name (matched
+#'   exactly against `rpa_grid_info(target)$headers`).
+#'
+#' @return `rpa_grid_cell()` returns a `winrpa_element`, or `NULL` if the grid
+#'   has no such cell. Read it with [rpa_get_value()]; bring it into view with
+#'   [rpa_scroll_into_view()]. `rpa_grid_info()` returns a list with `nrow`,
+#'   `ncol` and `headers`.
+#' @seealso [rpa_read_table()] to read every cell.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' w <- rpa_window("Orders")
+#' grid <- rpa_find(w, control_type = "DataGrid")
+#' rpa_grid_info(grid)$nrow
+#' cell <- rpa_grid_cell(grid, 9973, "Order no.")
+#' rpa_get_value(cell)
+rpa_grid_cell <- function(target, row, column) {
+  assert_element(target)
+  if (!is.numeric(row) || length(row) != 1L || is.na(row) || row < 1 || row != round(row)) {
+    rlang::abort("'row' must be a single positive whole number.")
+  }
+  rpa_session_check()
+  col <- if (is.character(column) && length(column) == 1L && !is.na(column)) {
+    headers <- cpp_uia_grid_info(target$ptr)$headers
+    j <- match(column, headers)
+    if (is.na(j)) {
+      rlang::abort(sprintf(
+        "No column named '%s'. Headers: %s.", column,
+        if (length(headers)) paste0("'", headers, "'", collapse = ", ") else "(none)"
+      ))
+    }
+    j
+  } else if (is.numeric(column) && length(column) == 1L && !is.na(column) &&
+             column >= 1 && column == round(column)) {
+    column
+  } else {
+    rlang::abort("'column' must be a single positive whole number or a header name.")
+  }
+  as_winrpa_element(cpp_uia_grid_cell(target$ptr, as.integer(row) - 1L, as.integer(col) - 1L))
+}
+
+#' @rdname rpa_grid_cell
+#' @export
+rpa_grid_info <- function(target) {
+  assert_element(target)
+  rpa_session_check()
+  info <- cpp_uia_grid_info(target$ptr)
+  list(nrow = as.integer(info$nrow), ncol = as.integer(info$ncol), headers = as.character(info$headers))
 }
 
 #' Move, Click, Scroll, or Query the Desktop Mouse Cursor
@@ -886,4 +1090,78 @@ warn_action_pending <- function(what) {
     ),
     class = "winrpa_action_pending"
   )
+}
+
+#' Find an Item in a Virtualizing List, Tree or Grid
+#'
+#' Finds an item through UIA `ItemContainerPattern.FindItemByProperty`, which
+#' also reaches items that are virtualized: off screen, with no element in the
+#' UIA tree, so [rpa_find()] cannot see them. The item is then realised
+#' (`VirtualizedItemPattern.Realize`) and scrolled into view
+#' (`ScrollItemPattern.ScrollIntoView`), ready to click.
+#'
+#' The match is exact on the item's own property. In WPF an item's name is its
+#' data object's `ToString()`, so in many apps every row has the same name (the
+#' class name) and only [rpa_grid_cell()] with a row number can reach a given
+#' row.
+#'
+#' @param container A `winrpa_element` supporting `ItemContainerPattern`: the
+#'   list, tree or grid (not a row).
+#' @param value The value to match.
+#' @param property `"name"`, `"automation_id"` or `"class_name"`.
+#' @param realize If `TRUE` (default), realise the item and scroll it into view.
+#' @param settle Seconds to wait, after realising, for the item to be laid out
+#'   (a non-empty rectangle). A freshly realised WPF row has no rectangle and no
+#'   cells for about 0.1 s, and the cells of a recycled row briefly still name
+#'   the previous item. Use `0` not to wait.
+#'
+#' @return A `winrpa_element`, or `NULL` when no item matches. Its attribute
+#'   `how` says what was done: `"found"`, `"found+realized"`,
+#'   `"found+realized+scrolled"`.
+#' @seealso [rpa_click()] with `expect_name` to click it safely later.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' w <- rpa_window("Orders")
+#' grid <- rpa_find(w, control_type = "DataGrid")
+#' row <- rpa_find_item(grid, "ORD-007342")
+#' rpa_click(row)
+rpa_find_item <- function(container, value, property = c("name", "automation_id", "class_name"),
+                          realize = TRUE, settle = 2) {
+  assert_element(container)
+  property <- match.arg(property)
+  if (!is.character(value) || length(value) != 1L || is.na(value)) {
+    rlang::abort("'value' must be a single string.")
+  }
+  if (!is.logical(realize) || length(realize) != 1L || is.na(realize)) {
+    rlang::abort("'realize' must be TRUE or FALSE.")
+  }
+  if (!is.numeric(settle) || length(settle) != 1L || is.na(settle) || settle < 0) {
+    rlang::abort("'settle' must be a number of seconds, 0 or more.")
+  }
+  rpa_session_check()
+  res <- cpp_uia_find_item(container$ptr, property, value, realize)
+  if (is.null(res)) return(NULL)
+  el <- as_winrpa_element(res$element)
+  if (realize && settle > 0) {
+    laid_out <- function() {
+      i <- tryCatch(cpp_uia_element_info(el$ptr), error = function(e) NULL)
+      !is.null(i) && i$right > i$left && i$bottom > i$top
+    }
+    t0 <- Sys.time()
+    while (!laid_out() && as.numeric(Sys.time() - t0, units = "secs") < settle) Sys.sleep(0.03)
+    # One more frame: the cells are generated with the row's layout pass.
+    Sys.sleep(0.05)
+  }
+  attr(el, "how") <- res$how
+  el
+}
+
+# TRUE unless the element's value can be read and differs from what was set. Line endings
+# are normalised first (a multi-line edit reports \r\n). A read that fails, as a password
+# field's does, counts as taken.
+value_took <- function(target, text) {
+  got <- tryCatch(cpp_uia_get_value(target$ptr), error = function(e) NULL)
+  if (is.null(got)) return(TRUE)
+  norm <- function(s) gsub("\r\n?", "\n", s)
+  identical(norm(got), norm(text))
 }

@@ -28,6 +28,8 @@
 
 #ifdef _WIN32
 #include <winhttp.h>
+#include <winsock2.h>
+#include <iphlpapi.h>
 
 namespace winrpa {
 
@@ -217,6 +219,27 @@ bool http_loopback_request(
   return resp_out.status >= 100;
 }
 
+// Process id listening on 127.0.0.1:`port`, or 0.
+DWORD port_owner_pid(int port) {
+  DWORD size = 0U;
+  (void)GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0U);
+  for (int attempt = 0; attempt < 3 && size > 0U; ++attempt) {
+    std::vector<std::uint8_t> buf(size);
+    const DWORD rc = GetExtendedTcpTable(buf.data(), &size, FALSE, AF_INET,
+                                         TCP_TABLE_OWNER_PID_LISTENER, 0U);
+    if (rc == ERROR_INSUFFICIENT_BUFFER) continue;  // the table grew; `size` was updated
+    if (rc != NO_ERROR) break;
+    const auto* table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID*>(buf.data());
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+      const DWORD raw = table->table[i].dwLocalPort;  // network byte order in the low 16 bits
+      const int local = static_cast<int>(((raw & 0xFFU) << 8U) | ((raw >> 8U) & 0xFFU));
+      if (local == port) return table->table[i].dwOwningPid;
+    }
+    break;
+  }
+  return 0U;
+}
+
 int pick_free_debug_port() {
   const int pid = static_cast<int>(GetCurrentProcessId());
   const int base = 19222 + ((pid * 37) % 9000);
@@ -379,9 +402,13 @@ class CdpSession {
   CdpSession(const CdpSession&) = delete;
   CdpSession& operator=(const CdpSession&) = delete;
 
-  void attach_browser_process(HANDLE proc, std::string profile_dir) {
+  // `job` tracks every process the launched browser starts, or is null when there is no job
+  // (Electron). `image` is the browser's file name, e.g. "msedge.exe".
+  void attach_browser_process(HANDLE proc, HANDLE job, std::wstring image, std::string profile_dir) {
     std::lock_guard<std::mutex> lock(mu_);
     proc_handle_ = proc;
+    job_handle_ = job;
+    browser_image_ = std::move(image);
     profile_dir_ = std::move(profile_dir);
   }
 
@@ -958,11 +985,60 @@ class CdpSession {
     }
   }
 
+  // Handles of the job's live processes that run the browser's own executable. Other programs the
+  // browser started (a viewer opened from a download) are not the browser's, so they are left out.
+  static std::vector<HANDLE> browser_processes(HANDLE job, const std::wstring& image) {
+    std::vector<HANDLE> out;
+    std::vector<std::uint8_t> buf(sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + 1024U * sizeof(ULONG_PTR));
+    auto* ids = reinterpret_cast<JOBOBJECT_BASIC_PROCESS_ID_LIST*>(buf.data());
+    if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, ids,
+                                   static_cast<DWORD>(buf.size()), nullptr) &&
+        GetLastError() != ERROR_MORE_DATA) {
+      return out;
+    }
+    for (DWORD i = 0; i < ids->NumberOfProcessIdsInList; ++i) {
+      HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
+                             FALSE, static_cast<DWORD>(ids->ProcessIdList[i]));
+      if (h == nullptr) continue;
+      wchar_t path[1024];
+      DWORD n = 1024U;
+      BOOL in_job = FALSE;  // guards against a process id reused since the list was taken
+      if (IsProcessInJob(h, job, &in_job) && in_job &&
+          QueryFullProcessImageNameW(h, 0U, path, &n) &&
+          _wcsicmp(std::filesystem::path(std::wstring(path, n)).filename().c_str(), image.c_str()) == 0) {
+        out.push_back(h);
+      } else {
+        CloseHandle(h);
+      }
+    }
+    return out;
+  }
+
+  // Waits up to `grace_ms` for the browser to finish by itself, then ends what is left of it.
+  static void end_browser(HANDLE job, const std::wstring& image, DWORD grace_ms) {
+    const ULONGLONG until = GetTickCount64() + grace_ms;
+    for (;;) {
+      std::vector<HANDLE> live = browser_processes(job, image);
+      const bool expired = GetTickCount64() >= until;
+      if (expired) {
+        for (HANDLE h : live) TerminateProcess(h, 0U);
+        // Wait for them to be gone: the profile directory cannot be deleted before that.
+        for (HANDLE h : live) WaitForSingleObject(h, 1200U);
+      }
+      for (HANDLE h : live) CloseHandle(h);
+      if (live.empty() || expired) return;
+      Sleep(50U);
+    }
+  }
+
   void teardown(bool from_destructor) noexcept {
     HINTERNET ws = nullptr;
     HINTERNET conn = nullptr;
     HINTERNET sess = nullptr;
     HANDLE proc = nullptr;
+    HANDLE job = nullptr;
+    std::wstring image;
+    bool was_connected = false;
     std::string prof_dir;
     std::thread reader;
 
@@ -970,6 +1046,7 @@ class CdpSession {
       {
         std::lock_guard<std::mutex> lock(mu_);
         stopping_ = true;
+        was_connected = connected_;
         connected_ = false;
         ws = h_ws_;
         conn = h_conn_;
@@ -979,6 +1056,9 @@ class CdpSession {
         h_session_ = nullptr;
         proc = proc_handle_;
         proc_handle_ = nullptr;
+        job = job_handle_;
+        job_handle_ = nullptr;
+        image = browser_image_;
         prof_dir = std::move(profile_dir_);
         profile_dir_.clear();
         if (reader_thread_.joinable()) {
@@ -987,6 +1067,23 @@ class CdpSession {
         cv_.notify_all();
       }
 
+      // Ask an owned browser to quit, so that a persistent profile is saved (cookies are written
+      // late, and are lost if the process is ended).
+      bool asked = false;
+      if (job != nullptr && ws != nullptr && was_connected) {
+        std::string msg = "{\"id\":" + std::to_string(next_id_.fetch_add(1LL)) +
+                          ",\"method\":\"Browser.close\"}";
+        std::lock_guard<std::mutex> slock(send_mu_);
+        asked = WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, &msg[0],
+                                     static_cast<DWORD>(msg.size())) == ERROR_SUCCESS;
+      }
+      if (job != nullptr) {
+        // Before the socket is closed: closing it straight away cancels the request. The process
+        // that was launched may be long gone (Edge starts a fresh copy of itself and exits when an
+        // update is waiting), but the job still knows the copy.
+        end_browser(job, image, asked ? 4000U : 400U);
+        CloseHandle(job);
+      }
       if (ws != nullptr) {
         WinHttpWebSocketShutdown(ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0U);
         WinHttpCloseHandle(ws);
@@ -1006,7 +1103,9 @@ class CdpSession {
         }
       }
 
-      if (proc != nullptr) {
+      if (proc != nullptr && job != nullptr) {
+        CloseHandle(proc);  // ended above
+      } else if (proc != nullptr) {
         const DWORD wait_rc = WaitForSingleObject(proc, 400U);
         if (wait_rc == WAIT_TIMEOUT) {
           TerminateProcess(proc, 0U);
@@ -1039,6 +1138,8 @@ class CdpSession {
   HINTERNET h_conn_ = nullptr;
   HINTERNET h_ws_ = nullptr;
   HANDLE proc_handle_ = nullptr;
+  HANDLE job_handle_ = nullptr;
+  std::wstring browser_image_;
   std::string profile_dir_;
   std::thread reader_thread_;
   bool connected_ = false;
@@ -1271,23 +1372,37 @@ cpp11::writable::list cpp_cdp_launch(
     si.wShowWindow = SW_SHOWNORMAL;
   }
   PROCESS_INFORMATION pi{};
-  const DWORD flags = headless ? CREATE_NO_WINDOW : 0U;
+  // A browser is started suspended and put in a job first, so that a copy it relaunches itself as
+  // is still known at close. An Electron app is not: it may leave helpers running on purpose.
+  HANDLE job = electron ? nullptr : CreateJobObjectW(nullptr, nullptr);
+  const DWORD flags = (headless ? CREATE_NO_WINDOW : 0U) | (job != nullptr ? CREATE_SUSPENDED : 0U);
 
   if (!CreateProcessW(
           nullptr, cmd_buf.data(), nullptr, nullptr, FALSE, flags,
           nullptr, nullptr, &si, &pi)) {
     const DWORD err = GetLastError();
+    if (job != nullptr) CloseHandle(job);
     if (!persistent_profile && !prof_dir.empty()) {
       std::filesystem::remove_all(std::filesystem::path(winrpa::utf8_to_wide(prof_dir)), ec);
     }
     cpp11::stop("CreateProcessW failed launching browser (Win32 error %lu).", err);
+  }
+  if (job != nullptr) {
+    if (!AssignProcessToJobObject(job, pi.hProcess)) {
+      CloseHandle(job);  // fall back to the launched process alone
+      job = nullptr;
+    }
+    ResumeThread(pi.hThread);
   }
   if (pi.hThread != nullptr) {
     CloseHandle(pi.hThread);
   }
 
   std::unique_ptr<winrpa::CdpSession> sess(new winrpa::CdpSession());
-  sess->attach_browser_process(pi.hProcess, persistent_profile ? std::string() : prof_dir);
+  sess->attach_browser_process(
+      pi.hProcess, job,
+      std::filesystem::path(winrpa::utf8_to_wide(exe_path)).filename().wstring(),
+      persistent_profile ? std::string() : prof_dir);
 
   const auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms : 15000);
@@ -1312,7 +1427,10 @@ cpp11::writable::list cpp_cdp_launch(
     cpp11::stop("%s", e.what());
   }
 
-  const int child_pid = static_cast<int>(pi.dwProcessId);
+  // Not always the process launched above: Edge starts a fresh copy of itself and exits when an
+  // update is waiting. The recorder and window lookups need the process that owns the window.
+  const DWORD owner_pid = winrpa::port_owner_pid(dbg_port);
+  const int child_pid = static_cast<int>(owner_pid != 0U ? owner_pid : pi.dwProcessId);
   const std::string tag = electron ? std::string("electron") : winrpa::infer_browser_tag(exe_path);
   winrpa::CdpSessionXPtr xptr(sess.release());
 
