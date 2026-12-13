@@ -6,6 +6,7 @@ out/
 *.ppu
 *.compiled
 lib/
+!flutter/lib/
 backup/
 __history/
 pascal/Win32/

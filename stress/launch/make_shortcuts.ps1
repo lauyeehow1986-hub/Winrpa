@@ -56,6 +56,8 @@ $apps = @(
   @{ Name = 'CardioSys WPF host net48'; Exe = "$root\mixed\wpfhost\bin\Release\net48\CardioSysWpfHost.exe"; Args = $common; Dir = "$root\mixed\wpfhost" },
   @{ Name = 'CardioSys WinForms host'; Exe = "$root\mixed\formshost\bin\Release\net10.0-windows\CardioSysFormsHost.exe"; Args = $common; Dir = "$root\mixed\formshost" },
   @{ Name = 'CardioSys WinForms host net48'; Exe = "$root\mixed\formshost\bin\Release\net48\CardioSysFormsHost.exe"; Args = $common; Dir = "$root\mixed\formshost" },
+  @{ Name = 'CardioSys Flutter'; Exe = "$root\flutter\build\windows\x64\runner\Release\cardiosys_flutter.exe"; Args = $common; Dir = "$root\flutter" },
+  @{ Name = 'CardioSys Flutter no ids'; Exe = "$root\flutter\build\windows\x64\runner\Release\cardiosys_flutter.exe"; Args = @('--no-ids') + $common; Dir = "$root\flutter" },
   @{ Name = 'CardioSys PySide'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"") + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys PySide no names'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--no-names') + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys PySide Qt dialog'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--qt-dialog') + $common; Dir = "$root\pyside" },

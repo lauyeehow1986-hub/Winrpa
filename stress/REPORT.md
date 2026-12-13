@@ -846,6 +846,72 @@ scale.
 **Building them.** `mixed\build.cmd` needs the .NET 10 SDK and the .NET Framework 4.8 targeting
 pack. The WPF and WinForms sources are shared with the plain builds (`#if WFHOST`, `#if WPFHOST`).
 
+### Flutter: a drawn UI whose tree is there at once
+Task 10 is CardioSys in Flutter 3.47 for Windows ([flutter/lib/main.dart](flutter/lib/main.dart)).
+Everything is drawn by Flutter into one `FLUTTERVIEW` child window:
+- Sign-in, splash and the main screen share one window, which the runner retitles.
+- Every prompt is a `showDialog` drawn in the canvas.
+- The Haemodynamics tab has an ECG strip drawn with `CustomPaint`.
+
+Save As is the Windows shell dialog. The C++ runner opens it over a method channel
+([flutter_window.cpp](flutter/windows/runner/flutter_window.cpp)), and the PDF is written by hand,
+so the app needs no package from pub.dev and builds offline. The `flutter-noids` build (`--no-ids`)
+drops every `Semantics(identifier:)` and the tooltips on the icon-only toolbar buttons, so Home
+has no name.
+
+**What UIA sees, against what the research report expected.** The report expected these things,
+from older Flutter releases:
+- a tree reached only through MSAA/IAccessibleEx;
+- an empty first walk that has to be woken;
+- no Invoke, so DoDefaultAction would be needed.
+
+None of that holds in 3.47:
+- **The tree is there at once.** The sign-in fields are in the tree 10–12 ms after the first
+  query on the window, in every run. The window itself takes about 1.2 s to appear, because Flutter
+  shows it only after the first frame.
+- **Buttons carry Invoke**, and the Edits take a value. `rpa_type()` and `rpa_click()` work
+  unchanged.
+- **`Semantics(identifier:)` never reaches UIA.** Every AutomationId is empty in both builds, so
+  the identifiers changed nothing, and controls are found by name, type and place.
+- **Roles are coarse.**
+  - Tabs are Text named "Haemodynamics\nTab 3 of 5" with no pattern at all.
+  - The File and Actions menu buttons and the DataTable cells are Text too.
+  - These are clicked with the mouse. Popup menu entries and dialog buttons are Buttons with
+    Invoke.
+- **In-canvas dialogs need no special path.** While a dialog is up, the modal barrier takes the
+  page below out of the tree. A known prompt Text plus Yes/No/OK Buttons is therefore the dialog,
+  and the runner answers it with Invoke even while it is still scaling in.
+- **`MergeSemantics` folds a container into one node.** Wrapping the Reports list in it turned
+  three documents into a single Button whose name was all three titles, so the app now wraps
+  only leaf controls.
+- **The `CustomPaint` strip is not in the tree at all.** Reading it would need OCR or pixels.
+- **An `onDoubleTap` on a DataTable cell delays the single tap.** The row was not selected yet
+  when the runner pressed Open, so the app no longer sets `onDoubleTap`.
+
+**The runner** ([R/flutter.R](R/flutter.R)):
+- It finds tabs by the regex `^Name\n` and the grid cell by its exact text, and clicks both with
+  the mouse.
+- It clicks the Actions Text, then invokes "Export PDF..." once it holds still.
+- In `flutter-noids` it takes the leftmost unnamed Button as Home.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Flutter (`flutter`) | 99 / 9 / 0 | 304 | 0 | 0 | 99 | 4.7 / 5.9 | pass, < 3.0% 
+| Flutter, no identifiers or tooltips (`flutter-noids`) | 99 / 9 / 0 | 299 | 0 | 0 | 99 | 5.5 / 46.5 | pass, < 3.0% |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`.
+
+Two `flutter-noids` rows took about 46 s instead of 5 s:
+- In both, the shell Save As took about 21 s to appear. The save then took about 21 s more, with
+  nothing in the app's log in between.
+- The other 97 exports took about 0.9 s, and the `flutter` build had none of these.
+- Each stall is close to UIA's 20 s default time limit for a call to an app that isn't
+  answering. That points to a provider that was briefly busy, most likely the shell dialog.
+- The cause was not found. Neither step was retried, and both PDFs are valid.
+
+**Building it.** `flutter build windows --release` in `stress/flutter`, with the Flutter SDK and
+Visual Studio's C++ tools. The exe lands in `build\windows\x64\runner\Release`.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -957,5 +1023,7 @@ Rscript stress/run_stress.R wpfhost 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wpfhost-net48 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R formshost 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R formshost-net48 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R flutter 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R flutter-noids 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

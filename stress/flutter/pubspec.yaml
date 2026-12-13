@@ -1,0 +1,16 @@
+name: cardiosys_flutter
+description: "CardioSys Flutter stress target (synthetic data)"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.2
+
+# No packages from pub.dev: the app stays offline. Save As goes through a method channel
+# to the C++ runner (windows/runner/flutter_window.cpp), not the file_selector plugin.
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

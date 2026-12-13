@@ -29,6 +29,8 @@ cis_titles <- c(
   `wpf-20k-novirt` = paste("CardioSys", EM, "WPF"),
   mshtml = paste("CardioSys", EM, "MSHTML"),
   hta = paste("CardioSys", EM, "HTA"),
+  flutter = paste("CardioSys", EM, "Flutter"),
+  `flutter-noids` = paste("CardioSys", EM, "Flutter"),
   pyside = paste("CardioSys", EM, "PySide"),
   `pyside-nonames` = paste("CardioSys", EM, "PySide"),
   `pyside-qtdialog` = paste("CardioSys", EM, "PySide"),
@@ -73,7 +75,8 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    `win32-50k-drawn` = "CardioSys Win32 50k drawn",
                    atl = "CardioSys ATL", axhost = "CardioSys AxHost",
                    wpfhost = "CardioSys WPF host", `wpfhost-net48` = "CardioSys WPF host net48",
-                   formshost = "CardioSys WinForms host", `formshost-net48` = "CardioSys WinForms host net48")
+                   formshost = "CardioSys WinForms host", `formshost-net48` = "CardioSys WinForms host net48",
+                   flutter = "CardioSys Flutter", `flutter-noids` = "CardioSys Flutter no ids")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -93,7 +96,7 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
                      `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
-                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", app)
+                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
