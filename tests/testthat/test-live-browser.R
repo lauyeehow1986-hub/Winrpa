@@ -92,6 +92,27 @@ test_that("live: a target=_blank link opens a tab we can switch to", {
   rpa_web_close_tab(tab)
 })
 
+test_that("live: switching to a tab waits for a slow page to replace the empty one", {
+  port_file <- tempfile("winrpa_slow_")
+  on.exit(unlink(port_file), add = TRUE)
+  sess <- live_browser()
+  on.exit(try(rpa_web_close(sess), silent = TRUE), add = TRUE)
+  system2("powershell.exe",
+          c("-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            shQuote(normalizePath(test_path("fixtures", "slow_page.ps1"))), "-Out", shQuote(port_file)),
+          wait = FALSE, stdout = FALSE, stderr = FALSE)
+  rpa_wait_for(function() file.exists(port_file) && file.size(port_file) > 0, timeout = 20)
+  port <- scan(port_file, what = 0L, quiet = TRUE)
+  rpa_web_eval(sess, sprintf(
+    "document.querySelector('#popup').href = 'http://127.0.0.1:%d/?via=slow'; 1", port))
+  rpa_web_click(sess, css = "#popup")
+  tab <- rpa_web_switch_tab(sess, url = "via=slow", timeout = 15)
+  expect_match(query_of(tab), "via=slow", fixed = TRUE)
+  rpa_web_wait_load(tab)
+  expect_identical(rpa_web_text(tab, css = "h1"), "Slow page")
+  rpa_web_close_tab(tab)
+})
+
 test_that("live: a recorded download uses the button text and waits for the file", {
   dl <- tempfile("winrpa_dl_")
   dir.create(dl)

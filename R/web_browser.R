@@ -564,7 +564,7 @@ web_list_targets <- function(session, timeout = 5) {
 #' @param url,title Optional regular expressions matched against the tab's URL
 #'   or title. With neither (and no `index`), the newest other tab is used.
 #' @param index Optional position in `rpa_web_tabs()` instead of a pattern.
-#' @param timeout Seconds to wait for a matching tab to appear.
+#' @param timeout Seconds to wait for a matching tab to appear and show its page.
 #' @param activate Logical; bring the tab to the front (needed for real
 #'   desktop input such as [rpa_mouse_click()] or for screenshots of visible
 #'   browsers).
@@ -629,6 +629,7 @@ rpa_web_switch_tab <- function(session,
             if (!is.null(title)) sprintf("title ~ '%s'", title),
             if (!is.null(index)) sprintf("index %d", as.integer(index)))
   label <- if (length(desc)) paste("a browser tab with", paste(desc, collapse = " and ")) else "a new browser tab"
+  deadline <- Sys.time() + timeout
   t <- rpa_wait_for(pick, timeout = timeout, interval = 0.1, label = label)
 
   rpa_session_check(require_interactive = FALSE)
@@ -655,7 +656,33 @@ rpa_web_switch_tab <- function(session,
     try(cpp_cdp_http_get(session$host, as.integer(session$port),
                          paste0("/json/activate/", t$id), 3000L), silent = TRUE)
   }
+  web_await_first_page(session, child, t, deadline)
   child
+}
+
+# A new tab is listed under the address it is going to while it still shows its
+# first, empty document, which already reports readyState "complete". Waits for
+# the real page to replace it. Gives up quietly at the deadline, or when the tab
+# is gone (a link that only starts a download closes its tab again).
+web_await_first_page <- function(session, child, target, deadline) {
+  blank <- function(u) is.null(u) || u %in% c("", "about:blank")
+  if (blank(target$url)) {
+    return(invisible(FALSE))
+  }
+  repeat {
+    rpa_session_check(require_interactive = FALSE)
+    href <- tryCatch(rpa_web_eval(child, "location.href"), error = function(e) "")
+    if (!blank(href)) {
+      return(invisible(TRUE))
+    }
+    # The list is only asked whether the tab still exists: once a script has run
+    # in the empty document, the browser lists the tab as about:blank.
+    ids <- vapply(web_list_targets(session), function(t) as.character(t$id %||% ""), character(1L))
+    if (!target$id %in% ids || Sys.time() >= deadline) {
+      return(invisible(FALSE))
+    }
+    Sys.sleep(0.05)
+  }
 }
 
 #' @rdname rpa_web_tabs
