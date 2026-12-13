@@ -400,6 +400,10 @@ cpp_uia_text_read <- function(elem_xptr, visible) {
   .Call(`_winrpa_cpp_uia_text_read`, elem_xptr, visible)
 }
 
+cpp_uia_custom_property <- function(elem_xptr, guid, type, name) {
+  .Call(`_winrpa_cpp_uia_custom_property`, elem_xptr, guid, type, name)
+}
+
 cpp_uia_set_value <- function(elem_xptr, value) {
   .Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value)
 }

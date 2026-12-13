@@ -726,6 +726,13 @@ extern "C" SEXP _winrpa_cpp_uia_text_read(SEXP elem_xptr, SEXP visible) {
   END_CPP11
 }
 // uia_engine.cpp
+cpp11::list cpp_uia_custom_property(SEXP elem_xptr, std::string guid, int type, std::string name);
+extern "C" SEXP _winrpa_cpp_uia_custom_property(SEXP elem_xptr, SEXP guid, SEXP type, SEXP name) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_custom_property(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(guid), cpp11::as_cpp<cpp11::decay_t<int>>(type), cpp11::as_cpp<cpp11::decay_t<std::string>>(name)));
+  END_CPP11
+}
+// uia_engine.cpp
 cpp11::writable::list cpp_uia_set_value(SEXP elem_xptr, std::string value);
 extern "C" SEXP _winrpa_cpp_uia_set_value(SEXP elem_xptr, SEXP value) {
   BEGIN_CPP11
@@ -892,6 +899,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_trigger_abort",                 (DL_FUNC) &_winrpa_cpp_trigger_abort,                 0},
     {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    0},
     {"_winrpa_cpp_type_text",                     (DL_FUNC) &_winrpa_cpp_type_text,                     3},
+    {"_winrpa_cpp_uia_custom_property",           (DL_FUNC) &_winrpa_cpp_uia_custom_property,           4},
     {"_winrpa_cpp_uia_element_at",                (DL_FUNC) &_winrpa_cpp_uia_element_at,                3},
     {"_winrpa_cpp_uia_element_info",              (DL_FUNC) &_winrpa_cpp_uia_element_info,              1},
     {"_winrpa_cpp_uia_expand_collapse",           (DL_FUNC) &_winrpa_cpp_uia_expand_collapse,           3},
