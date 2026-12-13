@@ -912,6 +912,106 @@ Two `flutter-noids` rows took about 46 s instead of 5 s:
 **Building it.** `flutter build windows --release` in `stress/flutter`, with the Flutter SDK and
 Visual Studio's C++ tools. The exe lands in `build\windows\x64\runner\Release`.
 
+### wxPython, Tkinter on Tk 8.6 and 9.0, and CustomTkinter
+Task 11 is CardioSys three more times in Python:
+- **wxPython** 4.3 (wxWidgets 3.3) ([wx/cardiosys_wx.py](wx/cardiosys_wx.py)). Results go in a
+  native `wx.ListCtrl`, or with `--grid` in a `wx.grid.Grid`, which wxWidgets draws itself.
+- **Tkinter** with ttk widgets ([tk/cardiosys_tk.py](tk/cardiosys_tk.py)). The same script ran
+  under Python 3.12 with Tk 8.6.15 (`tk86`) and under Python 3.14 with Tk 9.0.4 (`tk90`).
+- **CustomTkinter** 6.0 ([tk/cardiosys_ctk.py](tk/cardiosys_ctk.py)). Every widget is drawn on
+  a Tk canvas, warnings are drawn popups, and the entries show grey placeholders instead of
+  labels.
+
+Prompts are `wx.MessageDialog` and `tkinter.messagebox`, both the system's own `#32770`.
+CustomTkinter has its own drawn `CTkToplevel` popups, each opened at a random spot over the
+window. Save As is the shell's dialog in all three.
+
+**wxPython: native controls, so plain UIA** ([R/wx.R](R/wx.R)). wxMSW wraps Win32 controls, so
+the tree has what a Win32 app has:
+- The Edit is named "Procedure no." from the label before it.
+- ListCtrl rows are ListItems named by their first column.
+- Toolbar buttons are named from their short help, and notebook tabs are TabItems.
+
+Three things needed care:
+- **The sign-in `wx.Dialog` is a `#32770`.** The shared dialog guard took the login form for an
+  unknown prompt and stopped the run. The sign-in window is now left out of the prompts.
+- **A tab selected through UIA vetoed the wrong page.** `EVT_NOTEBOOK_PAGE_CHANGING` reported the
+  tab under the mouse pointer, not the one selected, so the "Record not filled" veto misfired.
+  The app vetoes in `PAGE_CHANGED` instead.
+- **wxGrid's UIA provider is thin.** It is a Table of DataItems named like
+  "Row 1, Column Procedure no.: CP-2026-0001". `rpa_find()` on a DataItem returns an element
+  with no bounds and no patterns, so the runner:
+  - reads the cells from an `rpa_inspect_tree()` walk;
+  - checks the procedure number and MRN after each search (the F-pass read-back);
+  - selects the row with a mouse click on the grid window's first row.
+
+**Tkinter: one unnamed pane per widget** ([R/tk.R](R/tk.R)). Tk before 9.1 has no UIA provider.
+UIA sees:
+- the `TkTopLevel` window and its native menu bar (File, Actions);
+- one `TkChild` Pane per widget, with an HWND and bounds but no name, role or value.
+
+So the runner finds things by OCR and acts on the HWND under them. The PostMessage findings:
+- **Posted text goes to Tk's focus widget, not to the HWND it was posted to.** Text posted to the
+  password pane landed in the user field. The entry must be clicked first.
+- **Posted messages jump the queue.** Windows hands out posted messages before hardware input, so
+  text posted right after the click and Ctrl+A/Delete was sometimes handled first. It was then
+  deleted, and the login failed with a wrong password. The runner waits for the input to settle,
+  reads the field back with Ctrl+A, Ctrl+C, and fills it once more on a mismatch.
+  - A masked Tk entry copies its bullets, so the password is checked by length, never printed.
+- **A posted CR does not fire `<Return>`.** It is inserted as a character, so Enter is a real
+  key.
+- **A posted click does not press a `ttk.Button`.** Tk tracks the real pointer, so clicks are
+  real too.
+- **Tk 9's menu items have no names.** Tk draws them itself, so UIA lists the MenuItems with only
+  their command ids (11, 12, 14). The runner clicks "Actions" through UIA, then reads the `#32768`
+  popup by OCR.
+  - The popup fades in, and OCR read "Export PDF..." as "Export POF...", so it matches "Export".
+
+- **OCR of the window also reads what is over it.** The status line says "1 procedure found",
+  and the first 9-round run checked for "procedure found". The "No procedure found" box opens over
+  the window and contains the same two words. So when OCR read the window before the box was
+  answered, CP-2026-9999 counted as found, and the run failed at "open". This happened in 6 of
+  9 rounds on Tk 8.6 and 8 of 9 on Tk 9.0. The check now also requires that "No procedure" is
+  not on screen.
+
+Tk 8.6 and Tk 9.0 behaved the same for every other step.
+
+**CustomTkinter: OCR, an image and keys.** UIA sees the same unnamed panes as Tk.
+- **Faint placeholders.** OCR reads the "Password" placeholder but not "User ID" on the dark
+  field. The User ID entry is placed from the layout, between the subtitle line and the Password
+  entry.
+- **Drawn popups are separate windows.** Each is a `TkTopLevel` captioned "CardioSys" at a random
+  spot, read by OCR and answered by clicking the button's word.
+  - OCR of the whole popup read "0K" but dropped "Yes" and "No" (white text on blue). The runner
+    reads the button strip on its own at scale 3 before choosing.
+  - Until it was answered, the popup's grab blocked every click in the main window.
+  - **A popup at the top of the window was not recognised.** In round 9 a "Record not filled"
+    popup opened over the tab strip. There, OCR put a stray letter in front of the message
+    ("E Session will expire in 5 minutes."), so it did not start with any known prompt. The
+    popup was never answered, and its grab blocked "Reports", Home and the next two rows. A
+    probe build that opened every popup at the top showed the cause. Prompts are now matched
+    anywhere in the line. As a backstop, the runner also brings the popup to the front before
+    reading it. If OCR reads the prompt but not the button, it clicks by place: the bottom row
+    of the popup's `TkChild` panes, left to right.
+  - Every wait for a word on screen also answers any open popup or message box first.
+- **Typed text was sometimes lost.** About 4 searches a run read back an empty field after
+  typing, so the search needed a second attempt. The fill now reads the field back and types once
+  more on a mismatch, which took the retried steps to 0.
+- **Home** is an icon-only button, found by image template (`tk/home_icon.png`, which the app
+  writes).
+- **A masked `CTkEntry` copies nothing,** so the password is not read back there.
+
+| Build | Access path | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| wx (`wx.ListCtrl`) | UIA | 99 / 9 / 0 | 307 | 0 | 0 | 99 | 4.7 / 7.0 | **S-pass** |
+| wx-grid (`wx.grid.Grid`) | UIA, tree walk, mouse | 99 / 9 / 0 | 307 | 0 | 0 | 99 | 4.6 / 8.3 | **F-pass** |
+| tk86 (Tk 8.6.15) | HWND, PostMessage, OCR | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 7.8 / 9.5 | **F-pass** |
+| tk90 (Tk 9.0.4) | HWND, PostMessage, OCR | 99 / 9 / 0 | 315 | 0 | 0 | 99 | 9.7 / 17.1 | **F-pass** |
+| ctk (CustomTkinter 6.0) | OCR, image, keys | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 10.9 / 17.1 | **F-pass** |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. Every Tk and CustomTkinter step was
+also read back by OCR against the record (`label words` in the run log).
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -966,6 +1066,9 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **No assertion means "ok".** `rpa_step()` reports success if no call errors, as in the
   as-generated replay above. The stress runner checks the app's event log and the PDF header
   after each row. Generated loops should add a check before you trust their run log.
+- **OCR reads everything in the window's rectangle,** including a message box or popup that is
+  over it. A check by OCR must not match words a warning could also contain (Tk's "No procedure
+  found" against "procedure found"), and a wait for a word answers open warnings first.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1025,5 +1128,10 @@ Rscript stress/run_stress.R formshost 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R formshost-net48 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R flutter 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R flutter-noids 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wx 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wx-grid 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tk86 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tk90 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R ctk 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

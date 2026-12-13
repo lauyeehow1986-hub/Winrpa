@@ -11,15 +11,21 @@ live_browser <- function(...) {
   skip_on_cran()
   skip_if_not(.Platform$OS.type == "windows", "needs Windows")
   skip_if(identical(tolower(Sys.getenv("WINRPA_SKIP_BROWSER")), "true"), "WINRPA_SKIP_BROWSER is set")
-  sess <- tryCatch(rpa_web_launch(headless = TRUE, ...), error = function(e) e)
-  if (inherits(sess, "error")) {
-    skip(paste("no browser could be launched:", conditionMessage(sess)))
+  # A cold headless browser on a CI runner once never reported its first page load within 15 s
+  # (the same commit passed in a parallel run). The first load is set-up, not what these tests
+  # check, so it gets one more try in a fresh browser; a second failure fails the test.
+  for (attempt in 1:2) {
+    sess <- tryCatch(rpa_web_launch(headless = TRUE, ...), error = function(e) e)
+    if (inherits(sess, "error")) {
+      skip(paste("no browser could be launched:", conditionMessage(sess)))
+    }
+    loaded <- tryCatch({ rpa_web_goto(sess, fixture_url()); TRUE }, error = function(e) {
+      try(rpa_web_close(sess), silent = TRUE)
+      if (attempt == 2L) stop(e)
+      FALSE
+    })
+    if (loaded) return(sess)
   }
-  tryCatch(rpa_web_goto(sess, fixture_url()), error = function(e) {
-    try(rpa_web_close(sess), silent = TRUE)
-    stop(e)
-  })
-  sess
 }
 
 query_of <- function(sess) rpa_web_eval(sess, "location.search")
