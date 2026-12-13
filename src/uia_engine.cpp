@@ -1536,6 +1536,86 @@ cpp11::list cpp_uia_text_read(SEXP elem_xptr, bool visible) {
 #endif
 }
 
+// A custom UIA property that an app registers itself, such as Excel's CellFormula: the property is
+// identified by a GUID, and the client registers the same GUID to learn the PROPERTYID the
+// process assigned it. type: 0 string, 1 int, 2 bool. Returns list(supported, value); value is
+// NULL when the element does not support the property (an empty VARIANT).
+[[cpp11::register]]
+cpp11::list cpp_uia_custom_property(SEXP elem_xptr, std::string guid, int type, std::string name) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  struct PropRes { bool ok = false; std::string error; int vt = VT_EMPTY; std::string s; int i = 0; bool b = false; };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, guid, type, name](IUIAutomation*) -> PropRes {
+    PropRes out;
+    // Registering is idempotent per process: the same GUID always gets the same PROPERTYID.
+    static std::mutex mu;
+    static std::vector<std::pair<std::string, PROPERTYID>> ids;
+    PROPERTYID pid = 0;
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      for (auto& p : ids) if (p.first == guid) pid = p.second;
+    }
+    if (pid == 0) {
+      GUID g;
+      std::wstring wg = winrpa::utf8_to_wide(guid);
+      if (FAILED(CLSIDFromString(wg.c_str(), &g))) {
+        out.error = "Not a GUID: " + guid;
+        return out;
+      }
+      static const GUID clsid_registrar = {0x6e29fabf, 0x9977, 0x42d1, {0x8d, 0x0e, 0xca, 0x7e, 0x61, 0xad, 0x87, 0xe6}};
+      static const GUID iid_registrar = {0x8609c4ec, 0x4a1a, 0x4d88, {0xa3, 0x57, 0x5a, 0x66, 0xe0, 0x60, 0xe1, 0xcf}};
+      winrpa::ComPtr<IUIAutomationRegistrar> reg;
+      if (FAILED(CoCreateInstance(clsid_registrar, nullptr, CLSCTX_INPROC_SERVER, iid_registrar,
+                                  reinterpret_cast<void**>(reg.put()))) || !reg) {
+        out.error = "Could not create the UIA registrar (CUIAutomationRegistrar).";
+        return out;
+      }
+      std::wstring wname = winrpa::utf8_to_wide(name);
+      UIAutomationPropertyInfo info;
+      info.guid = g;
+      info.pProgrammaticName = wname.c_str();
+      info.type = type == 1 ? UIAutomationType_Int : type == 2 ? UIAutomationType_Bool : UIAutomationType_String;
+      HRESULT hr = reg->RegisterProperty(&info, &pid);
+      if (FAILED(hr) || pid == 0) {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "RegisterProperty failed (HRESULT 0x%08lX).", static_cast<unsigned long>(hr));
+        out.error = buf;
+        return out;
+      }
+      std::lock_guard<std::mutex> lock(mu);
+      ids.emplace_back(guid, pid);
+    }
+    winrpa::VariantGuard v;
+    HRESULT hr = el_raw->GetCurrentPropertyValue(pid, &v.v);
+    if (FAILED(hr)) {
+      out.error = "GetCurrentPropertyValue failed for " + name + ".";
+      return out;
+    }
+    out.ok = true;
+    out.vt = v.v.vt;
+    if (v.v.vt == VT_BSTR) out.s = v.v.bstrVal ? winrpa::bstr_to_utf8(v.v.bstrVal) : "";
+    else if (v.v.vt == VT_I4) out.i = v.v.lVal;
+    else if (v.v.vt == VT_BOOL) out.b = v.v.boolVal != VARIANT_FALSE;
+    else if (v.v.vt != VT_EMPTY) {
+      // Some providers answer with a UIA "not supported" sentinel (VT_UNKNOWN) instead.
+      out.vt = VT_EMPTY;
+    }
+    return out;
+  });
+  if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  SEXP value = R_NilValue;
+  if (res.vt == VT_BSTR) value = cpp11::as_sexp(res.s);
+  else if (res.vt == VT_I4) value = cpp11::as_sexp(res.i);
+  else if (res.vt == VT_BOOL) value = cpp11::as_sexp(res.b);
+  return cpp11::writable::list({cpp11::named_arg("supported") = cpp11::as_sexp(res.vt != VT_EMPTY),
+                                cpp11::named_arg("value") = value});
+#else
+  (void)elem_xptr; (void)guid; (void)type; (void)name;
+  winrpa::require_windows_or_stop("cpp_uia_custom_property()");
+  return cpp11::writable::list();
+#endif
+}
+
 // `unchanged` is TRUE, with the value still shown in `shows`, when SetValue succeeded and changed nothing,
 // as a WinForms DateTimePicker does. A control
 // may show a new value late, so it is read again for up to half a second. Password fields and

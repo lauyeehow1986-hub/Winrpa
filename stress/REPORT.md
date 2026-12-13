@@ -1068,6 +1068,72 @@ after search, open and each tab (594 read-backs a run). The Textual rows are fro
 the read-back fix; the first runs had 2 failed saves in Windows Terminal and 1 wrong-path save
 in conhost that the old check passed.
 
+### Excel: a workbook driven by the UI and by COM, read back through Excel's own UIA properties
+Task 13 is CardioSys as an Excel workbook ([excel/make_workbook.ps1](excel/make_workbook.ps1)
+builds it). It has these sheets:
+- **Procedures:** a 3,000-row table (30 real rows, then synthetic filler).
+- **Home:** a Procedure no. cell (`ProcNo`), a status line, and the record's table row.
+- **Four record sheets:** formulas that look the number up.
+
+It ran in an Excel of the runner's own (`EXCEL.EXE /x`, Microsoft 365 16.0.20625), in two ways
+([R/excel.R](R/excel.R)):
+- **excel-ui** does what a user does:
+  - the Name Box, to jump to `ProcNo` and to the record's row far down the table;
+  - keystrokes into the cell;
+  - the column's AutoFilter dropdown with its search box;
+  - the sheet tabs;
+  - Backstage (File > Export > Create PDF/XPS), then the "Publish as PDF or XPS" dialog.
+- **excel-com** does the same through the object model, from a PowerShell helper
+  ([excel/com_helper.ps1](excel/com_helper.ps1)): set `ProcNo`, `AutoFilter`, `Goto`, and
+  `ExportAsFixedFormat`. The helper attaches by the workbook's moniker and checks that the
+  instance is the runner's PID.
+
+**Both are checked through UIA and against COM.** Excel publishes custom UIA properties by GUID,
+outside the tree. New `rpa_uia_property()` and `rpa_excel_property()` read them. Every step was
+read back three ways:
+- **Cell values:** each cell the record shows, as a UIA DataItem value, against
+  `procedures.csv` and against `Range.Text`.
+- **Formulas:** at least one cell's `CellFormula` per step, against `Range.Formula`.
+- **The filtered table:** `TableFullRowCount` (3,001, rows plus header) against
+  `ListRows.Count`, and the record's `TableFullRowPosition` against the row `MATCH` finds. The
+  grid itself then has only 2 rows.
+
+Excel keeps no event log, so the adapter writes the "saved" event itself. The procedure number in
+it comes from the PDF's own text (pdftools), not from what was typed.
+
+What needed care:
+- **Only visible cells are in the tree.** The grid is virtualised: a cell exists in UIA only while
+  it is on screen. Reading a cell that is off screen first brings it into view (the Name Box, or
+  `Goto` in the COM twin). Chaos scrolled the grid up to 2,800 rows away. `Worksheet.Activate`
+  keeps that scroll, so the first COM run lost the status cell after 7 rows and failed 94 of 108
+  rows. Jumping with `Goto Home!A1` fixed it.
+- **The Formula Bar has no ValuePattern,** so typed text can't be read before Enter. The runner
+  types into the `ProcNo` cell's own DataItem and reads the cell after Enter. Typing at the
+  window instead put the number in B5: Excel had moved the selection.
+- **The object model gives nulls, not errors, while a cell is being edited.** `Worksheets.Item`
+  returned `$null` ("You cannot call a method on a null-valued expression"). The helper now
+  waits for `Application.Ready` and reports "not ready" by name. The UI twin presses Escape
+  before a step when Excel is not ready.
+- **Backstage pages are not under BackstageView in the tree.** Export, Create PDF/XPS Document
+  and the Create PDF/XPS button are found from the main window.
+- **Excel's own environment chaos.** Excel shows no warnings, so `--chaos` here is the chance
+  that before a step another sheet is activated, the grid scrolled far down, or a random cell
+  selected, all through COM: 107 times a run.
+
+| Build | Path | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| Excel 16.0.20625 | UI (Name Box, AutoFilter, tabs, Backstage) | 99 / 9 / 0 | 100 | 0 | 0 | 99 | 44.0 / 49.5 | **S-pass** |
+| Excel 16.0.20625 | COM, with UIA read-back | 99 / 9 / 0 | 9 | 0 | 0 | 99 | 21.7 / 24.1 | **S-pass** |
+
+Both used `9 --direct --fast --chaos 0.2 --seed 11`. Each run made 891 UIA read-backs: 3,366
+cells, 495 formula comparisons and 99 filtered-table checks, with 0 differences from COM or the
+data.
+- **Dialogs.** The UI run's dialogs are 91 "already exists, replace it?" prompts from the Publish
+  dialog and 9 "No procedure found" status lines. `ExportAsFixedFormat` replaces a file without
+  asking.
+- **Not run.** The VBA UserForm variant needs "Trust access to the VBA project object model",
+  which was left off.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1103,6 +1169,7 @@ in conhost that the old check passed.
 | 28 | WinForms DateTimePicker | `rpa_set_value()` and `rpa_type(mode = "value")` returned success when the control ignored the value. | They read the value back and warn (`winrpa_value_unchanged`), naming neither value when `secret = TRUE`. |
 | 29 | Terminals | conhost and Windows Terminal show an app's screen only as text, and winrpa had no way to read it, so a terminal app could be driven blind only. | New `rpa_text_read()` reads the screen through UIA TextPattern: rows, text and screen rectangles, from conhost's single padded range or Windows Terminal's range per row. `rpa_text_find()` finds text by row and column, so a character cell maps to a click point. |
 | 30 | Terminals | A console window belongs to `conhost.exe` or `WindowsTerminal.exe`, so its pid does not name the app, and there was no way to find the app's own process. | New `rpa_processes()` lists processes with their parents (Toolhelp32), and `rpa_process_descendants()` walks the tree under a pid, with depth and a guard against pid reuse loops. |
+| 31 | Excel | Excel publishes cell formulas, table row counts and the like as custom UIA properties identified by GUID. They are not in the tree, and winrpa could not read them, so a far row of a filtered table, or a cell's formula, could only be checked through COM. | New `rpa_uia_property()` registers the GUID (`IUIAutomationRegistrar`) and reads the property as a string, integer or logical. `rpa_excel_property()` reads one of Excel's 27 by name, and `rpa_excel_properties` lists them. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1131,6 +1198,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
   only the end of a long path, and `\Users\...` with a lost `C:` still saves to the right file.
   The terminal runner reads back both ends of the field and compares the path the app logged
   with the one typed.
+- **A virtualised grid shows only what is on screen.** Excel has a cell in the UIA tree only while it is in view, and activating a sheet keeps its scroll. Bring a cell into view (the Name Box, `Goto`) before reading it, and read typed cell text after Enter: the Formula Bar has no ValuePattern.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1199,5 +1267,7 @@ Rscript stress/run_stress.R tui-conhost 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R tui-wt 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R console-conhost 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R console-wt 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R excel-ui 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R excel-com 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

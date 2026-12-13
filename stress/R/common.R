@@ -56,9 +56,12 @@ cis_titles <- c(
   wpfhost = paste("CardioSys", EM, "WPF host"),
   `wpfhost-net48` = paste("CardioSys", EM, "WPF host"),
   formshost = paste("CardioSys", EM, "WinForms host"),
-  `formshost-net48` = paste("CardioSys", EM, "WinForms host")
+  `formshost-net48` = paste("CardioSys", EM, "WinForms host"),
+  `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
+# File dialogs the runner fills in: the apps' Save As, and Excel's Publish as PDF or XPS.
+cis_save_titles <- c("Save report as", "Publish as PDF or XPS")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    pascal = "CardioSys Pascal", delphi = "CardioSys Delphi",
                    wpf = "CardioSys WPF", webview2 = "CardioSys WebView2",
@@ -106,7 +109,7 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
                      `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
                      `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", `wx-grid` = "wx", tk86 = , tk90 = "tk",
-                     `tui-conhost` = , `tui-wt` = "tui", `console-conhost` = , `console-wt` = "console", app)
+                     `tui-conhost` = , `tui-wt` = "tui", `console-conhost` = , `console-wt` = "console", `excel-ui` = , `excel-com` = "excel", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -159,7 +162,7 @@ cis_note_dialog <- function(ctx, kind, text, answer) {
 cis_native_dialogs <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & ((w$class_name == "#32770" & !w$name %in% c("Save report as", cis_signin)) |
+  w[w$pid == pid & ((w$class_name == "#32770" & !w$name %in% c(cis_save_titles, cis_signin)) |
                       w$class_name == "QMessageBox"), , drop = FALSE]
 }
 
@@ -179,7 +182,7 @@ file_dialog_parts <- function(sv, class_name) {
 save_as_window <- function(pid) {
   w <- save_as_windows(pid)
   if (!nrow(w)) return(NULL)
-  el <- tryCatch(rpa_window("Save report as", class_name = w$class_name[1], pid = pid),
+  el <- tryCatch(rpa_window(w$name[1], class_name = w$class_name[1], pid = pid),
                  error = function(e) NULL)
   if (!is.null(el)) attr(el, "cis_class") <- w$class_name[1]
   el
@@ -426,7 +429,7 @@ cis_save_as <- function(ctx, path) {
 save_as_windows <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & w$class_name %in% cis_file_dialog_classes & w$name == "Save report as", , drop = FALSE]
+  w[w$pid == pid & w$class_name %in% cis_file_dialog_classes & w$name %in% cis_save_titles, , drop = FALSE]
 }
 
 # Cancel every Save As the app has open (a failed step can leave more than one).
