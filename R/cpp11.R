@@ -336,6 +336,10 @@ cpp_record_vk_selftest <- function() {
   .Call(`_winrpa_cpp_record_vk_selftest`)
 }
 
+cpp_process_list <- function() {
+  .Call(`_winrpa_cpp_process_list`)
+}
+
 cpp_cred_read <- function(target) {
   .Call(`_winrpa_cpp_cred_read`, target)
 }
@@ -390,6 +394,10 @@ cpp_uia_invoke <- function(elem_xptr, timeout_ms) {
 
 cpp_uia_get_value <- function(elem_xptr) {
   .Call(`_winrpa_cpp_uia_get_value`, elem_xptr)
+}
+
+cpp_uia_text_read <- function(elem_xptr, visible) {
+  .Call(`_winrpa_cpp_uia_text_read`, elem_xptr, visible)
 }
 
 cpp_uia_set_value <- function(elem_xptr, value) {

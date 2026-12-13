@@ -1452,6 +1452,90 @@ std::string cpp_uia_get_value(SEXP elem_xptr) {
 #endif
 }
 
+// The text of an element's UIA TextPattern: the visible ranges (a terminal returns one per screen
+// row), or the whole document as one range. Each range comes with its bounding rectangles in
+// screen pixels, (left, top, width, height) per rectangle, so callers can map text to pixels.
+[[cpp11::register]]
+cpp11::list cpp_uia_text_read(SEXP elem_xptr, bool visible) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  struct TextRes {
+    bool ok = false;
+    std::string error;
+    std::vector<std::string> text;
+    std::vector<std::vector<double>> rects;
+  };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, visible](IUIAutomation*) -> TextRes {
+    TextRes out;
+    winrpa::ComPtr<IUIAutomationTextPattern> pat;
+    HRESULT hr = el_raw->GetCurrentPatternAs(
+        UIA_TextPatternId, IID_IUIAutomationTextPattern,
+        reinterpret_cast<void**>(pat.put()));
+    if (FAILED(hr) || !pat) {
+      out.error = "Element does not support UIA TextPattern.";
+      return out;
+    }
+    auto take = [&out](IUIAutomationTextRange* r) {
+      winrpa::BstrGuard bstr;
+      std::string t;
+      if (SUCCEEDED(r->GetText(-1, bstr.put())) && bstr.get()) t = winrpa::bstr_to_utf8(bstr.get());
+      std::vector<double> rc;
+      SAFEARRAY* sa = nullptr;
+      if (SUCCEEDED(r->GetBoundingRectangles(&sa)) && sa) {
+        double* d = nullptr;
+        LONG lb = 0, ub = -1;
+        SafeArrayGetLBound(sa, 1, &lb);
+        SafeArrayGetUBound(sa, 1, &ub);
+        if (ub >= lb && SUCCEEDED(SafeArrayAccessData(sa, reinterpret_cast<void**>(&d))) && d) {
+          rc.assign(d, d + (ub - lb + 1));
+          SafeArrayUnaccessData(sa);
+        }
+        SafeArrayDestroy(sa);
+      }
+      out.text.push_back(std::move(t));
+      out.rects.push_back(std::move(rc));
+    };
+    if (visible) {
+      winrpa::ComPtr<IUIAutomationTextRangeArray> arr;
+      hr = pat->GetVisibleRanges(arr.put());
+      if (FAILED(hr) || !arr) {
+        out.error = "TextPattern::GetVisibleRanges() failed.";
+        return out;
+      }
+      int n = 0;
+      arr->get_Length(&n);
+      for (int i = 0; i < n; ++i) {
+        winrpa::ComPtr<IUIAutomationTextRange> r;
+        if (SUCCEEDED(arr->GetElement(i, r.put())) && r) take(r.get());
+      }
+    } else {
+      winrpa::ComPtr<IUIAutomationTextRange> r;
+      hr = pat->get_DocumentRange(r.put());
+      if (FAILED(hr) || !r) {
+        out.error = "TextPattern::get_DocumentRange() failed.";
+        return out;
+      }
+      take(r.get());
+    }
+    out.ok = true;
+    return out;
+  });
+  if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  cpp11::writable::strings text(static_cast<R_xlen_t>(res.text.size()));
+  cpp11::writable::list rects(static_cast<R_xlen_t>(res.rects.size()));
+  for (size_t i = 0; i < res.text.size(); ++i) {
+    text[static_cast<R_xlen_t>(i)] = res.text[i];
+    rects[static_cast<R_xlen_t>(i)] = cpp11::writable::doubles(res.rects[i].begin(), res.rects[i].end());
+  }
+  return cpp11::writable::list({cpp11::named_arg("text") = text, cpp11::named_arg("rects") = rects});
+#else
+  (void)elem_xptr;
+  (void)visible;
+  winrpa::require_windows_or_stop("cpp_uia_text_read()");
+  return cpp11::writable::list();
+#endif
+}
+
 // `unchanged` is TRUE, with the value still shown in `shows`, when SetValue succeeded and changed nothing,
 // as a WinForms DateTimePicker does. A control
 // may show a new value late, so it is read again for up to half a second. Password fields and

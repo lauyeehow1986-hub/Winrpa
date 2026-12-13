@@ -1161,3 +1161,38 @@ cpp11::writable::list cpp_record_vk_selftest() {
       "key_7"_nm = winrpa::vk_code_to_key_name(0x37U)
   });
 }
+
+// Every running process with its parent, from one Toolhelp snapshot. A console app's window
+// belongs to its terminal host (conhost.exe, or WindowsTerminal.exe with OpenConsole.exe), not
+// to the app, so callers walk this table from the host's PID down to the app's.
+[[cpp11::register]]
+cpp11::writable::list cpp_process_list() {
+  using namespace cpp11::literals;
+  std::vector<int> pids;
+  std::vector<int> parents;
+  std::vector<std::string> names;
+#ifdef _WIN32
+  winrpa::HandleGuard snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0U));
+  if (snap.h == nullptr || snap.h == INVALID_HANDLE_VALUE) {
+    cpp11::stop("CreateToolhelp32Snapshot() failed.");
+  }
+  PROCESSENTRY32W pe{};
+  pe.dwSize = sizeof(pe);
+  if (Process32FirstW(snap.h, &pe)) {
+    do {
+      pids.push_back(static_cast<int>(pe.th32ProcessID));
+      parents.push_back(static_cast<int>(pe.th32ParentProcessID));
+      names.push_back(winrpa::wide_to_utf8(pe.szExeFile));
+    } while (Process32NextW(snap.h, &pe));
+  }
+#else
+  winrpa::require_windows_or_stop("cpp_process_list()");
+#endif
+  cpp11::writable::integers pid_out(pids.begin(), pids.end());
+  cpp11::writable::integers parent_out(parents.begin(), parents.end());
+  cpp11::writable::strings name_out(names.size());
+  for (size_t i = 0; i < names.size(); ++i) {
+    name_out[static_cast<R_xlen_t>(i)] = cpp11::r_string(names[i]);
+  }
+  return cpp11::writable::list({"pid"_nm = pid_out, "parent_pid"_nm = parent_out, "name"_nm = name_out});
+}
