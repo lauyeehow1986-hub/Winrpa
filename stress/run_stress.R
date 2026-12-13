@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -55,6 +55,8 @@ pyside_args <- function(root, app) {
 exe_of <- function(app) switch(app,
   electron = file.path(root, "electron/node_modules/electron/dist/electron.exe"),
   win32 = file.path(root, "win32/cardiosys-win32.exe"),
+  `win32-50k` = , `win32-50k-drawn` = file.path(root, "win32/build/cardiosys-win32-x64.exe"),
+  `win32-50k-x86` = file.path(root, "win32/build/cardiosys-win32-x86.exe"),
   pascal = file.path(root, "pascal/cardiosys-pascal.exe"),
   wpf = , `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = file.path(root, "wpf/bin/Release/net10.0-windows/CardioSysWpf.exe"),
   webview2 = , `webview2-uia` = file.path(root, "webview2/bin/Release/net10.0-windows/CardioSysWebView2.exe"),
@@ -64,6 +66,8 @@ exe_of <- function(app) switch(app,
   `winforms-net10` = , `winforms-noscroll` = file.path(root, "winforms/build/net10/CardioSysWinForms.exe"),
   swing = , `swing-jab` = , `swing-jab-off` = file.path(root, "swing/build/CardioSysSwing/CardioSysSwing.exe"),
   mshtml = file.path(root, "mshtml/winforms/bin/Release/net48/CardioSysMshtml.exe"),
+  atl = file.path(root, "atl/build/cardiosys-atl.exe"),
+  axhost = file.path(root, "axhost/build/CardioSysAxHost.exe"),
   hta = file.path(Sys.getenv("SystemRoot", "C:/Windows"), "System32", "mshta.exe"),
   dearpygui = , pyside = , `pyside-nonames` = , `pyside-qtdialog` = , `pyside-qml` = , `pyside-qml-window` = ,
   `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = , `pyside-web` = , `pyside-web-uia` =
@@ -86,13 +90,15 @@ for (app in apps) {
   dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
   ctx <- cis_ctx(app, out_dir, log_dir, answer_no_once = flag("--answer-no-once"))
   ctx$run_first <- run_list[1]
-  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
+  ad <- switch(app, electron = electron_adapter(), win32 = win32_adapter(),
+               `win32-50k` = , `win32-50k-x86` = win32_50k_adapter(root), `win32-50k-drawn` = win32_50k_adapter(root, drawn = TRUE), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
                `wpf-20k` = , `wpf-20k-group` = wpf20k_adapter(route = "item"), `wpf-20k-typenames` = wpf20k_adapter(route = "row"),
                `wpf-20k-novirt` = wpf20k_adapter(route = "row", held = "cell", read = FALSE, points = TRUE),
                webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter(), qt = , `qt-qtdialog` = qt_adapter(), dearpygui = dpg_adapter(root),
                winforms = , `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = winforms_adapter(root, cells = app %in% c("winforms-net10", "winforms-noscroll")),
                swing = swing_adapter(root), `swing-jab` = , `swing-jab-off` = swing_jab_adapter(root),
-               mshtml = mshtml_adapter(), hta = mshtml_adapter(hta = TRUE),
+               axhost = axhost_adapter(root),
+               mshtml = , atl = mshtml_adapter(), hta = mshtml_adapter(hta = TRUE),
                pyside = , `pyside-qtdialog` = qt_adapter(), `pyside-nonames` = qt_adapter(ids = FALSE),
                `pyside-qml` = , `pyside-qml-window` = pyside_qml_adapter(),
                `pyside-qml-plain` = pyside_qml_adapter(named = FALSE),
@@ -118,6 +124,8 @@ for (app in apps) {
              if (app == "qt-qtdialog") "--qt-dialog",
              if (app == "winforms-noscroll") "--no-scroll",
              if (app %in% c("swing", "swing-jab-off")) "--no-jab",
+             if (startsWith(app, "win32-50k")) c("--rows", "50000"),
+             if (app == "win32-50k-drawn") "--drawn",
              if (startsWith(app, "wpf-20k")) c("--rows", "20000"),
              if (app %in% c("wpf-20k", "wpf-20k-group", "wpf-20k-novirt")) "--row-names",
              if (app == "wpf-20k-group") "--group",

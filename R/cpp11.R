@@ -244,6 +244,26 @@ cpp_jab_version <- function(el, timeout) {
   .Call(`_winrpa_cpp_jab_version`, el, timeout)
 }
 
+cpp_listview_info <- function(hwnd_hex) {
+  .Call(`_winrpa_cpp_listview_info`, hwnd_hex)
+}
+
+cpp_listview_read <- function(hwnd_hex, rows, cols) {
+  .Call(`_winrpa_cpp_listview_read`, hwnd_hex, rows, cols)
+}
+
+cpp_listview_find <- function(hwnd_hex, text, col, start, partial) {
+  .Call(`_winrpa_cpp_listview_find`, hwnd_hex, text, col, start, partial)
+}
+
+cpp_listview_select <- function(hwnd_hex, row) {
+  .Call(`_winrpa_cpp_listview_select`, hwnd_hex, row)
+}
+
+cpp_listview_rect <- function(hwnd_hex, row, col, scroll) {
+  .Call(`_winrpa_cpp_listview_rect`, hwnd_hex, row, col, scroll)
+}
+
 cpp_shutdown_runtime <- function() {
   invisible(.Call(`_winrpa_cpp_shutdown_runtime`))
 }

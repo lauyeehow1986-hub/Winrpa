@@ -38,7 +38,12 @@ cis_titles <- c(
   `pyside-qml-bare-a11y` = paste("CardioSys", EM, "PySide QML"),
   `pyside-qml-bare` = paste("CardioSys", EM, "PySide QML"),
   `pyside-web` = paste("CardioSys", EM, "PySide Web"),
-  `pyside-web-uia` = paste("CardioSys", EM, "PySide Web")
+  `pyside-web-uia` = paste("CardioSys", EM, "PySide Web"),
+  `win32-50k` = paste("CardioSys", EM, "Win32"),
+  `win32-50k-x86` = paste("CardioSys", EM, "Win32"),
+  `win32-50k-drawn` = paste("CardioSys", EM, "Win32"),
+  atl = paste("CardioSys", EM, "ATL"),
+  axhost = paste("CardioSys", EM, "AxHost")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
@@ -59,7 +64,10 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    `pyside-qtdialog` = "CardioSys PySide Qt dialog", `pyside-qml` = "CardioSys PySide QML",
                    `pyside-qml-window` = "CardioSys PySide QML Window", `pyside-qml-plain` = "CardioSys PySide QML plain",
                    `pyside-qml-bare-a11y` = "CardioSys PySide QML bare a11y", `pyside-qml-bare` = "CardioSys PySide QML bare",
-                   `pyside-web` = "CardioSys PySide Web", `pyside-web-uia` = "CardioSys PySide Web no CDP")
+                   `pyside-web` = "CardioSys PySide Web", `pyside-web-uia` = "CardioSys PySide Web no CDP",
+                   `win32-50k` = "CardioSys Win32 50k", `win32-50k-x86` = "CardioSys Win32 50k x86",
+                   `win32-50k-drawn` = "CardioSys Win32 50k drawn",
+                   atl = "CardioSys ATL", axhost = "CardioSys AxHost")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -77,7 +85,8 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = "wpf",
                      `pyside-nonames` = , `pyside-qtdialog` = "pyside",
                      `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
-                     `pyside-web` = , `pyside-web-uia` = "pysideweb", app)
+                     `pyside-web` = , `pyside-web-uia` = "pysideweb",
+                     `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -484,7 +493,7 @@ cis_events <- function(kind, since) {
     vapply(m, function(x) if (length(x) == 2) x[2] else NA_character_, "")
   }
   ev <- data.frame(ts = get("ts"), event = get("event"), proc_no = get("proc_no"),
-                   text = get("text"), answer = get("answer"), stringsAsFactors = FALSE)
+                   text = get("text"), answer = get("answer"), state = get("state"), stringsAsFactors = FALSE)
   ts <- as.POSIXct(sub("Z$", "", ev$ts), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")
   keep <- !is.na(ts) & ts >= since - 2
   # Builds that share a log kind run back to back: the last save of the previous run can fall

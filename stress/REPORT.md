@@ -707,6 +707,77 @@ Actions behind that modal dialog and timed out, twice. After answering a leftove
 retry, `cis_step()` now first checks whether the step is done, and acts only if it is not. The
 change was made after the runs above. It affects retries only, and those runs had none.
 
+### Win32 list of 50,000 rows, and ActiveX hosts in ATL and WinForms
+Task 8 has two parts: a classic ListView too large to walk, and programs whose window holds
+another vendor's ActiveX control.
+
+**The list.** The Win32 build takes `--rows 50000` and then shows its worklist in an owner-data
+("virtual") `SysListView32`: the control stores no text and asks the app for each cell. There are
+three variants: 64-bit; 32-bit and not DPI-aware, driven from 64-bit R; and `--drawn`, where the app
+paints every cell itself and gives the control no text. winrpa's new `rpa_listview_*()` functions ask
+the control with `LVM_*` messages, passing the structures through memory allocated in the app.
+
+| Working on 50,000 rows (64-bit app) | Time |
+|---|---|
+| Read every row and 7 columns, `rpa_listview_read()` | 5.4 to 6.8 s (32-bit app: 7.4 to 8.7 s) |
+| Find a row by its first column, `rpa_listview_find()` | 1 ms (p95) where the app answers `LVN_ODFINDITEM`; about 0.7 s by scanning |
+| Find a row by name over UIA, `rpa_find()` | 8.5 s |
+| List the rows over UIA, `rpa_find_all(control_type = "ListItem")` | 59 s, for the first 100 |
+| Find a control that comes *after* the list over UIA | 42 to 45 s; 0.01 s with `max_depth = 1` |
+
+- **Any UIA search that passes the list pays for all of it**, even a search for a button. The
+  adapter ([R/win32.R](R/win32.R)) looks for controls among the window's direct children only. In
+  the 32-bit app an unbounded search ran into UIA's timeout after 66 s.
+- **Row numbers go stale.** `rpa_listview_select(expect =)` reads the first column again and
+  refuses a row that no longer holds it. Each run asked for the wrong row once per record: 99 of 99
+  refused, none selected.
+- **Painted cells read as empty.** `rpa_listview_read()` warns (`winrpa_listview_blank`) instead of
+  passing off 50,000 blank rows as data. The adapter selects the row, takes its rectangle from the
+  control and reads it by OCR. OCR scale mattered: of 30 captured rows, 1.5x read all 30, 2x read
+  28, 2.5x read 2, and 3x or 4x none. The adapter reads at 2x, and again at 1.5x if the record's
+  identifiers don't match.
+
+**The ActiveX hosts.**
+- **ATL** ([atl/](atl/main.cpp)) is a C++ frame whose `CAxWindow` hosts `Shell.Explorer`, showing the
+  MSHTML page above. The host talks to the page through a hand-written `IDispatch`. UIA sees an
+  `AtlAxWin140` pane and the same page elements below it as in the WinForms host, so the MSHTML adapter
+  drove it unchanged.
+- **AxHost** ([axhost/](axhost/Angiogram.cs)) is the .NET 4.8 WinForms build, 32-bit, with a sixth tab
+  holding the Windows Media Player control through an AxImp wrapper. The runner opens that tab for
+  every record and plays a short synthetic angiogram.
+
+**UIA stops at the media player's edge.** It shows one pane with no children and no patterns. The
+control does describe its buttons, but only through MSAA's *window* object (`OBJID_WINDOW`): asked
+for its *client* object, which is the one UIA's bridge uses, it reports no children. The pane's name
+is wrong as well: WinForms names a control after the label before it, so the player is called
+"Signed". winrpa does not read `OBJID_WINDOW`. The adapter ([R/winforms.R](R/winforms.R)) finds the pane
+by its class, checks that the point where Play should be belongs to it, clicks, and reads the
+player's status line by OCR until it says "Playing". The app logs the control's own
+`PlayStateChange` event as an independent check: 99 plays by the runner, 99 in the log, for the
+same records.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| Win32, 50,000 rows, 64-bit | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.2 / 5.0 | pass, < 3.0% |
+| Win32, 50,000 rows, 32-bit | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.7 / 6.1 | pass, < 3.0% |
+| Win32, 50,000 painted rows (OCR) | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.0 / 6.5 | pass, < 3.0% |
+| ATL `CAxWindow` with MSHTML | 99 / 9 / 0 | 310 | 0 | 0 | 99 | 4.6 / 9.3 | pass, < 3.0% |
+| WinForms AxHost with Media Player | 99 / 9 / 0 | 335 | 0 | 0 | 99 | 6.6 / 12.9 | pass, < 3.0% |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. On the painted list OCR read 594 of 594
+cells. The first ATL run stopped at login, before its first record: another program's window was in
+front, and winrpa refused to click into it (fix 9 below). The row above is the rerun.
+
+The Win32 and WinForms sources changed for these builds (shared code moved to
+[win32/core.h](win32/core.h); the extra tab), so the plain builds were run again for one round: 11 ok
+and 1 not found each, no retries or mismatches. So was Dear PyGui, because fix 22 changes what OCR
+is given: the same result, 264 of 264 label words.
+
+**Building them.** `win32\build_msvc.cmd` and `atl\build.cmd` need Visual Studio 2026 with ATL;
+`axhost\build.cmd` needs the .NET SDK and AxImp from the Windows SDK. The Win32 sources were
+missing from the repository until now: an ignore rule meant for Delphi's `Win32/` output also
+matched `win32/` on Windows.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -732,6 +803,11 @@ change was made after the runs above. It affects retries only, and those runs ha
 | 18 | WPF, no virtualization | `rpa_find_all()` over the grid failed with a bare "UIA subtree query failed.", and `rpa_read_table()` retried a timed-out walk of the whole grid twice for every row. | Subtree errors give the HRESULT and say when it is UIA's timeout. `rpa_read_table()` raises that timeout to 2 minutes for its own calls and reads cell by cell after a walk times out. |
 | 19 | WPF, no virtualization | With a record open, every UIA search scoped to the window first listed its children, which took 65 s and passed UIA's timeout; a search of the grid listed its 20,000 realised rows. | New `rpa_element_at(x, y, control_type =)`: the element at a screen point, or its nearest ancestor of a type, by hit test and parent walk. It never lists a container. |
 | 20 | Qt WebEngine | ValuePattern.SetValue on the bridged Chromium Edit returned success and changed nothing, so `rpa_type()` searched for an empty procedure number. | In auto mode `rpa_type()` reads the value back after SetValue. If it does not match, it focuses the control, selects all and types the text. |
+| 21 | Windows CI | `rpa_ocr()` crashed R in every normally optimised build. Its COM interfaces were declared in an anonymous namespace, so GCC assumed nothing else could implement them and turned the calls into traps. Development builds are not optimised and worked. | The interfaces are in a named namespace. |
+| 22 | Win32 painted rows | Windows OCR returns nothing, with no error, for an image under 40 px high, and misreads text that touches the edge, so a single grid row often read as empty. | `rpa_ocr()` adds a margin around thin regions. |
+| 23 | Headless Edge | With an update waiting, Edge starts a fresh copy of itself and the process winrpa launched exits, so `rpa_web_close()` ended the wrong one and the browser stayed. The connection was also dropped right after the request to close, which cancels it and can lose cookies. | The browser runs in a job object, so the copy is known. Close waits for the browser to quit, then ends what is left. |
+| 24 | Windows CI | After `rpa_web_switch_tab()`, a popup that took any time to load read as an empty, finished page. | The switch waits, within its timeout, for the tab's own page. |
+| 25 | Win32, 50,000 rows | UIA makes one element per row, so reading or searching a large list took from 8 s to over a minute, and painted rows have no text at all. | New `rpa_listview_info()`, `_read()`, `_find()`, `_select()` and `_rect()` ask the control by message. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -801,5 +877,10 @@ Rscript stress/run_stress.R pyside-qml-bare-a11y 9 --direct --fast --chaos 0.2 -
 Rscript stress/run_stress.R pyside-qml-bare 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R pyside-web 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R pyside-web-uia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R win32-50k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R win32-50k-x86 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R win32-50k-drawn 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R atl 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R axhost 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

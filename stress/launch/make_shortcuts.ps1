@@ -26,6 +26,9 @@ $apps = @(
   @{ Name = 'CardioSys Electron'; Exe = "$root\electron\node_modules\electron\dist\electron.exe"
      Args = @("`"$root\electron`"", "--remote-debugging-port=$Port") + $common; Dir = "$root\electron" },
   @{ Name = 'CardioSys Win32'; Exe = "$root\win32\cardiosys-win32.exe"; Args = $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Win32 50k'; Exe = "$root\win32\build\cardiosys-win32-x64.exe"; Args = @('--rows', '50000') + $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Win32 50k x86'; Exe = "$root\win32\build\cardiosys-win32-x86.exe"; Args = @('--rows', '50000') + $common; Dir = "$root\win32" },
+  @{ Name = 'CardioSys Win32 50k drawn'; Exe = "$root\win32\build\cardiosys-win32-x64.exe"; Args = @('--rows', '50000', '--drawn') + $common; Dir = "$root\win32" },
   @{ Name = 'CardioSys Pascal'; Exe = "$root\pascal\cardiosys-pascal.exe"; Args = $common; Dir = "$root\pascal" },
   @{ Name = 'CardioSys Delphi'; Exe = $delphi; Args = $common; Dir = "$root\pascal" },
   @{ Name = 'CardioSys WPF'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = $common; Dir = "$root\wpf" },
@@ -47,6 +50,8 @@ $apps = @(
   @{ Name = 'CardioSys WPF 20k no virtualization'; Exe = "$root\wpf\bin\Release\net10.0-windows\CardioSysWpf.exe"; Args = @('--rows', '20000', '--row-names', '--no-virtualize') + $common; Dir = "$root\wpf" },
   @{ Name = 'CardioSys Qt dialog'; Exe = "$root\qt\build\CardioSysQt.exe"; Args = @('--qt-dialog') + $common; Dir = "$root\qt" },
   @{ Name = 'CardioSys MSHTML'; Exe = "$root\mshtml\winforms\bin\Release\net48\CardioSysMshtml.exe"; Args = $common; Dir = "$root\mshtml\winforms" },
+  @{ Name = 'CardioSys ATL'; Exe = "$root\atl\build\cardiosys-atl.exe"; Args = $common; Dir = "$root\atl" },
+  @{ Name = 'CardioSys AxHost'; Exe = "$root\axhost\build\CardioSysAxHost.exe"; Args = $common; Dir = "$root\axhost" },
   @{ Name = 'CardioSys PySide'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"") + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys PySide no names'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--no-names') + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys PySide Qt dialog'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtwidgets.py`"", '--qt-dialog') + $common; Dir = "$root\pyside" },

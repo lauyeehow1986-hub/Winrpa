@@ -195,3 +195,68 @@ winforms_adapter <- function(root, cells = FALSE) {
     }
   )
 }
+
+# CardioSys AxHost (stress/axhost): the net48 build, 32-bit, with a sixth tab that hosts the
+# Windows Media Player ActiveX control. UIA shows the hosted control as one pane with no
+# children and no patterns: its buttons are reachable only through MSAA's *window* object
+# (OBJID_WINDOW), while UIA's proxy asks for the client object, which says it has none.
+# So Play is pressed by its place in the pane, after checking that the point belongs to the
+# player, and the player's own status line is read back by OCR. The app logs the control's
+# PlayStateChange, which checks both independently.
+axhost_adapter <- function(root) {
+  ad <- winforms_adapter(root)
+  ad$access_path <- "uia, hosted control by position+ocr"
+  top <- function(el, ...) rpa_find(el, ..., max_depth = 1)
+  player <- function(ctx) {
+    tabs <- top(top(ctx$main, automation_id = "recordView"), automation_id = "recordTabs")
+    # A search starts with the element itself, and the page is a Pane too, so go by class. The
+    # player's name is no help: WinForms names a control after the label before it ("Signed").
+    for (p in rpa_find_all(top(tabs, automation_id = "tabAngiogram"), control_type = "Pane", max_depth = 1)) {
+      if (startsWith(info(p)$class_name, "ATL:")) return(p)
+    }
+    stop("the Angiogram page holds no ActiveX control", call. = FALSE)
+  }
+  says <- function(ctx, i) {
+    t0 <- Sys.time()
+    w <- rpa_ocr(region = c(i$left, i$bottom - 64, 400, 24), scale = 2)
+    ctx$ocr_ms <- c(ctx$ocr_ms, 1000 * secs(t0))
+    paste(w$text, collapse = " ")
+  }
+
+  login <- ad$login
+  ad$login <- function(ctx) {
+    ctx$wk <- new.env()
+    ctx$wk$started <- Sys.time(); ctx$wk$plays <- character()
+    login(ctx)
+  }
+
+  open <- ad$open
+  ad$open <- function(ctx) {
+    open(ctx)
+    ad$tab(ctx, "Angiogram")
+    cis_step(ctx, "play angiogram", function() {
+      i <- info(player(ctx))
+      # Pressing the button again would pause it.
+      if (startsWith(says(ctx, i), "Playing")) return(invisible())
+      x <- i$left + 17L; y <- i$bottom - 17L
+      at <- info(rpa_element_at(x, y))
+      if (!identical(at$hwnd, i$hwnd)) {
+        stop(sprintf("'%s' covers the Play button", if (nzchar(at$name)) at$name else at$class_name), call. = FALSE)
+      }
+      rpa_mouse_click(x, y)
+    }, function() startsWith(says(ctx, info(player(ctx))), "Playing"), timeout = 5)
+    ctx$wk$plays <- c(ctx$wk$plays, ctx$proc)
+  }
+
+  ad$report <- function(ctx) {
+    if (is.null(ctx$wk)) return(invisible())
+    ev <- cis_events(ctx$kind, ctx$wk$started)
+    seen <- if ("state" %in% names(ev)) ev$proc_no[ev$event == "angiogram" & ev$state %in% "playing"] else character()
+    out <- sprintf("angiograms played: %d by the runner, %d by the player's own log, %d procedures differ",
+                   length(ctx$wk$plays), length(seen),
+                   length(union(setdiff(ctx$wk$plays, seen), setdiff(seen, ctx$wk$plays))))
+    cat("  ", out, "\n", sep = "")
+    writeLines(out, file.path(ctx$out_dir, "angiogram.txt"))
+  }
+  ad
+}

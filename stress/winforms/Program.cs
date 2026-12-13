@@ -92,7 +92,11 @@ namespace CardioSysWinForms
 
     static class Log
     {
+#if AXHOST
+        const string Kind = "axhost";
+#else
         const string Kind = "winforms";
+#endif
 
         static string Esc(string s)
         {
@@ -231,7 +235,11 @@ namespace CardioSysWinForms
 
     static class Ui
     {
+#if AXHOST
+        public const string Title = "CardioSys — AxHost";
+#else
         public const string Title = "CardioSys — WinForms";
+#endif
         public const string SignIn = "CardioSys — Sign in";
         public const string Caption = "CardioSys";
 
@@ -325,7 +333,12 @@ namespace CardioSysWinForms
 
     class MainForm : Form
     {
+#if AXHOST
+        // ../axhost adds a tab that holds an ActiveX control.
+        static readonly string[] TabNames = { "Summary", "Procedure", "Haemodynamics", "Medications", "Reports", "Angiogram" };
+#else
         static readonly string[] TabNames = { "Summary", "Procedure", "Haemodynamics", "Medications", "Reports" };
+#endif
         const int MedsTab = 3, ReportsTab = 4;
 
         readonly MaskedTextBox procBox = new MaskedTextBox { Name = "procBox", Mask = @"\C\P-0000-0000", Width = 150, PromptChar = '_' };
@@ -541,6 +554,10 @@ namespace CardioSysWinForms
         {
             var r = current;
             var page = tabs.TabPages[t];
+#if AXHOST
+            AngiogramView.Close();
+            if (t == AngiogramView.Tab) { AngiogramView.Show(page, r); return; }
+#endif
             page.SuspendLayout();
             foreach (Control c in page.Controls.Cast<Control>().ToList()) { page.Controls.Remove(c); c.Dispose(); }
             var tbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true, Padding = new Padding(8) };

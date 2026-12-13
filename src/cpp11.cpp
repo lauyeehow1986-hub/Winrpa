@@ -446,6 +446,41 @@ extern "C" SEXP _winrpa_cpp_jab_version(SEXP el, SEXP timeout) {
     return cpp11::as_sexp(cpp_jab_version(cpp11::as_cpp<cpp11::decay_t<SEXP>>(el), cpp11::as_cpp<cpp11::decay_t<double>>(timeout)));
   END_CPP11
 }
+// listview.cpp
+cpp11::list cpp_listview_info(std::string hwnd_hex);
+extern "C" SEXP _winrpa_cpp_listview_info(SEXP hwnd_hex) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_info(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex)));
+  END_CPP11
+}
+// listview.cpp
+cpp11::strings cpp_listview_read(std::string hwnd_hex, cpp11::integers rows, cpp11::integers cols);
+extern "C" SEXP _winrpa_cpp_listview_read(SEXP hwnd_hex, SEXP rows, SEXP cols) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_read(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(rows), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(cols)));
+  END_CPP11
+}
+// listview.cpp
+int cpp_listview_find(std::string hwnd_hex, std::string text, int col, int start, bool partial);
+extern "C" SEXP _winrpa_cpp_listview_find(SEXP hwnd_hex, SEXP text, SEXP col, SEXP start, SEXP partial) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_find(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<std::string>>(text), cpp11::as_cpp<cpp11::decay_t<int>>(col), cpp11::as_cpp<cpp11::decay_t<int>>(start), cpp11::as_cpp<cpp11::decay_t<bool>>(partial)));
+  END_CPP11
+}
+// listview.cpp
+bool cpp_listview_select(std::string hwnd_hex, int row);
+extern "C" SEXP _winrpa_cpp_listview_select(SEXP hwnd_hex, SEXP row) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_select(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<int>>(row)));
+  END_CPP11
+}
+// listview.cpp
+cpp11::integers cpp_listview_rect(std::string hwnd_hex, int row, int col, bool scroll);
+extern "C" SEXP _winrpa_cpp_listview_rect(SEXP hwnd_hex, SEXP row, SEXP col, SEXP scroll) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_listview_rect(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex), cpp11::as_cpp<cpp11::decay_t<int>>(row), cpp11::as_cpp<cpp11::decay_t<int>>(col), cpp11::as_cpp<cpp11::decay_t<bool>>(scroll)));
+  END_CPP11
+}
 // mta_worker.cpp
 void cpp_shutdown_runtime();
 extern "C" SEXP _winrpa_cpp_shutdown_runtime() {
@@ -806,6 +841,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_jab_version",                   (DL_FUNC) &_winrpa_cpp_jab_version,                   2},
     {"_winrpa_cpp_jab_walk",                      (DL_FUNC) &_winrpa_cpp_jab_walk,                      5},
     {"_winrpa_cpp_key_chord",                     (DL_FUNC) &_winrpa_cpp_key_chord,                     2},
+    {"_winrpa_cpp_listview_find",                 (DL_FUNC) &_winrpa_cpp_listview_find,                 5},
+    {"_winrpa_cpp_listview_info",                 (DL_FUNC) &_winrpa_cpp_listview_info,                 1},
+    {"_winrpa_cpp_listview_read",                 (DL_FUNC) &_winrpa_cpp_listview_read,                 3},
+    {"_winrpa_cpp_listview_rect",                 (DL_FUNC) &_winrpa_cpp_listview_rect,                 4},
+    {"_winrpa_cpp_listview_select",               (DL_FUNC) &_winrpa_cpp_listview_select,               2},
     {"_winrpa_cpp_message_box",                   (DL_FUNC) &_winrpa_cpp_message_box,                   2},
     {"_winrpa_cpp_mouse_click",                   (DL_FUNC) &_winrpa_cpp_mouse_click,                   5},
     {"_winrpa_cpp_mouse_drag",                    (DL_FUNC) &_winrpa_cpp_mouse_drag,                    7},
