@@ -1012,6 +1012,62 @@ Tk 8.6 and Tk 9.0 behaved the same for every other step.
 All runs used `9 --direct --fast --chaos 0.2 --seed 11`. Every Tk and CustomTkinter step was
 also read back by OCR against the record (`label words` in the run log).
 
+### Terminal apps: Textual and a .NET console loop, in conhost and Windows Terminal
+Task 12 is CardioSys in a terminal, twice:
+- **Textual** 8.2 ([tui/cardiosys_tui.py](tui/cardiosys_tui.py)): a full-screen text UI with
+  inputs, buttons, tabs, a table and modal prompts, all drawn in character cells. It takes the
+  mouse as well as keys.
+- **A .NET 10 console menu loop** ([console/Program.cs](console/Program.cs)): prompts, a numbered
+  menu, `[Y] Yes   [N] No` boxes and `File name (Enter = default, - = cancel):`, line by line.
+
+Each ran in two hosts, launched explicitly so the default terminal setting stays as it is:
+`conhost.exe` (the classic console window) and Windows Terminal 1.25 (`wt.exe -w new`).
+
+**The screen is text, read through UIA TextPattern** ([R/tui.R](R/tui.R)). Neither host exposes
+the app's widgets; both expose the screen buffer:
+- conhost: one text element, automation id "Text Area", one range with every row padded to the
+  console width.
+- Windows Terminal: a `TermControl` element, one range per row.
+
+New `rpa_text_read()` returns the rows with their screen rectangles, so a character cell maps to a
+pixel for a click. `rpa_text_find()` finds text by row and column. The runner types with keys,
+clicks Textual's fields, buttons and tabs by cell, and reads the screen back after each step.
+
+**The window belongs to the terminal, not the app.** The pid of a console window is conhost's or
+Windows Terminal's. The runner lists the processes under that host with the new
+`rpa_process_descendants()`, takes the deepest `python.exe` or `CardioSysConsole.exe`, and checks
+it against the pid the app writes in its "start" event. They matched in every run.
+
+What needed care:
+- **Typed text sometimes lost its start in Textual.** In 3 of about 200 Save As fills in the
+  first runs, the path arrived without its first characters (`rs\lauye\...`, `\Users\...`), and
+  the app saved to the wrong place. The suspected cause is Textual's Input: mouse-down starts a
+  selection that every mouse move extends until the mouse-up is handled, so a late mouse event
+  can select what was just typed. Waiting 0.3 s after the click did not stop it (2 more in the
+  reruns); the read-back below caught both, and the retype fixed them.
+- **The read-back of a scrolling field showed only its end.** A path longer than the field shows
+  its last characters, so the check passed a path with a lost start. The runner now checks the
+  end, presses Home, and checks the start. It also compares the path the app logs for the save
+  with the typed one: `\Users\...` without `C:` lands on the right file and would otherwise pass.
+- **Retyping needs a clear first.** A retry typed after text left in the field, so the app
+  searched for `CPCP-2026-0001` and answered "No procedure found". The runner clears with Home,
+  Ctrl+K, and the search read-back requires the field to hold the number and nothing else.
+- **"No procedure found" counts only for this row's number.** Otherwise the answer to a bad
+  search is taken as the expected not-found.
+- **Windows Terminal keeps the tab after the app ends,** so the runner closes the window.
+
+| Build | Host | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| Textual 8.2 | conhost | 99 / 9 / 0 | 296 | 1 | 0 | 99 | 6.9 / 13.9 | **S-pass** |
+| Textual 8.2 | Windows Terminal | 99 / 9 / 0 | 295 | 0 | 0 | 99 | 7.2 / 13.2 | **S-pass** |
+| .NET console | conhost | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 5.3 / 7.8 | **S-pass** |
+| .NET console | Windows Terminal | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.0 / 6.3 | **S-pass** |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. Every row was read back from the screen
+after search, open and each tab (594 read-backs a run). The Textual rows are from a rerun after
+the read-back fix; the first runs had 2 failed saves in Windows Terminal and 1 wrong-path save
+in conhost that the old check passed.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1045,6 +1101,8 @@ also read back by OCR against the record (`label words` in the run log).
 | 26 | Mixed hosting | There was no way to ask which element has the keyboard focus, so a script could not check where Tab had gone. | New `rpa_focused()`. |
 | 27 | WinForms on .NET 4.8 | `GridPattern.GetItem`, and any search or walk over a DataGridView's rows, ended the app with a `StackOverflowException`. On .NET 10 the calls work, but reading 1,000 rows over UIA took more than 6 minutes. | `rpa_grid_cell()`, `rpa_grid_info()` and `rpa_read_table()` read WinForms grids through MSAA (`accChild` on the grid's window): rows, cells, headers, hidden rows and columns skipped, display order kept. The cell comes back as a UIA element, so it can be read, scrolled to and clicked. `rpa_read_table()` reports `attr(, "via")`. |
 | 28 | WinForms DateTimePicker | `rpa_set_value()` and `rpa_type(mode = "value")` returned success when the control ignored the value. | They read the value back and warn (`winrpa_value_unchanged`), naming neither value when `secret = TRUE`. |
+| 29 | Terminals | conhost and Windows Terminal show an app's screen only as text, and winrpa had no way to read it, so a terminal app could be driven blind only. | New `rpa_text_read()` reads the screen through UIA TextPattern: rows, text and screen rectangles, from conhost's single padded range or Windows Terminal's range per row. `rpa_text_find()` finds text by row and column, so a character cell maps to a click point. |
+| 30 | Terminals | A console window belongs to `conhost.exe` or `WindowsTerminal.exe`, so its pid does not name the app, and there was no way to find the app's own process. | New `rpa_processes()` lists processes with their parents (Toolhelp32), and `rpa_process_descendants()` walks the tree under a pid, with depth and a guard against pid reuse loops. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1069,6 +1127,10 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **OCR reads everything in the window's rectangle,** including a message box or popup that is
   over it. A check by OCR must not match words a warning could also contain (Tk's "No procedure
   found" against "procedure found"), and a wait for a word answers open warnings first.
+- **Check where a typed path ended up, not only that the file appeared.** A Textual field shows
+  only the end of a long path, and `\Users\...` with a lost `C:` still saves to the right file.
+  The terminal runner reads back both ends of the field and compares the path the app logged
+  with the one typed.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1133,5 +1195,9 @@ Rscript stress/run_stress.R wx-grid 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R tk86 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R tk90 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R ctk 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tui-conhost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tui-wt 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R console-conhost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R console-wt 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

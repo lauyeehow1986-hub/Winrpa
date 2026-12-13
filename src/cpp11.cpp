@@ -610,6 +610,13 @@ extern "C" SEXP _winrpa_cpp_record_vk_selftest() {
     return cpp11::as_sexp(cpp_record_vk_selftest());
   END_CPP11
 }
+// recorder.cpp
+cpp11::writable::list cpp_process_list();
+extern "C" SEXP _winrpa_cpp_process_list() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_process_list());
+  END_CPP11
+}
 // secrets.cpp
 cpp11::sexp cpp_cred_read(std::string target);
 extern "C" SEXP _winrpa_cpp_cred_read(SEXP target) {
@@ -709,6 +716,13 @@ std::string cpp_uia_get_value(SEXP elem_xptr);
 extern "C" SEXP _winrpa_cpp_uia_get_value(SEXP elem_xptr) {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_uia_get_value(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+  END_CPP11
+}
+// uia_engine.cpp
+cpp11::list cpp_uia_text_read(SEXP elem_xptr, bool visible);
+extern "C" SEXP _winrpa_cpp_uia_text_read(SEXP elem_xptr, SEXP visible) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_text_read(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<bool>>(visible)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -862,6 +876,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_ocr",                           (DL_FUNC) &_winrpa_cpp_ocr,                           5},
     {"_winrpa_cpp_post_click",                    (DL_FUNC) &_winrpa_cpp_post_click,                    5},
     {"_winrpa_cpp_post_text",                     (DL_FUNC) &_winrpa_cpp_post_text,                     2},
+    {"_winrpa_cpp_process_list",                  (DL_FUNC) &_winrpa_cpp_process_list,                  0},
     {"_winrpa_cpp_record_ring_selftest",          (DL_FUNC) &_winrpa_cpp_record_ring_selftest,          1},
     {"_winrpa_cpp_record_start",                  (DL_FUNC) &_winrpa_cpp_record_start,                  8},
     {"_winrpa_cpp_record_status",                 (DL_FUNC) &_winrpa_cpp_record_status,                 0},
@@ -895,6 +910,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_set_focus",                 (DL_FUNC) &_winrpa_cpp_uia_set_focus,                 1},
     {"_winrpa_cpp_uia_set_value",                 (DL_FUNC) &_winrpa_cpp_uia_set_value,                 2},
     {"_winrpa_cpp_uia_snapshot_tree",             (DL_FUNC) &_winrpa_cpp_uia_snapshot_tree,             3},
+    {"_winrpa_cpp_uia_text_read",                 (DL_FUNC) &_winrpa_cpp_uia_text_read,                 2},
     {"_winrpa_cpp_uia_toggle",                    (DL_FUNC) &_winrpa_cpp_uia_toggle,                    2},
     {"_winrpa_cpp_uia_top_window",                (DL_FUNC) &_winrpa_cpp_uia_top_window,                1},
     {"_winrpa_cpp_uia_window_focus",              (DL_FUNC) &_winrpa_cpp_uia_window_focus,              1},

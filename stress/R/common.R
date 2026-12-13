@@ -36,6 +36,8 @@ cis_titles <- c(
   tk86 = paste("CardioSys", EM, "Tkinter"),
   tk90 = paste("CardioSys", EM, "Tkinter"),
   ctk = paste("CardioSys", EM, "CustomTkinter"),
+  `tui-conhost` = paste("CardioSys", EM, "Textual"), `tui-wt` = paste("CardioSys", EM, "Textual"),
+  `console-conhost` = paste("CardioSys", EM, "Console"), `console-wt` = paste("CardioSys", EM, "Console"),
   pyside = paste("CardioSys", EM, "PySide"),
   `pyside-nonames` = paste("CardioSys", EM, "PySide"),
   `pyside-qtdialog` = paste("CardioSys", EM, "PySide"),
@@ -103,7 +105,8 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
                      `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
-                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", `wx-grid` = "wx", tk86 = , tk90 = "tk", app)
+                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", `wx-grid` = "wx", tk86 = , tk90 = "tk",
+                     `tui-conhost` = , `tui-wt` = "tui", `console-conhost` = , `console-wt` = "console", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
