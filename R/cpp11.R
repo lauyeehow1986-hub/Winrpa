@@ -393,7 +393,7 @@ cpp_uia_get_value <- function(elem_xptr) {
 }
 
 cpp_uia_set_value <- function(elem_xptr, value) {
-  invisible(.Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value))
+  .Call(`_winrpa_cpp_uia_set_value`, elem_xptr, value)
 }
 
 cpp_uia_toggle <- function(elem_xptr, timeout_ms) {
@@ -426,6 +426,10 @@ cpp_uia_grid_cell <- function(elem_xptr, row, col) {
 
 cpp_uia_element_at <- function(x, y, control_type) {
   .Call(`_winrpa_cpp_uia_element_at`, x, y, control_type)
+}
+
+cpp_uia_focused <- function() {
+  .Call(`_winrpa_cpp_uia_focused`)
 }
 
 cpp_uia_grid_info <- function(elem_xptr) {

@@ -43,7 +43,11 @@ cis_titles <- c(
   `win32-50k-x86` = paste("CardioSys", EM, "Win32"),
   `win32-50k-drawn` = paste("CardioSys", EM, "Win32"),
   atl = paste("CardioSys", EM, "ATL"),
-  axhost = paste("CardioSys", EM, "AxHost")
+  axhost = paste("CardioSys", EM, "AxHost"),
+  wpfhost = paste("CardioSys", EM, "WPF host"),
+  `wpfhost-net48` = paste("CardioSys", EM, "WPF host"),
+  formshost = paste("CardioSys", EM, "WinForms host"),
+  `formshost-net48` = paste("CardioSys", EM, "WinForms host")
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
 cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
@@ -67,7 +71,9 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    `pyside-web` = "CardioSys PySide Web", `pyside-web-uia` = "CardioSys PySide Web no CDP",
                    `win32-50k` = "CardioSys Win32 50k", `win32-50k-x86` = "CardioSys Win32 50k x86",
                    `win32-50k-drawn` = "CardioSys Win32 50k drawn",
-                   atl = "CardioSys ATL", axhost = "CardioSys AxHost")
+                   atl = "CardioSys ATL", axhost = "CardioSys AxHost",
+                   wpfhost = "CardioSys WPF host", `wpfhost-net48` = "CardioSys WPF host net48",
+                   formshost = "CardioSys WinForms host", `formshost-net48` = "CardioSys WinForms host net48")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -86,7 +92,8 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `pyside-nonames` = , `pyside-qtdialog` = "pyside",
                      `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
-                     `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32", app)
+                     `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
+                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -493,7 +500,8 @@ cis_events <- function(kind, since) {
     vapply(m, function(x) if (length(x) == 2) x[2] else NA_character_, "")
   }
   ev <- data.frame(ts = get("ts"), event = get("event"), proc_no = get("proc_no"),
-                   text = get("text"), answer = get("answer"), state = get("state"), stringsAsFactors = FALSE)
+                   text = get("text"), answer = get("answer"), state = get("state"),
+                   cardiologist = get("cardiologist"), from = get("from"), stringsAsFactors = FALSE)
   ts <- as.POSIXct(sub("Z$", "", ev$ts), format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC")
   keep <- !is.na(ts) & ts >= since - 2
   # Builds that share a log kind run back to back: the last save of the previous run can fall

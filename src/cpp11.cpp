@@ -712,11 +712,10 @@ extern "C" SEXP _winrpa_cpp_uia_get_value(SEXP elem_xptr) {
   END_CPP11
 }
 // uia_engine.cpp
-void cpp_uia_set_value(SEXP elem_xptr, std::string value);
+cpp11::writable::list cpp_uia_set_value(SEXP elem_xptr, std::string value);
 extern "C" SEXP _winrpa_cpp_uia_set_value(SEXP elem_xptr, SEXP value) {
   BEGIN_CPP11
-    cpp_uia_set_value(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(value));
-    return R_NilValue;
+    return cpp11::as_sexp(cpp_uia_set_value(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<std::string>>(value)));
   END_CPP11
 }
 // uia_engine.cpp
@@ -773,6 +772,13 @@ SEXP cpp_uia_element_at(double x, double y, std::string control_type);
 extern "C" SEXP _winrpa_cpp_uia_element_at(SEXP x, SEXP y, SEXP control_type) {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_uia_element_at(cpp11::as_cpp<cpp11::decay_t<double>>(x), cpp11::as_cpp<cpp11::decay_t<double>>(y), cpp11::as_cpp<cpp11::decay_t<std::string>>(control_type)));
+  END_CPP11
+}
+// uia_engine.cpp
+SEXP cpp_uia_focused();
+extern "C" SEXP _winrpa_cpp_uia_focused() {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_focused());
   END_CPP11
 }
 // uia_engine.cpp
@@ -877,6 +883,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_find_elements",             (DL_FUNC) &_winrpa_cpp_uia_find_elements,             9},
     {"_winrpa_cpp_uia_find_item",                 (DL_FUNC) &_winrpa_cpp_uia_find_item,                 4},
     {"_winrpa_cpp_uia_find_window",               (DL_FUNC) &_winrpa_cpp_uia_find_window,               4},
+    {"_winrpa_cpp_uia_focused",                   (DL_FUNC) &_winrpa_cpp_uia_focused,                   0},
     {"_winrpa_cpp_uia_get_value",                 (DL_FUNC) &_winrpa_cpp_uia_get_value,                 1},
     {"_winrpa_cpp_uia_grid_cell",                 (DL_FUNC) &_winrpa_cpp_uia_grid_cell,                 3},
     {"_winrpa_cpp_uia_grid_info",                 (DL_FUNC) &_winrpa_cpp_uia_grid_info,                 1},

@@ -12,6 +12,8 @@
 //   - Export PDF is on a ToolStrip drop-down; Home is an icon-only ToolStrip button.
 //   - Native MessageBox warnings and the shell Save As (SaveFileDialog).
 // --no-scroll: Search selects the matching row but leaves it scrolled out of view.
+// ../mixed/formshost compiles this file with WPFHOST defined: its worklist is WPF controls in an
+// ElementHost (HostedWorklist).
 // All data is synthetic. This is a test target, not medical software.
 
 using System;
@@ -80,7 +82,11 @@ namespace CardioSysWinForms
 
         public static string Build()
         {
-#if NETFRAMEWORK
+#if WPFHOST && NETFRAMEWORK
+            return "formshost-net48";
+#elif WPFHOST
+            return "formshost-net10";
+#elif NETFRAMEWORK
             bool legacy = string.Equals(System.Configuration.ConfigurationManager.AppSettings["variant"], "legacy",
                                         StringComparison.OrdinalIgnoreCase);
             return legacy ? "winforms-net48-legacy" : "winforms-net48";
@@ -94,6 +100,8 @@ namespace CardioSysWinForms
     {
 #if AXHOST
         const string Kind = "axhost";
+#elif WPFHOST
+        const string Kind = "formshost";
 #else
         const string Kind = "winforms";
 #endif
@@ -237,6 +245,8 @@ namespace CardioSysWinForms
     {
 #if AXHOST
         public const string Title = "CardioSys — AxHost";
+#elif WPFHOST
+        public const string Title = "CardioSys — WinForms host";
 #else
         public const string Title = "CardioSys — WinForms";
 #endif
@@ -345,7 +355,11 @@ namespace CardioSysWinForms
         readonly Button searchBtn = new Button { Name = "searchButton", Text = "Search", Width = 90 };
         readonly Button openBtn = new Button { Name = "openButton", Text = "Open", Width = 90, Enabled = false };
         readonly DateTimePicker fromDate = new DateTimePicker { Name = "fromDate", Format = DateTimePickerFormat.Short, Width = 120, Value = new DateTime(2025, 1, 1) };
+#if WPFHOST
+        readonly HostedWorklist hosted = new HostedWorklist { Dock = DockStyle.Fill };
+#else
         readonly DataGridView grid = new DataGridView { Name = "worklistGrid" };
+#endif
         readonly TabControl tabs = new TabControl { Name = "recordTabs", Dock = DockStyle.Fill };
         readonly Label header = new Label { Name = "recordHeader", Dock = DockStyle.Top, Height = 30, Font = new Font(SystemFonts.DefaultFont.FontFamily, 11, FontStyle.Bold) };
         readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
@@ -416,6 +430,14 @@ namespace CardioSysWinForms
             searchBtn.Click += (s, e) => StartSearch();
             procBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; StartSearch(); } };
 
+#if WPFHOST
+            hosted.SelectionChanged += () =>
+            {
+                openBtn.Enabled = SelectedReal() != null;
+                if (hosted.Selected != null) SetStatus("Selected " + hosted.Selected.ProcNo + ".");
+            };
+            hosted.OpenRequested += () => { if (SelectedReal() != null) OpenRecord(); };
+#else
             grid.Dock = DockStyle.Fill;
             grid.ReadOnly = true;
             grid.AllowUserToAddRows = false;
@@ -438,12 +460,19 @@ namespace CardioSysWinForms
             grid.ClearSelection();
             grid.SelectionChanged += (s, e) => openBtn.Enabled = SelectedReal() != null;
             grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && SelectedReal() != null) OpenRecord(); };
+#endif
             openBtn.Click += (s, e) => OpenRecord();
 
             var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40 };
             bottom.Controls.Add(openBtn);
             var title = new Label { Text = "Procedure search", Dock = DockStyle.Top, Height = 28, Font = new Font(Font.FontFamily, 12, FontStyle.Bold) };
+#if WPFHOST
+            homeView.Controls.Add(hosted);
+            // The other builds leave the tab order as the docking order has it (grid first).
+            title.TabIndex = 0; row.TabIndex = 1; hosted.TabIndex = 2; bottom.TabIndex = 3;
+#else
             homeView.Controls.Add(grid);
+#endif
             homeView.Controls.Add(bottom);
             homeView.Controls.Add(row);
             homeView.Controls.Add(title);
@@ -451,8 +480,12 @@ namespace CardioSysWinForms
 
         ProcRow SelectedReal()
         {
+#if WPFHOST
+            var p = hosted.Selected;
+#else
             if (grid.SelectedRows.Count != 1) return null;
             var p = grid.SelectedRows[0].Tag as ProcRow;
+#endif
             return p != null && !p.Filler ? p : null;
         }
 
@@ -471,13 +504,26 @@ namespace CardioSysWinForms
             string q = procBox.Text.Trim();
             if (!procBox.MaskCompleted) { SetStatus("Enter a full procedure number."); return; }
             pendingQuery = q;
+#if WPFHOST
+            Log.Event("search", "proc_no", q, "cardiologist", hosted.Cardiologist);
+#else
             Log.Event("search", "proc_no", q);
-            grid.ClearSelection();
+#endif
+            ClearWorklist();
             openBtn.Enabled = false;
             searchBtn.Enabled = false;
             SetStatus("Searching...");
             searchTimer.Interval = Opt.Fast ? 50 : 300 + (int)(Opt.Rng.NextDouble() * 900);
             searchTimer.Start();
+        }
+
+        void ClearWorklist()
+        {
+#if WPFHOST
+            hosted.Clear();
+#else
+            grid.ClearSelection();
+#endif
         }
 
         void FinishSearch()
@@ -492,6 +538,11 @@ namespace CardioSysWinForms
                 procBox.Focus();
                 return;
             }
+#if WPFHOST
+            int at = hosted.RowOf(r);
+            SetStatus(at == 0 ? r.ProcNo + " is not in this list. Change the filter."
+                              : "Found at row " + at.ToString(CultureInfo.InvariantCulture) + ". Select it, then Open.");
+#else
             int i = Store.Worklist.IndexOf(r);
             grid.ClearSelection();
             grid.Rows[i].Selected = true;
@@ -501,6 +552,7 @@ namespace CardioSysWinForms
                 grid.FirstDisplayedScrollingRowIndex = Math.Max(0, i - 2);
             }
             SetStatus("Found at row " + (i + 1).ToString(CultureInfo.InvariantCulture) + ". Open it.");
+#endif
         }
 
         void OpenRecord()
@@ -648,7 +700,7 @@ namespace CardioSysWinForms
             Log.Event("home");
             current = null;
             procBox.Text = "";
-            grid.ClearSelection();
+            ClearWorklist();
             openBtn.Enabled = false;
             recordView.Visible = false;
             homeView.Visible = true;

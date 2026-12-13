@@ -35,12 +35,13 @@ the result is \code{NULL}.
 }
 \details{
 A WinForms \code{DataGridView} on .NET 10 answers \code{GetItem} for any of 10,000
-rows at once. On .NET Framework 4.8 (with or without the legacy
-accessibility switches) the same grid returned \code{NULL} and then the app died
-with a \code{StackOverflowException}; so did a cell-name search scoped to the grid
-and a walk over its rows. For a .NET Framework grid, read the app's own
-status text or labels instead of its cells, and check the grid's own UIA
-support on a test copy before pointing a robot at production.
+rows at once. On .NET Framework 4.8 that call ends the application with a
+\code{StackOverflowException}, so winrpa never makes it there: it recognises such a
+grid and fetches the cell by row number through MSAA, the older accessibility
+interface. The element it returns has a value, a position and
+\code{\link[=rpa_scroll_into_view]{rpa_scroll_into_view()}}, but no \code{GridItem} pattern. Don't search a large .NET
+Framework grid with \code{rpa_find()} or \code{rpa_find_all()}: with 10,000 rows, that
+ends the application too.
 
 \code{rpa_grid_info()} returns the row and column counts and the column headers
 without reading any cells.

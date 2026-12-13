@@ -216,7 +216,7 @@ rpa_type <- function(target,
 
   run_type <- function() {
     if (mode == "value") {
-      cpp_uia_set_value(target$ptr, text)
+      warn_value_unchanged(cpp_uia_set_value(target$ptr, text), text, secret)
       return(invisible(target))
     }
     if (mode == "paste") {
@@ -308,6 +308,12 @@ rpa_key_chord <- function(keys, use_scancode = FALSE) {
 
 #' Read or Write a Control's Value Pattern
 #'
+#' Some controls answer a `ValuePattern` write with success and change nothing
+#' (a WinForms `DateTimePicker`, for one). `rpa_set_value()` reads the control
+#' before and after. When the value is still the old one after half a second, it
+#' warns with class `"winrpa_value_unchanged"`: type the value instead. Password
+#' fields, and controls whose value cannot be read, are not checked.
+#'
 #' @param target A `winrpa_element` object.
 #' @param value Character scalar to assign via `ValuePattern`.
 #' @param secret Logical scalar; when `TRUE`, masks `value` from any error
@@ -325,6 +331,22 @@ rpa_get_value <- function(target) {
   cpp_uia_get_value(target$ptr)
 }
 
+# A ValuePattern write that succeeded and changed nothing (see cpp_uia_set_value()).
+warn_value_unchanged <- function(res, value, secret) {
+  if (!isTRUE(res$unchanged)) {
+    return(invisible(FALSE))
+  }
+  rlang::warn(
+    c(
+      "The control accepted the value but did not change.",
+      i = if (!isTRUE(secret)) sprintf("It still reads '%s', not '%s'.", res$shows, value),
+      i = "Some controls ignore `ValuePattern`: type the value with `rpa_type()` or `rpa_key_chord()` instead."
+    ),
+    class = "winrpa_value_unchanged"
+  )
+  invisible(TRUE)
+}
+
 #' @rdname rpa_get_value
 #' @export
 rpa_set_value <- function(target, value, secret = FALSE) {
@@ -337,15 +359,16 @@ rpa_set_value <- function(target, value, secret = FALSE) {
   }
   rpa_session_check()
   if (isTRUE(secret)) {
-    tryCatch(
+    res <- tryCatch(
       cpp_uia_set_value(target$ptr, value),
       error = function(e) {
         rlang::abort("Failed to assign secret value on target element.")
       }
     )
   } else {
-    cpp_uia_set_value(target$ptr, value)
+    res <- cpp_uia_set_value(target$ptr, value)
   }
+  warn_value_unchanged(res, value, secret)
   invisible(target)
 }
 
@@ -487,8 +510,14 @@ rpa_scroll_into_view <- function(target, fallback = TRUE) {
 #' @param rows Optional range of 1-based row numbers to read, such as `1:100`.
 #'   Only its smallest and largest values are used. `NULL` reads every row.
 #'
+#' A WinForms `DataGridView` is read row by row through MSAA, the older
+#' accessibility interface, with the attribute `via` set to `"msaa"`. On .NET
+#' Framework, `GetItem` ends the application (see [rpa_grid_cell()]); on .NET
+#' 10, the walk over the UIA rows took more than 6 minutes for 1,000 rows,
+#' where MSAA takes about 3 seconds.
+#'
 #' @return A `data.frame` containing the table cells as character columns. Its
-#'   attributes `grid_rows` (rows in the grid), `first_row`, `pages` (batched
+#'   attributes `via` (`"uia"` or `"msaa"`), `grid_rows` (rows in the grid), `first_row`, `pages` (batched
 #'   reads), `single_cells` (cells read one by one) and `ms` (milliseconds
 #'   spent in `GetItem` and in the batched reads) describe the read.
 #' @export
@@ -537,6 +566,7 @@ rpa_read_table <- function(target, rows = NULL) {
   out <- as.data.frame(cols, stringsAsFactors = FALSE)
   attr(out, "grid_rows") <- as.integer(raw_tbl$nrow)
   attr(out, "first_row") <- as.integer(raw_tbl$first) + 1L
+  attr(out, "via") <- raw_tbl$via
   attr(out, "pages") <- as.integer(raw_tbl$pages)
   attr(out, "single_cells") <- as.integer(raw_tbl$single)
   attr(out, "ms") <- c(get_item = raw_tbl$ms_getitem, batch = raw_tbl$ms_batch)
@@ -554,12 +584,13 @@ rpa_read_table <- function(target, rows = NULL) {
 #' the result is `NULL`.
 #'
 #' A WinForms `DataGridView` on .NET 10 answers `GetItem` for any of 10,000
-#' rows at once. On .NET Framework 4.8 (with or without the legacy
-#' accessibility switches) the same grid returned `NULL` and then the app died
-#' with a `StackOverflowException`; so did a cell-name search scoped to the grid
-#' and a walk over its rows. For a .NET Framework grid, read the app's own
-#' status text or labels instead of its cells, and check the grid's own UIA
-#' support on a test copy before pointing a robot at production.
+#' rows at once. On .NET Framework 4.8 that call ends the application with a
+#' `StackOverflowException`, so winrpa never makes it there: it recognises such a
+#' grid and fetches the cell by row number through MSAA, the older accessibility
+#' interface. The element it returns has a value, a position and
+#' [rpa_scroll_into_view()], but no `GridItem` pattern. Don't search a large .NET
+#' Framework grid with `rpa_find()` or `rpa_find_all()`: with 10,000 rows, that
+#' ends the application too.
 #'
 #' `rpa_grid_info()` returns the row and column counts and the column headers
 #' without reading any cells.

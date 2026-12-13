@@ -254,6 +254,34 @@ test_that("rpa_element_at() validates its point and passes the control type thro
   expect_identical(seen$args$control_type, "Tab")
 })
 
+test_that("rpa_focused() returns the focused element, or NULL when nothing has the focus", {
+  ptr <- NULL
+  local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_uia_focused = function() ptr
+  )
+  expect_null(rpa_focused())
+  ptr <- "ptr"
+  expect_s3_class(rpa_focused(), "winrpa_element")
+})
+
+test_that("rpa_set_value() warns when the control keeps its old value, never naming a secret", {
+  fake <- structure(list(ptr = "ptr"), class = "winrpa_element")
+  res <- list(unchanged = FALSE, shows = "")
+  local_mocked_bindings(
+    rpa_session_check = function(...) invisible(TRUE),
+    cpp_uia_set_value = function(ptr, value) res
+  )
+  expect_no_warning(rpa_set_value(fake, "2026-06-01"))
+  res <- list(unchanged = TRUE, shows = "2025-01-01")
+  w <- expect_warning(rpa_set_value(fake, "2026-06-01"), class = "winrpa_value_unchanged")
+  expect_match(conditionMessage(w), "still reads '2025-01-01', not '2026-06-01'", fixed = TRUE)
+  w <- expect_warning(rpa_set_value(fake, "Hunter2!", secret = TRUE), class = "winrpa_value_unchanged")
+  expect_false(grepl("Hunter2!", conditionMessage(w), fixed = TRUE))
+  expect_false(grepl("2025-01-01", conditionMessage(w), fixed = TRUE))
+  expect_warning(rpa_type(fake, "2026-06-01", mode = "value"), class = "winrpa_value_unchanged")
+})
+
 test_that("network idle tolerates requests that stay open once the page is quiet", {
   t0 <- Sys.time()
   local_mocked_bindings(
@@ -481,7 +509,7 @@ test_that("rpa_read_table turns 1-based rows into a 0-based half-open range", {
       seen$range <- c(from, to)
       n <- if (from < 0) 3L else to - from
       list(nrow = 3L, ncol = 2L, first = max(from, 0L), count = n, pages = 1L, single = 0L,
-           ms_getitem = 5L, ms_batch = 7L, headers = c("No", ""),
+           ms_getitem = 5L, ms_batch = 7L, via = "msaa", headers = c("No", ""),
            cells = as.character(seq_len(2L * n)))
     }
   )
@@ -491,6 +519,7 @@ test_that("rpa_read_table turns 1-based rows into a 0-based half-open range", {
   expect_identical(nrow(x), 3L)
   expect_identical(attr(x, "grid_rows"), 3L)
   expect_identical(attr(x, "ms"), c(get_item = 5L, batch = 7L))
+  expect_identical(attr(x, "via"), "msaa")
   x <- rpa_read_table(fake, rows = c(3, 2))
   expect_identical(seen$range, c(1L, 3L))
   expect_identical(nrow(x), 2L)

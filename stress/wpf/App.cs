@@ -13,6 +13,8 @@
 //   --standard        VirtualizationMode=Standard instead of Recycling
 //   --group           grouped by cardiologist, IsVirtualizingWhenGrouping=True
 //   --row-names       rows are named by procedure number (ToString) instead of the type name
+// ../mixed/wpfhost compiles this file with WFHOST defined: its worklist is WinForms controls in a
+// WindowsFormsHost (HostedWorklist).
 // All data is synthetic. This is a test target, not medical software.
 
 using System;
@@ -107,7 +109,11 @@ namespace CardioSysWpf
 
     static class Log
     {
+#if WFHOST
+        const string Kind = "wpfhost";
+#else
         const string Kind = "wpf";
+#endif
 
         static string Esc(string s)
         {
@@ -260,7 +266,11 @@ namespace CardioSysWpf
 
     static class Ui
     {
+#if WFHOST
+        public const string Title = "CardioSys — WPF host";
+#else
         public const string Title = "CardioSys — WPF";
+#endif
         public const string SignIn = "CardioSys — Sign in";
         public const string Caption = "CardioSys";
 
@@ -369,6 +379,9 @@ namespace CardioSysWpf
         readonly Button searchBtn = new Button { Content = "Search", Width = 90, Padding = new Thickness(4) };
         readonly Button openBtn = new Button { Content = "Open", Width = 90, Padding = new Thickness(4), IsEnabled = false,
                                                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+#if WFHOST
+        readonly HostedWorklist hosted = new HostedWorklist { Height = 360 };
+#endif
         readonly DataGrid grid = new DataGrid();
         readonly TabControl tabs = new TabControl();
         readonly TextBlock status = new TextBlock();
@@ -486,7 +499,17 @@ namespace CardioSysWpf
             sp.Children.Add(new TextBlock { Text = "Find a catheterisation procedure by its number, e.g. CP-2026-0001.",
                                             Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 12) });
             sp.Children.Add(row);
+#if WFHOST
+            hosted.SelectionChanged += () =>
+            {
+                openBtn.IsEnabled = hosted.Selected != null;
+                if (hosted.Selected != null) SetStatus("Selected " + hosted.Selected.ProcNo + ".");
+            };
+            hosted.OpenRequested += OpenRecord;
+            sp.Children.Add(hosted);
+#else
             sp.Children.Add(grid);
+#endif
             sp.Children.Add(openBtn);
             return sp;
         }
@@ -576,13 +599,26 @@ namespace CardioSysWpf
             string q = procBox.Text.Trim();
             if (q.Length == 0) return;
             pendingQuery = q;
+#if WFHOST
+            Log.Event("search", "proc_no", q, "cardiologist", hosted.Cardiologist, "from", hosted.FromDate);
+#else
             Log.Event("search", "proc_no", q);
-            if (Opt.Rows > 0) grid.SelectedItem = null; else grid.ItemsSource = null;
+#endif
+            ClearWorklist();
             openBtn.IsEnabled = false;
             searchBtn.IsEnabled = false;
             SetStatus("Searching...");
             searchTimer.Interval = TimeSpan.FromMilliseconds(Opt.Fast ? 50 : 300 + Opt.Rng.NextDouble() * 900);
             searchTimer.Start();
+        }
+
+        void ClearWorklist()
+        {
+#if WFHOST
+            hosted.Clear();
+#else
+            if (Opt.Rows > 0) grid.SelectedItem = null; else grid.ItemsSource = null;
+#endif
         }
 
         void FinishSearch()
@@ -597,6 +633,12 @@ namespace CardioSysWpf
                 procBox.Focus();
                 return;
             }
+#if WFHOST
+            int row = hosted.RowOf(r);
+            SetStatus(row == 0 ? r.ProcNo + " is not in this list. Change the filters."
+                               : "Found at row " + row.ToString(CultureInfo.InvariantCulture) + " of " +
+                                 hosted.Count.ToString(CultureInfo.InvariantCulture) + ". Select it, then Open.");
+#else
             if (Opt.Rows > 0)
             {
                 // Neither select nor scroll: the robot has to bring the row into view and click it
@@ -608,11 +650,17 @@ namespace CardioSysWpf
             }
             grid.ItemsSource = new List<ProcRow> { r };
             SetStatus("1 procedure found. Select it, then Open.");
+#endif
         }
 
         void OpenRecord()
         {
+#if WFHOST
+            var r = hosted.Selected;
+            if (r == null) return;
+#else
             if (!(grid.SelectedItem is ProcRow r)) return;
+#endif
             current = r;
             Log.Event("open", "proc_no", r.ProcNo);
             header.Text = $"{r.PatientName}   MRN {r.Mrn}   DOB {r.Dob}   {r.Sex}   •   {r.ProcNo}";
@@ -749,7 +797,7 @@ namespace CardioSysWpf
             Log.Event("home");
             current = null;
             procBox.Text = "";
-            if (Opt.Rows > 0) grid.SelectedItem = null; else grid.ItemsSource = null;
+            ClearWorklist();
             openBtn.IsEnabled = false;
             recordView.Visibility = Visibility.Collapsed;
             homeView.Visibility = Visibility.Visible;
@@ -768,7 +816,17 @@ namespace CardioSysWpf
             Opt.Parse(args);
             Log.Event("start", "seed", Opt.Seed.ToString(CultureInfo.InvariantCulture),
                       "chaos", Opt.Chaos.ToString("0.000", CultureInfo.InvariantCulture),
-                      "build", "wpf", "pid", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+#if WFHOST && NETFRAMEWORK
+                      "build", "wpfhost-net48",
+#elif WFHOST
+                      "build", "wpfhost-net10",
+#else
+                      "build", "wpf",
+#endif
+                      "pid", Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
+#if WFHOST
+            System.Windows.Forms.Application.EnableVisualStyles();
+#endif
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             if (!Store.Load(Opt.Data))
             {

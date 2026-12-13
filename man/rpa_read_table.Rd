@@ -12,11 +12,17 @@ rpa_read_table(target, rows = NULL)
 children are used).}
 
 \item{rows}{Optional range of 1-based row numbers to read, such as \code{1:100}.
-Only its smallest and largest values are used. \code{NULL} reads every row.}
+Only its smallest and largest values are used. \code{NULL} reads every row.
+
+A WinForms \code{DataGridView} is read row by row through MSAA, the older
+accessibility interface, with the attribute \code{via} set to \code{"msaa"}. On .NET
+Framework, \code{GetItem} ends the application (see \code{\link[=rpa_grid_cell]{rpa_grid_cell()}}); on .NET
+10, the walk over the UIA rows took more than 6 minutes for 1,000 rows,
+where MSAA takes about 3 seconds.}
 }
 \value{
 A \code{data.frame} containing the table cells as character columns. Its
-attributes \code{grid_rows} (rows in the grid), \code{first_row}, \code{pages} (batched
+attributes \code{via} (\code{"uia"} or \code{"msaa"}), \code{grid_rows} (rows in the grid), \code{first_row}, \code{pages} (batched
 reads), \code{single_cells} (cells read one by one) and \code{ms} (milliseconds
 spent in \code{GetItem} and in the batched reads) describe the read.
 }

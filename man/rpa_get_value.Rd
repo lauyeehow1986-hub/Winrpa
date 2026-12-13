@@ -22,7 +22,11 @@ messages.}
 invisibly returns \code{target}.
 }
 \description{
-Read or Write a Control's Value Pattern
+Some controls answer a \code{ValuePattern} write with success and change nothing
+(a WinForms \code{DateTimePicker}, for one). \code{rpa_set_value()} reads the control
+before and after. When the value is still the old one after half a second, it
+warns with class \code{"winrpa_value_unchanged"}: type the value instead. Password
+fields, and controls whose value cannot be read, are not checked.
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The WinForms CardioSys (../../winforms/Program.cs) with its worklist replaced by WPF
+       controls in an ElementHost. Built for .NET Framework 4.8 and .NET 10; see ../build.cmd. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>CardioSysFormsHost</AssemblyName>
+    <RootNamespace>CardioSysWinForms</RootNamespace>
+    <DefineConstants>$(DefineConstants);WPFHOST</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- DPI-unaware, like the WinForms net48 build. -->
+    <AppConfig>..\..\winforms\app.config</AppConfig>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Configuration" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\winforms\Program.cs" />
+  </ItemGroup>
+</Project>

@@ -1452,13 +1452,17 @@ std::string cpp_uia_get_value(SEXP elem_xptr) {
 #endif
 }
 
+// `unchanged` is TRUE, with the value still shown in `shows`, when SetValue succeeded and changed nothing,
+// as a WinForms DateTimePicker does. A control
+// may show a new value late, so it is read again for up to half a second. Password fields and
+// controls whose value cannot be read are not checked.
 [[cpp11::register]]
-void cpp_uia_set_value(SEXP elem_xptr, std::string value) {
+cpp11::writable::list cpp_uia_set_value(SEXP elem_xptr, std::string value) {
 #ifdef _WIN32
   IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
   const std::wstring wide = winrpa::utf8_to_wide(value);
-  struct OpRes { bool ok = false; std::string error; };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw, &wide](IUIAutomation*) -> OpRes {
+  struct OpRes { bool ok = false; std::string error; bool unchanged = false; std::string shows; };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, &wide, &value](IUIAutomation*) -> OpRes {
     winrpa::ComPtr<IUIAutomationValuePattern> pat;
     HRESULT hr = el_raw->GetCurrentPatternAs(
         UIA_ValuePatternId, IID_IUIAutomationValuePattern,
@@ -1466,6 +1470,11 @@ void cpp_uia_set_value(SEXP elem_xptr, std::string value) {
     if (FAILED(hr) || !pat) {
       return {false, "Element does not support UIA ValuePattern."};
     }
+    BOOL password = FALSE;
+    winrpa::BstrGuard before;
+    const bool check = SUCCEEDED(el_raw->get_CurrentIsPassword(&password)) && !password &&
+                       SUCCEEDED(pat->get_CurrentValue(before.put())) &&
+                       winrpa::bstr_to_utf8(before.get()) != value;
     BSTR b = SysAllocString(wide.c_str());
     if (b == nullptr) {
       return {false, "SysAllocString allocation failed."};
@@ -1475,13 +1484,27 @@ void cpp_uia_set_value(SEXP elem_xptr, std::string value) {
     if (FAILED(hr)) {
       return {false, "ValuePattern::SetValue() failed."};
     }
-    return {true, ""};
+    OpRes out;
+    out.ok = true;
+    if (!check) return out;
+    const std::string old = winrpa::bstr_to_utf8(before.get());
+    for (int i = 0; i < 20; ++i) {
+      winrpa::BstrGuard now;
+      if (FAILED(pat->get_CurrentValue(now.put())) || winrpa::bstr_to_utf8(now.get()) != old) return out;
+      std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    out.unchanged = true;
+    out.shows = old;
+    return out;
   });
   if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  using namespace cpp11::literals;
+  return cpp11::writable::list({"unchanged"_nm = res.unchanged, "shows"_nm = res.shows});
 #else
   (void)elem_xptr;
   (void)value;
   winrpa::require_windows_or_stop("cpp_uia_set_value()");
+  return cpp11::writable::list();
 #endif
 }
 
@@ -1627,6 +1650,128 @@ std::string cpp_uia_scroll_into_view(SEXP elem_xptr, bool fallback) {
 #endif
 }
 
+#ifdef _WIN32
+namespace winrpa {
+// A WinForms DataGridView on .NET Framework, read through MSAA instead of UIA.
+//
+// Its UIA provider cannot be asked for a cell: one GridPattern::GetItem returns no cell and the
+// application then dies of a StackOverflowException, whatever the number of rows. Its MSAA
+// object is sound and is indexed (child n is row n), so any row is one call away.
+// Cells come back to UIA through ElementFromIAccessible: they have a Value, a rectangle and the
+// LegacyIAccessible pattern that rpa_scroll_into_view() uses. .NET (Core) grids answer GetItem
+// correctly (their provider description names coreclr.dll), so rpa_grid_cell() leaves them to
+// UIA; rpa_read_table() reads every WinForms grid here, since walking the UIA rows of a
+// 1,000-row .NET 10 grid took over 6 minutes.
+struct MsaaGrid {
+  ComPtr<IAccessible> acc;
+  bool has_top = false;    // child 1 is the column header row
+  bool has_side = false;   // child 1 of every row is its row header
+  int rows = 0;
+  int cols = 0;
+
+  static long role(IAccessible* a) {
+    VARIANT self; VariantInit(&self); self.vt = VT_I4; self.lVal = CHILDID_SELF;
+    VARIANT r; VariantInit(&r);
+    long out = 0;
+    if (SUCCEEDED(a->get_accRole(self, &r)) && r.vt == VT_I4) out = r.lVal;
+    VariantClear(&r);
+    return out;
+  }
+  static bool child(IAccessible* a, long index, ComPtr<IAccessible>& out) {
+    VARIANT i; VariantInit(&i); i.vt = VT_I4; i.lVal = index;
+    ComPtr<IDispatch> d;
+    return SUCCEEDED(a->get_accChild(i, d.put())) && d &&
+           SUCCEEDED(d->QueryInterface(IID_IAccessible, reinterpret_cast<void**>(out.put()))) && out;
+  }
+  static std::string text(IAccessible* a, bool name) {
+    VARIANT self; VariantInit(&self); self.vt = VT_I4; self.lVal = CHILDID_SELF;
+    BstrGuard b;
+    const HRESULT hr = name ? a->get_accName(self, b.put()) : a->get_accValue(self, b.put());
+    return SUCCEEDED(hr) ? bstr_to_utf8(b.get()) : std::string();
+  }
+
+  // True when `el` is such a grid with at least one row; fills in rows and cols. Grids of older
+  // applications have no GridPattern at all, so the counts come from MSAA too.
+  // With framework_only, .NET (Core) grids are refused: GetItem works there.
+  bool open(IUIAutomationElement* el, bool framework_only = true) {
+    BstrGuard fw, desc;
+    if (FAILED(el->get_CurrentFrameworkId(fw.put())) || bstr_to_utf8(fw.get()) != "WinForm") return false;
+    if (framework_only && SUCCEEDED(el->get_CurrentProviderDescription(desc.put())) &&
+        bstr_to_utf8(desc.get()).find("coreclr.dll") != std::string::npos) return false;
+    UIA_HWND hwnd = nullptr;
+    if (FAILED(el->get_CurrentNativeWindowHandle(&hwnd)) || hwnd == nullptr) return false;
+    if (FAILED(AccessibleObjectFromWindow(reinterpret_cast<HWND>(hwnd), static_cast<DWORD>(OBJID_CLIENT),
+                                          IID_IAccessible, reinterpret_cast<void**>(acc.put()))) || !acc) return false;
+    if (role(acc.get()) != ROLE_SYSTEM_TABLE) return false;
+    long n = 0;
+    if (FAILED(acc->get_accChildCount(&n))) return false;
+    // After the rows come up to two scroll bars.
+    for (int i = 0; i < 2 && n > 0; ++i) {
+      ComPtr<IAccessible> last;
+      if (child(acc.get(), n, last) && role(last.get()) == ROLE_SYSTEM_ROW) break;
+      n--;
+    }
+    ComPtr<IAccessible> top, head;
+    if (n < 1 || !child(acc.get(), 1, top) || role(top.get()) != ROLE_SYSTEM_ROW || !child(top.get(), 1, head)) return false;
+    const long h = role(head.get());
+    has_top = h != ROLE_SYSTEM_ROWHEADER && h != ROLE_SYSTEM_CELL;
+    rows = static_cast<int>(n) - (has_top ? 1 : 0);
+    ComPtr<IAccessible> first, side;
+    long kids = 0;
+    if (rows < 1 || !row(0, first) || FAILED(first->get_accChildCount(&kids)) || !child(first.get(), 1, side)) return false;
+    has_side = role(side.get()) == ROLE_SYSTEM_ROWHEADER;
+    cols = static_cast<int>(kids) - (has_side ? 1 : 0);
+    ComPtr<IAccessible> c;
+    return cols > 0 && cell(0, 0, c) && role(c.get()) == ROLE_SYSTEM_CELL;
+  }
+  bool row(int r, ComPtr<IAccessible>& out) const {
+    return child(acc.get(), static_cast<long>(r) + 1 + (has_top ? 1 : 0), out);
+  }
+  bool cell(int r, int c, ComPtr<IAccessible>& out) const {
+    ComPtr<IAccessible> rw;
+    return row(r, rw) && child(rw.get(), static_cast<long>(c) + 1 + (has_side ? 1 : 0), out);
+  }
+  // Header texts in the order shown; UIA lists them in the order the columns were made.
+  bool headers(std::vector<std::string>& out) const {
+    ComPtr<IAccessible> top;
+    if (!has_top || !child(acc.get(), 1, top)) return false;
+    std::vector<std::string> h;
+    for (int c = 0; c < cols; ++c) {
+      ComPtr<IAccessible> ce;
+      if (!child(top.get(), static_cast<long>(c) + 1 + (has_side ? 1 : 0), ce)) return false;
+      h.push_back(text(ce.get(), true));
+    }
+    out = std::move(h);
+    return true;
+  }
+  // The values of one row. A row's own value is its cells' values joined with ';', one call for
+  // the row; a value that itself holds a ';' makes the count wrong, and the cells are read singly.
+  bool row_values(int r, std::vector<std::string>& out, int& single) const {
+    out.clear();
+    ComPtr<IAccessible> rw;
+    if (!row(r, rw)) return false;
+    const std::string v = text(rw.get(), false);
+    if (cols > 1 && std::count(v.begin(), v.end(), ';') == cols - 1) {
+      std::size_t from = 0;
+      for (int c = 0; c < cols; ++c) {
+        const std::size_t to = c == cols - 1 ? v.size() : v.find(';', from);
+        out.push_back(v.substr(from, to - from));
+        from = to + 1;
+      }
+      return true;
+    }
+    for (int c = 0; c < cols; ++c) {
+      ComPtr<IAccessible> ce;
+      if (!child(rw.get(), static_cast<long>(c) + 1 + (has_side ? 1 : 0), ce)) return false;
+      out.push_back(text(ce.get(), false));
+      single++;
+    }
+    return true;
+  }
+};
+}  // namespace winrpa
+#endif
+
 // Reads a GridPattern element into nrow x ncol strings. rows_from/rows_to are 0-based, half-open
 // (-1 = to the end). On a virtualizing grid (WPF DataGrid, WinUI ListView, ...) most rows have no
 // UIA element until they are scrolled into view, and a walk of the tree sees only the visible
@@ -1634,7 +1779,8 @@ std::string cpp_uia_scroll_into_view(SEXP elem_xptr, bool fallback) {
 // then one FindAllBuildCache over the grid fetches every realised cell with its GridItem row,
 // column, Name and Value in a single cross-process call. Rows the batch could not place are read
 // cell by cell with GetItem; a row that still has no cell is an error, never a silent gap.
-// The grid's scroll position is put back afterwards.
+// The grid's scroll position is put back afterwards. A WinForms DataGridView is read row by row
+// through MSAA instead (see MsaaGrid).
 [[cpp11::register]]
 cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr, int rows_from, int rows_to) {
 #ifdef _WIN32
@@ -1651,6 +1797,7 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr, int rows_from, int rows
     int single = 0;    // cells read one by one
     int ms_getitem = 0;
     int ms_batch = 0;
+    std::string via = "uia";
     std::vector<std::string> headers;
     std::vector<std::string> cells;
   };
@@ -1675,6 +1822,36 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr, int rows_from, int rows
       }
       ~TimeoutGuard() { if (u2) u2->put_TransactionTimeout(old); }
     } timeout_guard(uia);
+    winrpa::MsaaGrid msaa;
+    if (msaa.open(el_raw, false)) {
+      out.via = "msaa";
+      msaa.headers(out.headers);
+      out.nrow = msaa.rows;
+      out.ncol = msaa.cols;
+      out.first = std::min(rows_from < 0 ? 0 : rows_from, msaa.rows);
+      const int last = (rows_to < 0 || rows_to > msaa.rows) ? msaa.rows : rows_to;
+      out.count = std::max(0, last - out.first);
+      const auto t0 = std::chrono::steady_clock::now();
+      out.cells.reserve(static_cast<std::size_t>(out.count) * static_cast<std::size_t>(msaa.cols));
+      std::vector<std::string> vals;
+      for (int r = out.first; r < out.first + out.count; ++r) {
+        if (winrpa::g_abort_requested.load(std::memory_order_acquire)) {
+          out.error = "rpa_read_table() stopped by the kill-switch.";
+          return out;
+        }
+        if (!msaa.row_values(r, vals, out.single)) {
+          out.error = "The grid returned no row " + std::to_string(r + 1) + " of " + std::to_string(msaa.rows) +
+                      " through MSAA; the table was not read.";
+          return out;
+        }
+        for (auto& v : vals) out.cells.push_back(std::move(v));
+      }
+      out.ms_batch = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - t0).count());
+      out.ok = true;
+      return out;
+    }
+
     winrpa::ComPtr<IUIAutomationGridPattern> grid;
     HRESULT hr = el_raw->GetCurrentPatternAs(
         UIA_GridPatternId, IID_IUIAutomationGridPattern,
@@ -1979,6 +2156,7 @@ cpp11::writable::list cpp_uia_read_table(SEXP elem_xptr, int rows_from, int rows
       "single"_nm = res.single,
       "ms_getitem"_nm = res.ms_getitem,
       "ms_batch"_nm = res.ms_batch,
+      "via"_nm = res.via,
       "headers"_nm = r_headers,
       "cells"_nm = r_cells
   });
@@ -2057,8 +2235,20 @@ SEXP cpp_uia_grid_cell(SEXP elem_xptr, int row, int col) {
     std::string error;
     IUIAutomationElement* cell = nullptr;
   };
-  auto res = winrpa::MtaComWorker::instance().submit([el_raw, row, col](IUIAutomation*) -> CellRes {
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, row, col](IUIAutomation* uia) -> CellRes {
     CellRes out;
+    winrpa::MsaaGrid msaa;
+    if (msaa.open(el_raw)) {
+      // GetItem would end the application: see MsaaGrid.
+      out.ok = true;
+      winrpa::ComPtr<IAccessible> ac;
+      winrpa::ComPtr<IUIAutomationElement> found;
+      if (row >= 0 && col >= 0 && row < msaa.rows && col < msaa.cols && msaa.cell(row, col, ac) &&
+          SUCCEEDED(uia->ElementFromIAccessible(ac.get(), CHILDID_SELF, found.put())) && found) {
+        out.cell = found.detach();
+      }
+      return out;
+    }
     winrpa::ComPtr<IUIAutomationGridPattern> grid;
     HRESULT hr = el_raw->GetCurrentPatternAs(
         UIA_GridPatternId, IID_IUIAutomationGridPattern,
@@ -2170,6 +2360,58 @@ SEXP cpp_uia_element_at(double x, double y, std::string control_type) {
 #endif
 }
 
+// The element with the keyboard focus, normalised to the control view; NULL when no element has
+// it (the hit is the desktop, or the focus is moving between windows).
+[[cpp11::register]]
+SEXP cpp_uia_focused() {
+#ifdef _WIN32
+  struct FocusRes {
+    bool ok = false;
+    std::string error;
+    IUIAutomationElement* found = nullptr;
+  };
+  auto res = winrpa::MtaComWorker::instance().submit([](IUIAutomation* uia) -> FocusRes {
+    FocusRes out;
+    winrpa::ComPtr<IUIAutomationElement> hit;
+    HRESULT hr = uia->GetFocusedElement(hit.put());
+    if (hr == static_cast<HRESULT>(UIA_E_ELEMENTNOTAVAILABLE) || (SUCCEEDED(hr) && !hit)) {
+      out.ok = true;
+      return out;
+    }
+    if (FAILED(hr)) {
+      char buf[64];
+      std::snprintf(buf, sizeof(buf), "HRESULT 0x%08lX", static_cast<unsigned long>(hr));
+      out.error = std::string("UIA GetFocusedElement failed (") + buf + ").";
+      return out;
+    }
+    winrpa::ComPtr<IUIAutomationTreeWalker> walker;
+    winrpa::ComPtr<IUIAutomationElement> cur;
+    if (SUCCEEDED(uia->get_ControlViewWalker(walker.put())) && walker) {
+      walker->NormalizeElement(hit.get(), cur.put());
+    }
+    if (!cur) cur = std::move(hit);
+    winrpa::ComPtr<IUIAutomationElement> root;
+    BOOL is_root = FALSE;
+    if (SUCCEEDED(uia->GetRootElement(root.put())) && root) {
+      uia->CompareElements(cur.get(), root.get(), &is_root);
+    }
+    out.ok = true;
+    if (!is_root) out.found = cur.detach();
+    return out;
+  });
+  if (!res.ok) {
+    cpp11::stop("%s", res.error.c_str());
+  }
+  if (res.found == nullptr) {
+    return R_NilValue;
+  }
+  return winrpa::wrap_single_element(res.found);
+#else
+  winrpa::require_windows_or_stop("cpp_uia_focused()");
+  return R_NilValue;
+#endif
+}
+
 // Row and column counts and column headers of a GridPattern element, without reading cells.
 [[cpp11::register]]
 cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr) {
@@ -2184,6 +2426,14 @@ cpp11::writable::list cpp_uia_grid_info(SEXP elem_xptr) {
   };
   auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation* uia) -> InfoRes {
     InfoRes out;
+    winrpa::MsaaGrid msaa;
+    if (msaa.open(el_raw)) {
+      out.ok = true;
+      out.nrow = msaa.rows;
+      out.ncol = msaa.cols;
+      msaa.headers(out.headers);
+      return out;
+    }
     winrpa::ComPtr<IUIAutomationGridPattern> grid;
     HRESULT hr = el_raw->GetCurrentPatternAs(
         UIA_GridPatternId, IID_IUIAutomationGridPattern,

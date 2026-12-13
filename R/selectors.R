@@ -405,6 +405,27 @@ rpa_element_at <- function(x, y, control_type = NULL) {
   as_winrpa_element(cpp_uia_element_at(as.double(x), as.double(y), control_type %||% ""))
 }
 
+#' Get the Element with the Keyboard Focus
+#'
+#' `rpa_focused()` returns the element that the next keystroke goes to, in
+#' whichever window is in front. Use it to check where Tab went before typing,
+#' for example in a form that mixes two toolkits (a WPF window hosting Windows
+#' Forms controls, or the reverse), where each side keeps its own tab order.
+#'
+#' Focus moves a moment after the key that moves it, so wait for the element you
+#' expect with [rpa_wait_for()] rather than reading it once.
+#'
+#' @return A `winrpa_element`, or `NULL` when no element has the focus.
+#' @seealso [rpa_key_chord()], [rpa_element_at()]
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' el <- rpa_focused()
+#' if (!is.null(el)) rpa_element_info(el)$control_type
+rpa_focused <- function() {
+  rpa_session_check()
+  as_winrpa_element(cpp_uia_focused())
+}
+
 #' Inspect Cached Properties and Supported Patterns of a UI Element
 #'
 #' @param target A `winrpa_element` object.

@@ -221,6 +221,10 @@ scope contains the grid visits them:
   of a `StackOverflowException`, with or without the legacy switches. `GetItem` returned no cell
   even with 300 rows, or with the row headers shown. On .NET 10 the same calls are instant and safe:
   the new `rpa_grid_cell(grid, 9973, "Procedure no.")` returns the cell in under 0.01 s.
+- **Since task 9, winrpa reads these grids through MSAA instead** (fix 27 below). On the 4.8 build
+  `rpa_grid_cell(grid, 9973, "Procedure no.")` now returns the cell in 0.11 s and
+  `rpa_read_table()` reads all 10,000 rows in 26 s, and the app lives. The adapter below was
+  written before that and still leaves the 4.8 grid alone; its runs are unchanged.
 
 So the adapter ([R/winforms.R](R/winforms.R)) looks every home-view control up once after login,
 inside the panes that don't hold the grid, and keeps the elements. On the 4.8 builds it never
@@ -237,7 +241,7 @@ view (fix 12 below); every noscroll row went through that path.
 
 | | .NET 4.8 | 4.8 + legacy switches | .NET 10 |
 |---|---|---|---|
-| Grid cells (`GetItem`, scoped search, row walk) | app dies (StackOverflowException) | app dies | instant |
+| Grid cells (`GetItem`, scoped search, row walk) | app dies (StackOverflowException); `rpa_grid_cell()` and `rpa_read_table()` now go through MSAA | same | instant |
 | Cell ScrollItemPattern | (not reached) | (not reached) | none; LegacyIAccessible select works |
 | ToolStrip items | Buttons, no AutomationId; icon-only Home has no name | Home a Button; Report a MenuItem whose drop-down items are its children (no bounds until it opens) | as 4.8 |
 | DateTimePicker (`fromDate`) | ComboBox named "From date", Value only | same | ComboBox with no name; Invoke, Value, ExpandCollapse (expands to a `DropDown` window) |
@@ -778,6 +782,70 @@ is given: the same result, 264 of 264 label words.
 missing from the repository until now: an ignore rule meant for Delphi's `Win32/` output also
 matched `win32/` on Windows.
 
+### Mixed hosting: WinForms inside WPF, and WPF inside WinForms
+Task 9 puts one UI framework inside the other, where the two meet at a child window.
+- **WPF host** ([mixed/wpfhost/](mixed/wpfhost/HostedWorklist.cs)) is the WPF build with its
+  worklist replaced by a `WindowsFormsHost`. Inside it are a WinForms ComboBox (cardiologist), a
+  DateTimePicker (from date) and a 1,000-row DataGridView.
+- **WinForms host** ([mixed/formshost/](mixed/formshost/HostedWorklist.cs)) is the WinForms build
+  with its worklist replaced by an `ElementHost`. Inside it are a WPF ToggleButton that opens a WPF
+  `Popup` listing the cardiologists, and a virtualizing WPF DataGrid with all 10,000 rows.
+
+Each is built for .NET 10 and for .NET Framework 4.8. In both, the filters decide which rows the
+grid shows, and Search only reports the row: "Found at row 412 of 431. Select it, then Open."
+
+**What the runner does** ([R/mixed.R](R/mixed.R)). It crosses each seam by keyboard and checks every
+landing with the new `rpa_focused()`:
+- WPF host: procedure box, then Tab to Search, then Tab into the hosted ComboBox (WPF to WinForms)
+  and Tab to the date.
+- WinForms host: Tab from Search to the date, then Tab into the hosted filter (WinForms to WPF),
+  and after the choice Shift+Tab back out (WPF to WinForms).
+- It picks the cardiologist from the opened list.
+- In the WPF host it types the date part by part and opens the calendar drop-down every third
+  search.
+- It fetches the found row's cell with `rpa_grid_cell()`, checks it holds the procedure number,
+  scrolls it into view and clicks it. In the WPF host it then Tabs from the grid to Open (WinForms
+  to WPF) and presses Space.
+
+The app logs the filters it applied with every search. Across the four runs below all 432 searches
+were logged (108 each, one per click on Search) with the procedure's own cardiologist. Every from
+date fell on, or up to 40 days before, the procedure's date.
+
+**What the seam did and didn't do**
+- **Tab crossed cleanly every time**, both ways, on both runtimes: 207 crossings per WPF-host run
+  and 216 per WinForms-host run, with the focus where expected each time.
+- **The trees join up.** UIA shows the hosted controls under the host's pane, so each is found by
+  `max_depth = 1` steps from the window. The WPF popup and the WinForms calendar are separate
+  top-level windows, and items in the popup are still found from the main window.
+- **The hosted DataGridView is a WinForms grid with the same problems.** The 4.8 build died on
+  `GetItem` (StackOverflowException), and over UIA `rpa_read_table()` on the .NET 10 build had not
+  read 1,000 rows after 400 s. winrpa now reads WinForms grids through MSAA (fix 27): 1.6 s on
+  .NET 10 and 2.7 s on 4.8, with `rpa_grid_cell()` in 0.004 s and 0.1 s.
+- **The DateTimePicker accepts a ValuePattern write and ignores it.** `rpa_set_value()` returned
+  success and the date stayed at 2025-01-01 on both runtimes. winrpa now warns when a control's
+  value doesn't change (fix 28).
+- **Typing the date needs care.** The control keeps the part edited last selected, and Left and
+  Right wrap around. The first trial typed the second search's year into the day. The runner now
+  clicks the year before typing, then reads the date back.
+- **The WPF grid scrolls itself.** The cell `rpa_grid_cell()` returns from the WPF DataGrid is
+  already in view. Rows in the WinForms grid were scrolled in through MSAA `accSelect` (99 of 99).
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|
+| WPF host, .NET 10 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.5 / 7.1 | pass, < 3.0% |
+| WPF host, .NET 4.8 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.9 / 8.7 | pass, < 3.0% |
+| WinForms host, .NET 10 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.7 / 7.5 | pass, < 3.0% |
+| WinForms host, .NET 4.8 | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 5.8 / 7.5 | pass, < 3.0% |
+
+All runs used `9 --direct --fast --chaos 0.2 --seed 11`. The plain WinForms build (.NET 4.8) shares its source with the WinForms host, so it was run again for one round: 11 ok and 1 not found, no retries or mismatches.
+
+**Not tested: a per-monitor DPI mismatch.** This PC has one display at 100% scale, so a DPI-aware
+and a DPI-unaware build look the same. Testing it needs a second display or a change to the display
+scale.
+
+**Building them.** `mixed\build.cmd` needs the .NET 10 SDK and the .NET Framework 4.8 targeting
+pack. The WPF and WinForms sources are shared with the plain builds (`#if WFHOST`, `#if WPFHOST`).
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -808,6 +876,9 @@ matched `win32/` on Windows.
 | 23 | Headless Edge | With an update waiting, Edge starts a fresh copy of itself and the process winrpa launched exits, so `rpa_web_close()` ended the wrong one and the browser stayed. The connection was also dropped right after the request to close, which cancels it and can lose cookies. | The browser runs in a job object, so the copy is known. Close waits for the browser to quit, then ends what is left. |
 | 24 | Windows CI | After `rpa_web_switch_tab()`, a popup that took any time to load read as an empty, finished page. | The switch waits, within its timeout, for the tab's own page. |
 | 25 | Win32, 50,000 rows | UIA makes one element per row, so reading or searching a large list took from 8 s to over a minute, and painted rows have no text at all. | New `rpa_listview_info()`, `_read()`, `_find()`, `_select()` and `_rect()` ask the control by message. |
+| 26 | Mixed hosting | There was no way to ask which element has the keyboard focus, so a script could not check where Tab had gone. | New `rpa_focused()`. |
+| 27 | WinForms on .NET 4.8 | `GridPattern.GetItem`, and any search or walk over a DataGridView's rows, ended the app with a `StackOverflowException`. On .NET 10 the calls work, but reading 1,000 rows over UIA took more than 6 minutes. | `rpa_grid_cell()`, `rpa_grid_info()` and `rpa_read_table()` read WinForms grids through MSAA (`accChild` on the grid's window): rows, cells, headers, hidden rows and columns skipped, display order kept. The cell comes back as a UIA element, so it can be read, scrolled to and clicked. `rpa_read_table()` reports `attr(, "via")`. |
+| 28 | WinForms DateTimePicker | `rpa_set_value()` and `rpa_type(mode = "value")` returned success when the control ignored the value. | They read the value back and warn (`winrpa_value_unchanged`), naming neither value when `secret = TRUE`. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -882,5 +953,9 @@ Rscript stress/run_stress.R win32-50k-x86 9 --direct --fast --chaos 0.2 --seed 1
 Rscript stress/run_stress.R win32-50k-drawn 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R atl 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R axhost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpfhost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wpfhost-net48 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R formshost 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R formshost-net48 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
