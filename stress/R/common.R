@@ -31,6 +31,11 @@ cis_titles <- c(
   hta = paste("CardioSys", EM, "HTA"),
   flutter = paste("CardioSys", EM, "Flutter"),
   `flutter-noids` = paste("CardioSys", EM, "Flutter"),
+  wx = paste("CardioSys", EM, "wxPython"),
+  `wx-grid` = paste("CardioSys", EM, "wxPython"),
+  tk86 = paste("CardioSys", EM, "Tkinter"),
+  tk90 = paste("CardioSys", EM, "Tkinter"),
+  ctk = paste("CardioSys", EM, "CustomTkinter"),
   pyside = paste("CardioSys", EM, "PySide"),
   `pyside-nonames` = paste("CardioSys", EM, "PySide"),
   `pyside-qtdialog` = paste("CardioSys", EM, "PySide"),
@@ -76,7 +81,9 @@ cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
                    atl = "CardioSys ATL", axhost = "CardioSys AxHost",
                    wpfhost = "CardioSys WPF host", `wpfhost-net48` = "CardioSys WPF host net48",
                    formshost = "CardioSys WinForms host", `formshost-net48` = "CardioSys WinForms host net48",
-                   flutter = "CardioSys Flutter", `flutter-noids` = "CardioSys Flutter no ids")
+                   flutter = "CardioSys Flutter", `flutter-noids` = "CardioSys Flutter no ids",
+                   wx = "CardioSys wxPython", `wx-grid` = "CardioSys wxPython grid",
+                   tk86 = "CardioSys Tkinter 8.6", tk90 = "CardioSys Tkinter 9.0", ctk = "CardioSys CustomTkinter")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -96,7 +103,7 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
                      `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
-                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", app)
+                     `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", `wx-grid` = "wx", tk86 = , tk90 = "tk", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -144,11 +151,12 @@ cis_note_dialog <- function(ctx, kind, text, answer) {
 # Save As" replace prompt (#32770), plus Qt's own QMessageBox, which Qt draws itself (UIA class
 # "QMessageBox"; it is no #32770). Qt's file dialog asks "replace?" in a QMessageBox captioned
 # "Save report as", so that name is only skipped for #32770. The Save As dialog itself is
-# handled by cis_save_as().
+# handled by cis_save_as(). A sign-in window that is itself a dialog (wxPython's wx.Dialog is a
+# #32770) is the login form, not a prompt.
 cis_native_dialogs <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & ((w$class_name == "#32770" & w$name != "Save report as") |
+  w[w$pid == pid & ((w$class_name == "#32770" & !w$name %in% c("Save report as", cis_signin)) |
                       w$class_name == "QMessageBox"), , drop = FALSE]
 }
 
@@ -285,6 +293,11 @@ cis_step <- function(ctx, label, action, check, timeout = 10, retries = 2L) {
   attempt <- 0L
   run <- function() {
     attempt <<- attempt + 1L
+    # A retried step that then passes leaves no error in the run log: print why it was retried.
+    withCallingHandlers(attempt_once(), error = function(e)
+      message(sprintf("    %s %s, attempt %d: %s", ctx$proc, label, attempt, conditionMessage(e))))
+  }
+  attempt_once <- function() {
     answered <- cis_answer_all(ctx)
     # On a retry, the dialog just answered may have been all that held the last attempt up: the
     # app then finishes the step itself (opens Save As, say), and acting again would click

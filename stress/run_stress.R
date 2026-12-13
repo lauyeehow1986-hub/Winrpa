@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -19,7 +19,7 @@ suppressPackageStartupMessages(library(winrpa))
 
 file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
-for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R")) source(file.path(root, "R", f))
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R")) source(file.path(root, "R", f))
 
 args <- commandArgs(TRUE)
 opt <- function(name, default = NULL) {
@@ -73,8 +73,11 @@ exe_of <- function(app) switch(app,
   formshost = file.path(root, "mixed/formshost/bin/Release/net10.0-windows/CardioSysFormsHost.exe"),
   `formshost-net48` = file.path(root, "mixed/formshost/bin/Release/net48/CardioSysFormsHost.exe"),
   flutter = , `flutter-noids` = file.path(root, "flutter/build/windows/x64/runner/Release/cardiosys_flutter.exe"),
+  # Tkinter on Tk 8.6 and Tk 9.0: the same script under two installed Pythons.
+  tk86 = Sys.getenv("CIS_PYTHONW_TK86", file.path(Sys.getenv("LOCALAPPDATA"), "Programs/Python/Python312/pythonw.exe")),
+  tk90 = Sys.getenv("CIS_PYTHONW_TK90", "C:/Python314/pythonw.exe"),
   hta = file.path(Sys.getenv("SystemRoot", "C:/Windows"), "System32", "mshta.exe"),
-  dearpygui = , pyside = , `pyside-nonames` = , `pyside-qtdialog` = , `pyside-qml` = , `pyside-qml-window` = ,
+  dearpygui = , wx = , `wx-grid` = , ctk = , pyside = , `pyside-nonames` = , `pyside-qtdialog` = , `pyside-qml` = , `pyside-qml-window` = ,
   `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = , `pyside-web` = , `pyside-web-uia` =
     Sys.getenv("CIS_PYTHONW", file.path(Sys.getenv("USERPROFILE"), "winrpa-tools/pygui/Scripts/pythonw.exe")),
   delphi = Filter(file.exists, file.path(root, "pascal", c("Win32/Release", "Win32/Debug", "Win64/Release", "Win64/Debug", "."), "CardioSysDelphi.exe"))[1]
@@ -106,6 +109,8 @@ for (app in apps) {
                wpfhost = , `wpfhost-net48` = mixed_adapter(root, "wpf"),
                formshost = , `formshost-net48` = mixed_adapter(root, "forms"),
                flutter = flutter_adapter(), `flutter-noids` = flutter_adapter(ids = FALSE),
+               wx = wx_adapter(root), `wx-grid` = wx_adapter(root, grid = TRUE),
+               tk86 = , tk90 = tk_adapter(root), ctk = tk_adapter(root, ctk = TRUE),
                mshtml = , atl = mshtml_adapter(), hta = mshtml_adapter(hta = TRUE),
                pyside = , `pyside-qtdialog` = qt_adapter(), `pyside-nonames` = qt_adapter(ids = FALSE),
                `pyside-qml` = , `pyside-qml-window` = pyside_qml_adapter(),
@@ -126,6 +131,10 @@ for (app in apps) {
     } else if (direct) {
       a <- c(if (app == "hta") file.path(root, "mshtml", "page", "cardiosys.hta"),
              if (app == "dearpygui") file.path(root, "dearpygui", "cardiosys_dpg.py"),
+             if (app %in% c("wx", "wx-grid")) file.path(root, "wx", "cardiosys_wx.py"),
+             if (app == "wx-grid") "--grid",
+             if (app %in% c("tk86", "tk90")) file.path(root, "tk", "cardiosys_tk.py"),
+             if (app == "ctk") file.path(root, "tk", "cardiosys_ctk.py"),
              if (startsWith(app, "pyside")) pyside_args(root, app),
              if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
              if (app == "webview2") c("--cdp-port", "9234"),
