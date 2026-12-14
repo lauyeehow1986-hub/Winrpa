@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- UWP on modern .NET (not .NET Native): needs the UWP workload of Visual Studio 18 for the
+       XAML compiler, so it is built with VS's MSBuild.exe, not `dotnet build`. See ../README.md. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <UseUwpTools>true</UseUwpTools>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <!-- Carry the .NET runtime in the package: the app then does not depend on what is installed
+         under Program Files\dotnet, as a Store-style UWP app would not. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Copy the images next to AppxManifest.xml, so the output folder is a complete loose layout
+         for Add-AppxPackage -Register (Visual Studio would deploy from its recipe instead). -->
+    <Content Update="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The synthetic procedure list ships inside the package: an AppContainer app cannot read
+         stress/data from the repository. -->
+    <Content Include="..\..\data\procedures.csv" Link="data\procedures.csv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

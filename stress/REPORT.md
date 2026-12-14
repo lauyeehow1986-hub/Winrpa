@@ -1323,6 +1323,63 @@ This used `9 --direct --fast --chaos 0.2 --seed 11`.
   "Saved" line and the home view. Typing was repeated 13 and 8 times, each because Ctrl+C on the
   field came back empty; the second typing read back right every time, and no step was retried.
 
+### UWP on .NET 10: a frame from another process, a picker from a third, and suspension
+Task 17 is CardioSys as a UWP app (Windows.UI.Xaml) on .NET 10, not .NET Native. It runs in an
+AppContainer with no capabilities and is registered from its loose layout with
+`Add-AppxPackage -Register`. It has a NavigationView with Home and Record, the record in a Pivot,
+a MenuBar with Actions → Export PDF..., and a FileSavePicker for the PDF. The source is in
+[uwp/CardioSysUwp/](uwp/CardioSysUwp/CardioSys.cs), and [uwp/README.md](uwp/README.md) has the
+build and the register and remove commands.
+
+Three processes share each row ([R/uwp.R](R/uwp.R)):
+- **The window found by title is not the app's.** "CardioSys — UWP ‎- CardioSys" (the shell adds
+  a U+200E mark) is an `ApplicationFrameWindow` owned by ApplicationFrameHost.exe, which hosts
+  every UWP window on the desktop. The app's `Windows.UI.Core.CoreWindow` is a child of the
+  frame, so `rpa_windows()` does not list it. The adapter finds the frame by title, descends at
+  most two levels to the CoreWindow, and takes the pid from there. It checks that the pid is
+  CardioSysUwp.exe, because the runner kills `ctx$pid` at the end.
+- **Save As belongs to PickerHost.exe.** The FileSavePicker is a `#32770` "Save As" window of
+  PickerHost.exe. Its "already exists, replace it?" prompt belongs to the same process. The
+  adapter finds both by process image. The click guard needed no change: every window between
+  the hit point and the picker's root has the picker's pid, which is also the target's.
+- **Launched by AUMID.** `explorer.exe shell:AppsFolder\CardioSysUwp_ff0rvq9qncd02!App` starts it
+  with no command line, so the switches go to `options.txt` in the package's `LocalState` folder.
+  The event log is written there too, and the runner reads it from there
+  (`options(cis.events_file.uwp = ...)`).
+
+Where the rest of the UI lives:
+- **The MessageDialog is outside the frame.** The session warning is a top-level `Shell_Dialog`
+  window titled "CardioSys", in the app's own process. The frame's tree does not contain it. While
+  it is up, the CoreWindow reports `IsEnabled = FALSE`, and every find in the page times out. In
+  the first trial nothing answered it, and every row after the first failed. The adapter now looks
+  for a `Shell_Dialog` of the app's pid before looking in the page.
+- **ContentDialogs and flyouts are in different places.** "No match", "Record not filled" and
+  "Unsigned report" are drawn in a `Popup` inside the CoreWindow. The Actions flyout opens in a
+  `Xaml_WindowedPopupClass` "PopupHost" window under the frame, so Export PDF... is found from the
+  frame and not from the CoreWindow.
+- **Result rows have no name.** The ListView row is an unnamed ListItem, so the adapter clicks its
+  `CP-2026-0001` Text. That match must be exact: the page's hint text, "…e.g. CP-2026-0001.", also
+  contains the number.
+
+**Minimise and suspend, once a round.** The adapter minimises the frame on the first found row
+and waits for the app to log `suspend`. It then tries one UIA find into the page, restores the
+frame, and waits for `resume`. Windows suspended the app within 0.1 s of the minimise in all
+9 rounds, and it logged `resume` within 0.1 s of the restore. The find into the suspended app
+failed in 8 of 9 rounds, because the app's UI thread is frozen and its UIA provider cannot answer.
+It succeeded once, probably before the suspension had taken full effect.
+
+| Build | Launch | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start (app's own figure) | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| UWP, .NET 10, x64 | AUMID via `shell:AppsFolder` | 99 / 9 / 0 | 317 | 0 | 0 | 99 | 13.8 / 20.1 | 1.37 s (68 ms) | **S-pass**, < 3.0% |
+
+This used `9 --direct --fast --chaos 0.2 --seed 11`.
+- **Dialogs.** The run answered 104 session warnings (MessageDialog) and 117 ContentDialogs:
+  81 "Record not filled", 27 "Unsigned report" and 9 "No procedure found". The remaining 96 were
+  the picker's "already exists" prompts. The 8-row trial had written the first 8 PDFs, so those
+  8 rows met the prompt in every round, and the other 3 rows met it from round 2 on.
+- **Cold start** is from launch to the sign-in frame. The app's own figure is 68 ms from its
+  process start to its first page.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1391,6 +1448,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **A virtualised grid shows only what is on screen.** Excel has a cell in the UIA tree only while it is in view, and activating a sheet keeps its scroll. Bring a cell into view (the Name Box, `Goto`) before reading it, and read typed cell text after Enter: the Formula Bar has no ValuePattern.
 - **WinUI popups outlive their content.** After a minimise and restore, a WinUI 3 app can leave empty popup windows over its controls, and they take mouse clicks. Count a popup as open only when it holds the item you want, and press an element a popup covers through UIA.
 - **An embedded Chromium may give a robot nothing but pixels.** CefSharp's WPF control renders offscreen: UIA sees one Image, and `--force-renderer-accessibility` does not change that. Look for a DevTools port in the app's own process first, then for the page in UIA, and read a text field back only after it has lost focus, since the caret changes what OCR reads.
+- **A UWP app is three processes.** Match the ApplicationFrameWindow by title, take the pid from the CoreWindow inside it, look for the MessageDialog as a `Shell_Dialog` of the app's pid and for Save As in PickerHost.exe, and do not expect UIA answers from a minimised, suspended app.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1472,5 +1530,6 @@ Rscript stress/run_stress.R cefwpf-cdp 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R cefwpf-cdp-a11y 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R cefwpf 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R cefwpf-a11y 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uwp 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
