@@ -25,4 +25,5 @@ win32/build/
 atl/build/
 axhost/build/
 axhost/interop/
+winui/build/
 excel/CardioSys.xlsx
