@@ -1260,6 +1260,69 @@ This used `9 --direct --fast --chaos 0.2 --seed 11`.
 - **Ghosts.** A second after the report type was picked, an empty popup window was still shown in
   60 of 99 exports in the packaged build and in 19 of 99 in the unpackaged build.
 
+### CefSharp: WinForms and WPF, with and without a DevTools port
+Task 16 hosts the Electron renderer page in CefSharp 158 (Chromium 158) on .NET 10, once in the
+WinForms control and once in the WPF control ([cefsharp/](cefsharp/README.md)). The page is
+served from `https://cardiosys.app/` by a scheme handler and talks to the host through
+`CefSharp.PostMessage`. The host shows the session warning as a MessageBox, runs the native Save
+As, writes the PDF, and puts "Saved <file>" in its status bar. Two switches make four variants
+per host: `--cdp-port` sets `CefSettings.RemoteDebuggingPort` (left unset, as a vendor would ship
+it), and `--a11y` adds `--force-renderer-accessibility`.
+
+The adapter ([R/cefsharp.R](R/cefsharp.R)) is not told which variant it has. At sign-in it finds
+its way in, in this order:
+1. **A DevTools port in the app's own process.** It reads the pid's listening TCP ports from
+   `netstat -ano` and asks each for `/json/version`. If one answers, the page is driven over CDP
+   with the Electron adapter. Only the `-cdp` variants opened a port, and nothing else listened.
+2. **The page in UIA.** The sign-in box found by its DOM id `user`, under a RootWebArea. The
+   page is then driven with the WebView2 UIA adapter.
+3. **Pixels.** OCR, mouse clicks and unicode `SendInput`, built like the canvas adapter.
+
+What each host gives a robot without a port:
+- **WinForms** draws Chromium in a child window, and the page is in UIA with or without
+  `--force-renderer-accessibility` (29 elements under the window, 0 Image). Chromium turns its
+  accessibility tree on when a UIA client asks, so the switch changed nothing here.
+- **WPF** renders offscreen into a WPF bitmap. UIA sees 15 elements, the page being one Image,
+  with or without the switch: the switch builds Chromium's tree, but the WPF control does not
+  expose it. Without a port only OCR is left.
+
+What needed care:
+- **Bring the window forward before CDP clicks.** CDP signs in without the window in front, but
+  `rpa_web_click()` sends real mouse input at a screen point. In the first full run a maximised
+  IDE window was in front, and winrpa's covered-click check refused the first tab click in three
+  `-cdp` variants and stopped them (item 9 below, as designed). The adapter now focuses the app
+  window at sign-in.
+- **The caret changes what OCR reads.** The WPF field is read back after typing. With the caret
+  right after the text, OCR dropped the last digit ("CP-2026-001" for "CP-2026-0014"); with the
+  caret moved to the start, it read "CP" as "PP". The first full OCR runs failed 55 and 80 of 108
+  rows this way, every one stopped at the field with a screenshot and the OCR read beside it, and
+  0 log mismatches. The adapter now presses Tab after the clipboard readback, so the field is
+  read with no caret in it.
+- **Folded compares.** OCR read the MRN "M4785060" as "M478S060", so S→5 joins the folded form.
+- **The home check.** After a failed step the home view can be up with results in its table, so
+  its empty-table hint is missing. Home is now recognised by its "Procedure no." label.
+
+| Build | Port | `--force-renderer-accessibility` | Access path found | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| WinForms | 9237 | off | CDP + UIA | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 8.5 / 13.3 | **S-pass**, < 3.0% |
+| WinForms | 9237 | on | CDP + UIA | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 8.4 / 16.7 | **S-pass**, < 3.0% |
+| WinForms | none | off | UIA | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 9.8 / 15.9 | **S-pass**, < 3.0% |
+| WinForms | none | on | UIA | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 8.7 / 14.7 | **S-pass**, < 3.0% |
+| WPF | 9238 | off | CDP + UIA | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 7.4 / 11.2 | **S-pass**, < 3.0% |
+| WPF | 9238 | on | CDP + UIA | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 6.4 / 11.3 | **S-pass**, < 3.0% |
+| WPF | none | off | OCR + `SendInput` | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 36.0 / 47.0 | **F-pass** |
+| WPF | none | on | OCR + `SendInput` | 99 / 9 / 0 | 309 | 0 | 0 | 99 | 33.5 / 43.1 | **F-pass** |
+
+This used `9 --direct --fast --chaos 0.2 --seed 11`.
+- **Dialogs.** Each run answered 104 native session warnings, 88 native "already exists,
+  replace it?" prompts, and 117 in-page warnings: 81 "Record not filled", 27 "Unsigned report"
+  and 9 "No procedure found".
+- **OCR runs.** 5,565 and 5,555 OCR reads, p95 654 and 676 ms; p95 step 4.90 and 4.74 s
+  (n = 801 each); every label word read (3267 / 3267). Every step is read back as on the canvas:
+  the results row's number and MRN, the banner's number and procedure, a field only that tab shows, the
+  "Saved" line and the home view. Typing was repeated 13 and 8 times, each because Ctrl+C on the
+  field came back empty; the second typing read back right every time, and no step was retried.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1327,6 +1390,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **A canvas page has a DOM but no content.** CDP proves the page loaded, then OCR does the rest. Read small, grey or white-on-blue text from its own crop at scale 3, and compare values on a folded form (O/0, I/l/1, no spaces).
 - **A virtualised grid shows only what is on screen.** Excel has a cell in the UIA tree only while it is in view, and activating a sheet keeps its scroll. Bring a cell into view (the Name Box, `Goto`) before reading it, and read typed cell text after Enter: the Formula Bar has no ValuePattern.
 - **WinUI popups outlive their content.** After a minimise and restore, a WinUI 3 app can leave empty popup windows over its controls, and they take mouse clicks. Count a popup as open only when it holds the item you want, and press an element a popup covers through UIA.
+- **An embedded Chromium may give a robot nothing but pixels.** CefSharp's WPF control renders offscreen: UIA sees one Image, and `--force-renderer-accessibility` does not change that. Look for a DevTools port in the app's own process first, then for the page in UIA, and read a text field back only after it has lost focus, since the caret changes what OCR reads.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1400,5 +1464,13 @@ Rscript stress/run_stress.R excel-com 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R canvas 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R winui 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R winui-unpackaged 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefforms-cdp 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefforms-cdp-a11y 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefforms 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefforms-a11y 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefwpf-cdp 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefwpf-cdp-a11y 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefwpf 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R cefwpf-a11y 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

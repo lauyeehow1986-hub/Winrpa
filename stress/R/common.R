@@ -59,6 +59,14 @@ cis_titles <- c(
   formshost = paste("CardioSys", EM, "WinForms host"),
   `formshost-net48` = paste("CardioSys", EM, "WinForms host"),
   winui = paste("CardioSys", EM, "WinUI"), `winui-unpackaged` = paste("CardioSys", EM, "WinUI"),
+  `cefforms-cdp` = paste("CardioSys", EM, "CefSharp WinForms"),
+  `cefforms-cdp-a11y` = paste("CardioSys", EM, "CefSharp WinForms"),
+  cefforms = paste("CardioSys", EM, "CefSharp WinForms"),
+  `cefforms-a11y` = paste("CardioSys", EM, "CefSharp WinForms"),
+  `cefwpf-cdp` = paste("CardioSys", EM, "CefSharp WPF"),
+  `cefwpf-cdp-a11y` = paste("CardioSys", EM, "CefSharp WPF"),
+  cefwpf = paste("CardioSys", EM, "CefSharp WPF"),
+  `cefwpf-a11y` = paste("CardioSys", EM, "CefSharp WPF"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
@@ -90,7 +98,15 @@ cis_shortcuts <- c(electron = "CardioSys Electron", canvas = "CardioSys Canvas",
                    formshost = "CardioSys WinForms host", `formshost-net48` = "CardioSys WinForms host net48",
                    flutter = "CardioSys Flutter", `flutter-noids` = "CardioSys Flutter no ids",
                    wx = "CardioSys wxPython", `wx-grid` = "CardioSys wxPython grid",
-                   tk86 = "CardioSys Tkinter 8.6", tk90 = "CardioSys Tkinter 9.0", ctk = "CardioSys CustomTkinter")
+                   tk86 = "CardioSys Tkinter 8.6", tk90 = "CardioSys Tkinter 9.0", ctk = "CardioSys CustomTkinter",
+                   `cefforms-cdp` = "CardioSys CefSharp WinForms CDP",
+                   `cefforms-cdp-a11y` = "CardioSys CefSharp WinForms CDP a11y",
+                   cefforms = "CardioSys CefSharp WinForms",
+                   `cefforms-a11y` = "CardioSys CefSharp WinForms a11y",
+                   `cefwpf-cdp` = "CardioSys CefSharp WPF CDP",
+                   `cefwpf-cdp-a11y` = "CardioSys CefSharp WPF CDP a11y",
+                   cefwpf = "CardioSys CefSharp WPF",
+                   `cefwpf-a11y` = "CardioSys CefSharp WPF a11y")
 cis_password <- function() Sys.getenv("CIS_PASSWORD", "Test-1234") # synthetic test account
 
 secs <- function(t0) as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -111,7 +127,9 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
                      `win32-50k` = , `win32-50k-x86` = , `win32-50k-drawn` = "win32",
                      `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", `wx-grid` = "wx", tk86 = , tk90 = "tk",
-                     `tui-conhost` = , `tui-wt` = "tui", `console-conhost` = , `console-wt` = "console", `excel-ui` = , `excel-com` = "excel", `winui-unpackaged` = "winui", app)
+                     `tui-conhost` = , `tui-wt` = "tui", `console-conhost` = , `console-wt` = "console", `excel-ui` = , `excel-com` = "excel", `winui-unpackaged` = "winui",
+                     `cefforms-cdp` = , `cefforms-cdp-a11y` = , `cefforms-a11y` = "cefforms",
+                     `cefwpf-cdp` = , `cefwpf-cdp-a11y` = , `cefwpf-a11y` = "cefwpf", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
