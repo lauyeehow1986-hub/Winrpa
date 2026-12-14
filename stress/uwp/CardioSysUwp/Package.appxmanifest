@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- CardioSys UWP: a synthetic test target for winrpa, registered for the current user only
+     (Add-AppxPackage -Register on the loose layout; Remove-AppxPackage removes it). It is a real
+     UWP app: AppContainer, no runFullTrust, so it can write only to its own package folders and
+     to files the user picks. The event log and the runner's options file are in LocalState. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  IgnorableNamespaces="uap mp">
+
+  <Identity
+    Name="CardioSysUwp"
+    Publisher="CN=CardioSys Test"
+    Version="1.0.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="6f0f4c8e-2b1d-4a57-9d3e-0c6a1f6f5a17" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
+
+  <Properties>
+    <DisplayName>CardioSys</DisplayName>
+    <PublisherDisplayName>CardioSys Test</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate"/>
+  </Resources>
+
+  <Applications>
+    <Application Id="App"
+      Executable="$targetnametoken$.exe"
+      EntryPoint="CardioSysUwp.App">
+      <uap:VisualElements
+        DisplayName="CardioSys"
+        Description="CardioSys UWP (synthetic test target)"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+</Package>

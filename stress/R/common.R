@@ -59,6 +59,7 @@ cis_titles <- c(
   formshost = paste("CardioSys", EM, "WinForms host"),
   `formshost-net48` = paste("CardioSys", EM, "WinForms host"),
   winui = paste("CardioSys", EM, "WinUI"), `winui-unpackaged` = paste("CardioSys", EM, "WinUI"),
+  uwp = paste("CardioSys", EM, "UWP"),
   `cefforms-cdp` = paste("CardioSys", EM, "CefSharp WinForms"),
   `cefforms-cdp-a11y` = paste("CardioSys", EM, "CefSharp WinForms"),
   cefforms = paste("CardioSys", EM, "CefSharp WinForms"),
@@ -537,7 +538,9 @@ cis_do_one <- function(ctx, ad, proc_no) {
 # ---- event-log cross-check -----------------------------------------------------------------
 
 cis_events <- function(kind, since) {
-  f <- file.path(Sys.getenv("TEMP"), "cardiosys", paste0(kind, "-events.jsonl"))
+  # A packaged app logs inside its own package folder; its adapter says where (UWP: LocalState).
+  f <- getOption(paste0("cis.events_file.", kind),
+                 file.path(Sys.getenv("TEMP"), "cardiosys", paste0(kind, "-events.jsonl")))
   if (!file.exists(f)) return(data.frame())
   ln <- readLines(f, warn = FALSE, encoding = "UTF-8")
   get <- function(key) {
