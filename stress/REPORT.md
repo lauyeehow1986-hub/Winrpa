@@ -1198,6 +1198,68 @@ This used `9 --direct --fast --chaos 0.2 --seed 11`.
 - **Slow.** Rows take about 29 s, against 11 s for CustomTkinter. Each field is typed, copied
   back and read again, and each blue button costs an extra OCR pass.
 
+### WinUI 3: packaged by AUMID and unpackaged, driven by UIA
+Task 15 is CardioSys in WinUI 3 (Windows App SDK 2.7.2, .NET 10), started from
+`dotnet new winui-navview`. It has a NavigationView with Home and Reports, the record in a TabView,
+a MenuBar with Actions → Export PDF..., and the in-app warnings as ContentDialogs. The source is in
+[winui/CardioSysWinUI/](winui/CardioSysWinUI/CardioSys.cs), and [winui/README.md](winui/README.md)
+has the build. One source makes two builds:
+- **Packaged.** Registered from its loose layout (`dotnet run`, Developer Mode on) and started
+  through `shell:AppsFolder\CardioSysWinUI_ff0rvq9qncd02!App`. There is no exe to start and no
+  child process to keep: explorer hands the AUMID to the app model. The adapter takes the pid from
+  the sign-in window. An app started this way gets no command line, so it reads its switches
+  (chaos, seed, log path) from `%TEMP%\cardiosys\winui-options.txt`.
+- **Unpackaged.** The same project published self-contained (`WindowsPackageType=None`,
+  `WindowsAppSDKSelfContained=true`) and started as a plain exe with a command line.
+
+What WinUI puts in the robot's way ([R/winui.R](R/winui.R)):
+- **Popups are windows of their own.** The Report type dropdown and the Actions flyout open in a
+  window of class `Microsoft.UI.Content.PopupWindowSiteBridge` ("Pop-upHost") with the app's pid.
+  EnumWindows lists it as a top-level window, but in UIA it sits under the main window, not under
+  the desktop. A search from the desktop root found none; a search two levels under the main
+  window found it.
+- **ContentDialogs are drawn in the main window.** "No procedure found", "Record not filled" and
+  "Unsigned report" have no window and no `#32770`. Each is a `Window` of class `Popup` three
+  levels under the main window. The dialog's title ("Unsigned report") also matches the prompt
+  patterns, so the adapter takes the longest matching text as the message. The session warning
+  and Save As stay native.
+- **Export by mouse.** Export PDF... calls GetSaveFileNameW on the UI thread, so a UIA Invoke on
+  the menu item doesn't return until Save As closes. It is clicked with the mouse.
+- **Tab tear-out, once a round.** The Haemodynamics tab is dragged out of the TabView into a
+  window of its own ("CardioSys — WinUI tab"), and closing that window puts the tab back. This
+  happened 9 of 9 times in each build, and matched the app's log. Entering a tab can raise the
+  chaos session warning about 0.7 s later, which in the first full run landed mid-drag and
+  swallowed it: one retried step a round. The tab is now selected in a step of its own before the
+  drag.
+- **Minimise and restore with the dropdown open, once a round.** The dropdown came back with the
+  window and took the click every time. No popup stayed shown while the window was minimised.
+
+**Ghost popups (a WinUI bug).** After a minimise and restore, WinUI shows the app's popup windows
+again, empty, over the combo box (613,475–913,618 on this screen). They stay until the app exits.
+Neither Esc nor a click elsewhere hides them, opening the dropdown makes a new popup window beside
+them, and a plain minimise and restore added one more. They take mouse clicks: in round 4 of an
+earlier run a ContentDialog's Yes button lay under one, and the run stopped there. A probe on the
+same window confirmed it: a mouse click on Yes did nothing, and UIA Invoke on the same button
+worked. Before each mouse click the adapter now checks whether one of the app's popup windows
+covers the target's centre. If one does, it presses the target through UIA (Invoke, Expand or
+Select) and counts it. A popup counts as open only when it holds the item being looked for.
+
+| Build | Launch | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start (app's own figure) | Clicks pressed through UIA past a ghost | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| WinUI 3, packaged | AUMID via `shell:AppsFolder` | 99 / 9 / 0 | 325 | 0 | 0 | 99 | 18.0 / 33.9 | 2.88 s (1531 ms) | 121 | **S-pass**, < 3.0% |
+| WinUI 3, unpackaged | self-contained exe | 99 / 9 / 0 | 314 | 0 | 0 | 99 | 17.6 / 33.7 | 1.49 s (1200 ms) | 31 | **S-pass**, < 3.0% |
+
+This used `9 --direct --fast --chaos 0.2 --seed 11`.
+- **Cold start** is from launch to the sign-in window; the app's own figure is from its process
+  start to its first window. One start per build. The packaged start spends about 1.35 s in
+  explorer and the app model before the process exists; the exe spends about 0.3 s.
+- **Dialogs.** Each build answered 109 native session warnings and 117 ContentDialogs: 81 "Record
+  not filled", 27 "Unsigned report" and 9 "No procedure found". The rest are native "already
+  exists, replace it?" prompts: 99 for the packaged build, and 88 for the unpackaged one, whose
+  first round wrote new files.
+- **Ghosts.** A second after the report type was picked, an empty popup window was still shown in
+  60 of 99 exports in the packaged build and in 19 of 99 in the unpackaged build.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1264,6 +1326,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
   with the one typed.
 - **A canvas page has a DOM but no content.** CDP proves the page loaded, then OCR does the rest. Read small, grey or white-on-blue text from its own crop at scale 3, and compare values on a folded form (O/0, I/l/1, no spaces).
 - **A virtualised grid shows only what is on screen.** Excel has a cell in the UIA tree only while it is in view, and activating a sheet keeps its scroll. Bring a cell into view (the Name Box, `Goto`) before reading it, and read typed cell text after Enter: the Formula Bar has no ValuePattern.
+- **WinUI popups outlive their content.** After a minimise and restore, a WinUI 3 app can leave empty popup windows over its controls, and they take mouse clicks. Count a popup as open only when it holds the item you want, and press an element a popup covers through UIA.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1335,5 +1398,7 @@ Rscript stress/run_stress.R console-wt 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R excel-ui 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R excel-com 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R canvas 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R winui 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R winui-unpackaged 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

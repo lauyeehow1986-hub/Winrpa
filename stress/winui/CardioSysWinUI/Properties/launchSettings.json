@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "CardioSysWinUI (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "CardioSysWinUI (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
