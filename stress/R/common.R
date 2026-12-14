@@ -7,6 +7,7 @@
 EM <- "—"
 cis_titles <- c(
   electron = paste("CardioSys", EM, "Electron"),
+  canvas = paste("CardioSys", EM, "Canvas"),
   win32 = paste("CardioSys", EM, "Win32"),
   pascal = paste("CardioSys", EM, "Pascal"),
   delphi = paste("CardioSys", EM, "Pascal"),
@@ -62,7 +63,7 @@ cis_titles <- c(
 cis_signin <- paste("CardioSys", EM, "Sign in")
 # File dialogs the runner fills in: the apps' Save As, and Excel's Publish as PDF or XPS.
 cis_save_titles <- c("Save report as", "Publish as PDF or XPS")
-cis_shortcuts <- c(electron = "CardioSys Electron", win32 = "CardioSys Win32",
+cis_shortcuts <- c(electron = "CardioSys Electron", canvas = "CardioSys Canvas", win32 = "CardioSys Win32",
                    pascal = "CardioSys Pascal", delphi = "CardioSys Delphi",
                    wpf = "CardioSys WPF", webview2 = "CardioSys WebView2",
                    `webview2-uia` = "CardioSys WebView2 no CDP",
@@ -300,8 +301,11 @@ cis_step <- function(ctx, label, action, check, timeout = 10, retries = 2L) {
   run <- function() {
     attempt <<- attempt + 1L
     # A retried step that then passes leaves no error in the run log: print why it was retried.
-    withCallingHandlers(attempt_once(), error = function(e)
-      message(sprintf("    %s %s, attempt %d: %s", ctx$proc, label, attempt, conditionMessage(e))))
+    withCallingHandlers(attempt_once(), error = function(e) {
+      message(sprintf("    %s %s, attempt %d: %s", ctx$proc, label, attempt, conditionMessage(e)))
+      # An adapter that reads the screen leaves what OCR read with each failed attempt (F-pass).
+      if (!is.null(ctx$on_fail)) try(ctx$on_fail(ctx, sprintf("%s attempt %d", label, attempt)), silent = TRUE)
+    })
   }
   attempt_once <- function() {
     answered <- cis_answer_all(ctx)
