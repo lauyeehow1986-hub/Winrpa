@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -19,7 +19,7 @@ suppressPackageStartupMessages(library(winrpa))
 
 file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
-for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "canvas.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R", "tui.R", "excel.R", "winui.R")) source(file.path(root, "R", f))
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "canvas.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R", "tui.R", "excel.R", "winui.R", "cefsharp.R")) source(file.path(root, "R", f))
 
 args <- commandArgs(TRUE)
 opt <- function(name, default = NULL) {
@@ -73,6 +73,8 @@ exe_of <- function(app) switch(app,
   formshost = file.path(root, "mixed/formshost/bin/Release/net10.0-windows/CardioSysFormsHost.exe"),
   `formshost-net48` = file.path(root, "mixed/formshost/bin/Release/net48/CardioSysFormsHost.exe"),
   `winui-unpackaged` = file.path(root, "winui/build/unpackaged/CardioSysWinUI.exe"),
+  cefforms = , `cefforms-a11y` = , `cefforms-cdp` = , `cefforms-cdp-a11y` = file.path(root, "cefsharp/forms/bin/Release/net10.0-windows/CardioSysCefForms.exe"),
+  cefwpf = , `cefwpf-a11y` = , `cefwpf-cdp` = , `cefwpf-cdp-a11y` = file.path(root, "cefsharp/wpf/bin/Release/net10.0-windows/CardioSysCefWpf.exe"),
   flutter = , `flutter-noids` = file.path(root, "flutter/build/windows/x64/runner/Release/cardiosys_flutter.exe"),
   # Tkinter on Tk 8.6 and Tk 9.0: the same script under two installed Pythons.
   tk86 = Sys.getenv("CIS_PYTHONW_TK86", file.path(Sys.getenv("LOCALAPPDATA"), "Programs/Python/Python312/pythonw.exe")),
@@ -117,6 +119,8 @@ for (app in apps) {
                `console-conhost` = tui_adapter(root, "console", "conhost"), `console-wt` = tui_adapter(root, "console", "wt"),
                `excel-ui` = excel_adapter(root, "ui"), `excel-com` = excel_adapter(root, "com"),
                winui = winui_adapter(root), `winui-unpackaged` = winui_adapter(root, packaged = FALSE),
+               cefforms = , `cefforms-a11y` = , `cefforms-cdp` = , `cefforms-cdp-a11y` = cef_adapter(root, "forms"),
+               cefwpf = , `cefwpf-a11y` = , `cefwpf-cdp` = , `cefwpf-cdp-a11y` = cef_adapter(root, "wpf"),
                mshtml = , atl = mshtml_adapter(), hta = mshtml_adapter(hta = TRUE),
                pyside = , `pyside-qtdialog` = qt_adapter(), `pyside-nonames` = qt_adapter(ids = FALSE),
                `pyside-qml` = , `pyside-qml-window` = pyside_qml_adapter(),
@@ -145,6 +149,9 @@ for (app in apps) {
              if (app == "electron") c(file.path(root, "electron"), "--remote-debugging-port=9233"),
              if (app == "canvas") c(file.path(root, "electron"), "--canvas", "--remote-debugging-port=9236"),
              if (app == "webview2") c("--cdp-port", "9234"),
+             if (app %in% c("cefforms-cdp", "cefforms-cdp-a11y")) c("--cdp-port", "9237"),
+             if (app %in% c("cefwpf-cdp", "cefwpf-cdp-a11y")) c("--cdp-port", "9238"),
+             if (startsWith(app, "cef") && endsWith(app, "-a11y")) "--a11y",
              if (app == "qt-qtdialog") "--qt-dialog",
              if (app == "winforms-noscroll") "--no-scroll",
              if (app %in% c("swing", "swing-jab-off")) "--no-jab",

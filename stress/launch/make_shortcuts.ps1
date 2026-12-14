@@ -75,6 +75,14 @@ $apps = @(
   @{ Name = 'CardioSys PySide QML bare'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qml.py`"", '--bare', '--no-a11y', '--no-names') + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys PySide Web'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtweb.py`"", '--cdp-port', "$($Port + 2)") + $common; Dir = "$root\pyside" },
   @{ Name = 'CardioSys PySide Web no CDP'; Exe = $PythonW; Args = @("`"$root\pyside\cardiosys_qtweb.py`"") + $common; Dir = "$root\pyside" },
+  @{ Name = 'CardioSys CefSharp WinForms CDP'; Exe = "$root\cefsharp\forms\bin\Release\net10.0-windows\CardioSysCefForms.exe"; Args = @('--cdp-port', "$($Port + 4)") + $common; Dir = "$root\cefsharp\forms" },
+  @{ Name = 'CardioSys CefSharp WinForms CDP a11y'; Exe = "$root\cefsharp\forms\bin\Release\net10.0-windows\CardioSysCefForms.exe"; Args = @('--cdp-port', "$($Port + 4)") + @('--a11y') + $common; Dir = "$root\cefsharp\forms" },
+  @{ Name = 'CardioSys CefSharp WinForms'; Exe = "$root\cefsharp\forms\bin\Release\net10.0-windows\CardioSysCefForms.exe"; Args = $common; Dir = "$root\cefsharp\forms" },
+  @{ Name = 'CardioSys CefSharp WinForms a11y'; Exe = "$root\cefsharp\forms\bin\Release\net10.0-windows\CardioSysCefForms.exe"; Args = @('--a11y') + $common; Dir = "$root\cefsharp\forms" },
+  @{ Name = 'CardioSys CefSharp WPF CDP'; Exe = "$root\cefsharp\wpf\bin\Release\net10.0-windows\CardioSysCefWpf.exe"; Args = @('--cdp-port', "$($Port + 5)") + $common; Dir = "$root\cefsharp\wpf" },
+  @{ Name = 'CardioSys CefSharp WPF CDP a11y'; Exe = "$root\cefsharp\wpf\bin\Release\net10.0-windows\CardioSysCefWpf.exe"; Args = @('--cdp-port', "$($Port + 5)") + @('--a11y') + $common; Dir = "$root\cefsharp\wpf" },
+  @{ Name = 'CardioSys CefSharp WPF'; Exe = "$root\cefsharp\wpf\bin\Release\net10.0-windows\CardioSysCefWpf.exe"; Args = $common; Dir = "$root\cefsharp\wpf" },
+  @{ Name = 'CardioSys CefSharp WPF a11y'; Exe = "$root\cefsharp\wpf\bin\Release\net10.0-windows\CardioSysCefWpf.exe"; Args = @('--a11y') + $common; Dir = "$root\cefsharp\wpf" },
   @{ Name = 'CardioSys HTA'; Exe = "$env:SystemRoot\System32\mshta.exe"; Args = @("`"$root\mshtml\page\cardiosys.hta`"") + $common; Dir = "$root\mshtml\page" }
 )
 
