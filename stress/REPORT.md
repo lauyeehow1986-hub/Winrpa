@@ -1134,6 +1134,70 @@ data.
 - **Not run.** The VBA UserForm variant needs "Trust access to the VBA project object model",
   which was left off.
 
+### HTML canvas: the DOM is there, the content is not
+Task 14 is CardioSys drawn on one `<canvas>`, in the same Electron build as before: `--canvas`
+loads [electron/canvas/](electron/canvas/canvas.js) instead of the DOM renderer. Every view is
+drawn with the 2D context: sign-in, home, the record and its tabs, the Reports table and the
+in-app warnings. Click targets are kept in a list of rectangles, and keys go to the focused field
+that the page draws. The workflow, data, chaos and event log are the same as the Electron build;
+the log goes to `canvas-events.jsonl`. The session warning and Save As stay native.
+
+This separates "DOM present, content absent" from what a remote desktop adds. The page's pixels
+are local and lossless, so nothing here comes from compression, scaling or latency. What remains
+is a robot that can see the page load but can't read it.
+- **CDP, for the page load only.** The adapter ([R/canvas.R](R/canvas.R)) connects once at sign-in.
+  It waits for `readyState` and a sized canvas, then checks that the DOM holds no content, and
+  closes the session:
+  `{"elements":2,"tags":"CANVAS SCRIPT","text":0,"inputs":0,"canvas":"1164x741"}`.
+  UIA has nothing either: only Chrome's panes (`Chrome_WidgetWin_1`, `Intermediate D3D Window`).
+- **After that, OCR, mouse clicks and unicode `SendInput`.**
+  - Fields are found from their labels.
+  - The canvas takes `keypress` events, so unicode typing works.
+  - Each warning is read by OCR of its box and answered by clicking the button's word.
+
+**Every typed value is read back twice.**
+1. **By clipboard.** Ctrl+A, Ctrl+C on the field. The page copies a field as an `<input>`
+   would, but never the password.
+2. **By OCR of the field on its own, at scale 3.** Whole-window OCR did not read the home
+   field's text at all.
+
+A mismatch types once more. That happened twice in 108 rows: the clipboard came back empty both
+times, and the second typing read back right.
+
+What needed care:
+- **White on blue.** Whole-window OCR at scale 2 missed "Search", "Log in" and the warnings'
+  primary buttons. Each blue button's strip is read on its own at scale 3.
+- **A monospaced field with a caret next to the text.** The first build drew fields in Consolas,
+  with the caret touching the last character. OCR read "CP-2026-0031" as "cp-2026-0031" or
+  dropped it. Fields now use Segoe UI with a 1 px caret 5 px clear of the text.
+- **OCR confusions.** "cardio1" reads as "cardiol", "Iyer" as "lyer", and "M1109993" as
+  "MI 109993". Values are compared on a folded form: no spaces, upper case, O→0, and I/L/|/!→1.
+  - In the first trial, Open looked for the row by the patient's exact name. It failed on
+    "Lina Iyer", and the run went on to fail Home. The row is now found by its folded procedure
+    number, taking the lowest match on screen.
+  - Home does nothing if the home view is already up.
+- **Grey status text.** "Saved CP-2026-0017_cath_report.pdf" is small and grey. Whole-window OCR
+  read "Saved" without the file name, so the first trial failed one row with the PDF on disk: a
+  log mismatch, caught. The line is now read on its own at scale 3. It must hold "Saved" and the
+  record's number.
+- **Evidence on failure.** Each failed attempt leaves a screenshot and the OCR read beside it
+  (`steps/<proc>_<step>_attempt_<n>_ocr.txt`). This uses a new `ctx$on_fail` hook in `cis_step()`.
+
+| Build | Access path | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Electron, canvas only | CDP at load, then OCR + `SendInput` | 99 / 9 / 0 | 331 | 0 | 0 | 99 | 28.6 / 39.2 | 3.98 s (n = 801) | 3267 / 3267 | **F-pass** |
+
+This used `9 --direct --fast --chaos 0.2 --seed 11`.
+- **Reads.** 5,400 OCR reads, p95 406 ms.
+- **Every step read back against the record.** Search must show the row's procedure number and
+  MRN. Open must show the patient's name. Haemodynamics must show LVEF and cardiac output, and
+  Medications the first drug. Save must show its "Saved" line, and Home the empty table.
+- **Dialogs.** 115 native session warnings, 99 native "already exists, replace it?" prompts,
+  and 117 in-canvas warnings: 81 "Record not filled", 27 "Unsigned report" and 9 "No procedure
+  found".
+- **Slow.** Rows take about 29 s, against 11 s for CustomTkinter. Each field is typed, copied
+  back and read again, and each blue button costs an extra OCR pass.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1198,6 +1262,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
   only the end of a long path, and `\Users\...` with a lost `C:` still saves to the right file.
   The terminal runner reads back both ends of the field and compares the path the app logged
   with the one typed.
+- **A canvas page has a DOM but no content.** CDP proves the page loaded, then OCR does the rest. Read small, grey or white-on-blue text from its own crop at scale 3, and compare values on a folded form (O/0, I/l/1, no spaces).
 - **A virtualised grid shows only what is on screen.** Excel has a cell in the UIA tree only while it is in view, and activating a sheet keeps its scroll. Bring a cell into view (the Name Box, `Goto`) before reading it, and read typed cell text after Enter: the Formula Bar has no ValuePattern.
 
 ### Environment traps (not winrpa bugs)
@@ -1269,5 +1334,6 @@ Rscript stress/run_stress.R console-conhost 9 --direct --fast --chaos 0.2 --seed
 Rscript stress/run_stress.R console-wt 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R excel-ui 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R excel-com 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R canvas 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

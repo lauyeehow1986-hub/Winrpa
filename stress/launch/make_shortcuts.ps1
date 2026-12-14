@@ -25,6 +25,8 @@ $delphi = @('Win32\Release', 'Win32\Debug', 'Win64\Release', 'Win64\Debug', '.')
 $apps = @(
   @{ Name = 'CardioSys Electron'; Exe = "$root\electron\node_modules\electron\dist\electron.exe"
      Args = @("`"$root\electron`"", "--remote-debugging-port=$Port") + $common; Dir = "$root\electron" },
+  @{ Name = 'CardioSys Canvas'; Exe = "$root\electron\node_modules\electron\dist\electron.exe"
+     Args = @("`"$root\electron`"", '--canvas', '--remote-debugging-port=9236') + $common; Dir = "$root\electron" },
   @{ Name = 'CardioSys Win32'; Exe = "$root\win32\cardiosys-win32.exe"; Args = $common; Dir = "$root\win32" },
   @{ Name = 'CardioSys Win32 50k'; Exe = "$root\win32\build\cardiosys-win32-x64.exe"; Args = @('--rows', '50000') + $common; Dir = "$root\win32" },
   @{ Name = 'CardioSys Win32 50k x86'; Exe = "$root\win32\build\cardiosys-win32-x86.exe"; Args = @('--rows', '50000') + $common; Dir = "$root\win32" },

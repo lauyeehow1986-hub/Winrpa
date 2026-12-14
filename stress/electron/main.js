@@ -27,7 +27,10 @@ const opts = {
   seed: parseInt(argValue('--seed', String(Date.now() % 2147483647)), 10),
   data: argValue('--data', findData()),
   fast: process.argv.includes('--fast'),
+  // --canvas: the same app drawn on one HTML <canvas> (canvas/), with its own event log.
+  canvas: process.argv.includes('--canvas'),
 };
+const kind = opts.canvas ? 'canvas' : 'electron';
 
 // mulberry32: small seeded PRNG so a run can be replayed with --seed.
 let rngState = opts.seed >>> 0;
@@ -53,9 +56,9 @@ const procedures = opts.data ? loadProcedures(opts.data) : [];
 
 const logDir = path.join(os.tmpdir(), 'cardiosys');
 fs.mkdirSync(logDir, { recursive: true });
-const logFile = path.join(logDir, 'electron-events.jsonl');
+const logFile = path.join(logDir, kind + '-events.jsonl');
 function logEvent(event, extra) {
-  const rec = Object.assign({ ts: new Date().toISOString(), app: 'electron', event }, extra || {});
+  const rec = Object.assign({ ts: new Date().toISOString(), app: kind, event }, extra || {});
   fs.appendFileSync(logFile, JSON.stringify(rec) + '\n');
 }
 
@@ -136,6 +139,6 @@ app.whenReady().then(() => {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.setMenuBarVisibility(false);
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.loadFile(path.join(__dirname, opts.canvas ? 'canvas' : 'renderer', 'index.html'));
 });
 app.on('window-all-closed', () => app.quit());
