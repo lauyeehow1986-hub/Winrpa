@@ -1380,6 +1380,77 @@ This used `9 --direct --fast --chaos 0.2 --seed 11`.
 - **Cold start** is from launch to the sign-in frame. The app's own figure is 68 ms from its
   process start to its first page.
 
+### Avalonia and Uno: Skia-drawn windows, one HWND each, peers only for what is on screen
+Task 18 is CardioSys in two .NET 10 toolkits that draw every control themselves with Skia:
+**Avalonia 12.2** (from the `avalonia.mvvm` template) and **Uno Platform 7.0** (from the
+`unoapp` template), with Uno built twice: its **Skia desktop head** and its **WinAppSDK head**
+(real WinUI 3 underneath). Each build takes the same switches: `--no-ids` drops every
+AutomationId, `--rows 20000` puts the procedures in a 20,000-row virtualised list, and `--ecg`
+adds a drawn ECG strip with no automation peer that must be clicked before Export is allowed.
+The sources are in [avalonia/](avalonia/CardioSys.cs) and [uno/](uno/CardioSys.Uno/CardioSys.cs);
+each README has the template command, the build and the run lines.
+
+What the robot meets ([R/avalonia.R](R/avalonia.R), [R/uno.R](R/uno.R)):
+- **One HWND per window, everything else is a peer.** Avalonia's main window is class
+  `MainWindow`; its message boxes are separate Avalonia windows of class `Window` named
+  "CardioSys", not `#32770`, so the native dialog handler skips them and the adapter answers
+  them. Uno Skia puts the whole app in one `UnoPlatformRegularWindow`: its ContentDialogs are a
+  `Popup` drawn inside that window, as on the WinAppSDK head.
+- **"Record not filled" is drawn in the page.** On Avalonia it is an overlay in the main
+  window; on Uno it is a ContentDialog. Both are found by their text and answered with a mouse
+  click on the button.
+- **Rows are not selectable through UIA.** Avalonia's DataGrid rows have no Grid, SelectionItem
+  or ItemContainer pattern, so a row is selected only by a real click on one of its cells.
+- **Without AutomationIds** everything is found by name, control type and place: Home is the
+  leftmost unnamed toolbar button, the status is the lowest Text, and the results are the only
+  DataGrid (Avalonia) or List (Uno).
+- **The ECG strip has no peer at all.** It is clicked by position, between its label above and
+  the "Documents" heading below.
+
+**The 20,000-row list needs a different route on each toolkit.** Search reports "Found at row
+N"; only the 10 or so rows on screen have peers.
+- *Uno WinAppSDK:* `rpa_find_item()` (ItemContainerPattern) finds the unrealised row and
+  scrolls it into view, as on WinUI 3.
+- *Avalonia:* there is no pattern to reach the row, so the adapter scrolls with the mouse wheel.
+  Avalonia scrolls about 1.5 rows per notch however large the delta, so the adapter sends one
+  big delta toward the row and corrects from what is then on screen: 638 wheel events for the
+  99 rows, about 6 a row.
+- *Uno Skia:* `rpa_find_item()` returns nothing although the list offers ItemContainerPattern,
+  and one wheel event moves at most about a screenful (9 rows) whatever its delta; 100 events
+  sent together were ignored. Reaching row 7,342 by wheel took over 60 s and failed, and the
+  trial run was stopped by its timeout. The list has no scroll bar peer, and dragging where the
+  scroll bar is drawn moved the list unpredictably. Its ScrollPattern does work, but winrpa had
+  no call for it, so `rpa_scroll_percent()` was added (fixed-in-winrpa row 32). The adapter now
+  jumps to the row's percent and finds it among the realised rows: 4 rows took 4.9 s each with
+  no wheel events, and the 9-round run used 99 jumps and no wheel events.
+
+| Build | Variant | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Avalonia 12.2 | `avalonia` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.7 / 11.5 | 1.04 s | **S-pass**, < 3.0% |
+| Avalonia 12.2 | `avalonia-noids` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.6 / 10.8 | 1.62 s | **S-pass**, < 3.0% |
+| Avalonia 12.2 | `avalonia-20k` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 8.6 / 18.1 | 1.59 s | **S-pass**, < 3.0% |
+| Avalonia 12.2 | `avalonia-ecg` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.5 / 10.6 | 1.63 s | **S-pass**, < 3.0% |
+| Uno 7.0, Skia head | `uno-skia` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.6 / 10.3 | 2.81 s | **S-pass**, < 3.0% |
+| Uno 7.0, Skia head | `uno-skia-noids` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.7 / 14.9 | 1.54 s | **S-pass**, < 3.0% |
+| Uno 7.0, Skia head | `uno-skia-20k` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 6.0 / 10.6 | 1.48 s | **S-pass**, < 3.0% |
+| Uno 7.0, Skia head | `uno-skia-ecg` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.7 / 10.4 | 1.34 s | **S-pass**, < 3.0% |
+| Uno 7.0, WinAppSDK head | `uno-winappsdk` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 4.7 / 5.6 | 0.39 s | **S-pass**, < 3.0% |
+| Uno 7.0, WinAppSDK head | `uno-winappsdk-20k` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 5.8 / 10.7 | 0.69 s | **S-pass**, < 3.0% |
+
+This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
+- **Dialogs.** The seed makes every variant meet the same 313: 104 session warnings, 81
+  "Record not filled", 27 "Unsigned report", 9 "No procedure found" and 92 "already exists"
+  prompts in Save As (a native `#32770` on all three builds). On Avalonia the warnings are
+  Avalonia windows and "Record not filled" is an overlay; on Uno all of them are ContentDialogs.
+- **ECG strip.** It was clicked by position on all 99 found rows of each `-ecg` run; no export
+  was refused.
+- **Cold start** is from launch to the sign-in window.
+- **WinAppSDK runs, first attempt.** Both stopped at the first Log in click: the Claude desktop
+  app's window was in front of the sign-in window, and winrpa's click guard refused to click
+  through it ("covered by another window"). The Uno adapter now brings the sign-in window to the
+  front before logging in, as several other adapters already do, and both runs were repeated.
+  That line was added after the Skia runs, which did not need it.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1416,6 +1487,7 @@ This used `9 --direct --fast --chaos 0.2 --seed 11`.
 | 29 | Terminals | conhost and Windows Terminal show an app's screen only as text, and winrpa had no way to read it, so a terminal app could be driven blind only. | New `rpa_text_read()` reads the screen through UIA TextPattern: rows, text and screen rectangles, from conhost's single padded range or Windows Terminal's range per row. `rpa_text_find()` finds text by row and column, so a character cell maps to a click point. |
 | 30 | Terminals | A console window belongs to `conhost.exe` or `WindowsTerminal.exe`, so its pid does not name the app, and there was no way to find the app's own process. | New `rpa_processes()` lists processes with their parents (Toolhelp32), and `rpa_process_descendants()` walks the tree under a pid, with depth and a guard against pid reuse loops. |
 | 31 | Excel | Excel publishes cell formulas, table row counts and the like as custom UIA properties identified by GUID. They are not in the tree, and winrpa could not read them, so a far row of a filtered table, or a cell's formula, could only be checked through COM. | New `rpa_uia_property()` registers the GUID (`IUIAutomationRegistrar`) and reads the property as a string, integer or logical. `rpa_excel_property()` reads one of Excel's 27 by name, and `rpa_excel_properties` lists them. |
+| 32 | Uno Skia, 20,000 rows | A row thousands down could not be reached: the list's ItemContainerPattern finds nothing, one mouse-wheel event moves at most a screenful, and there is no scroll bar peer. The list's ScrollPattern works, but winrpa had no call for it. | New `rpa_scroll_percent(target, vertical, horizontal)` reads or sets the position through ScrollPattern, with the same timeout and pending warning as the other pattern actions. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1531,5 +1603,15 @@ Rscript stress/run_stress.R cefwpf-cdp-a11y 9 --direct --fast --chaos 0.2 --seed
 Rscript stress/run_stress.R cefwpf 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R cefwpf-a11y 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R uwp 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R avalonia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R avalonia-noids 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R avalonia-20k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R avalonia-ecg 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uno-skia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uno-skia-noids 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uno-skia-20k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uno-skia-ecg 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uno-winappsdk 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R uno-winappsdk-20k 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

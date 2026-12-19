@@ -473,6 +473,56 @@ rpa_scroll_into_view <- function(target, fallback = TRUE) {
   invisible(target)
 }
 
+#' Read or Set a Scroll Position
+#'
+#' Uses the element's UI Automation `ScrollPattern`, so it works on a
+#' background window and needs no mouse. With neither `vertical` nor
+#' `horizontal` it only reads the position.
+#'
+#' This is the way to reach a far row of a virtualizing list whose
+#' `ItemContainerPattern` cannot find unrealised items (Uno Platform's Skia
+#' renderer, for one) and whose mouse wheel scrolls at most a screenful per
+#' event: jump near the row by percent, then find it among the realised rows.
+#' The percent is of the scrollable range, so the row at the top of a list of
+#' `n` rows with `k` in view is about `percent / 100 * (n - k)`.
+#'
+#' @param target A `winrpa_element` that supports `ScrollPattern` (a list,
+#'   grid, tree or scroll viewer).
+#' @param vertical,horizontal Position in percent (0 to 100), or `NULL` to
+#'   leave that axis as it is.
+#'
+#' @return A list with `horizontal` and `vertical` (percent after the call, `NA`
+#'   on an axis that cannot scroll), `horizontal_view` and `vertical_view` (the
+#'   visible share in percent, as the application reports it), and
+#'   `horizontally_scrollable` and `vertically_scrollable`. When the
+#'   application does not answer within `getOption("winrpa.action_timeout", 2)`
+#'   seconds the call warns (class `"winrpa_action_pending"`) and every value is
+#'   `NA`.
+#' @export
+#' @examplesIf interactive() && .Platform$OS.type == "windows"
+#' w <- rpa_window("Explorer", regex = TRUE)
+#' lst <- rpa_find(w, control_type = "List")
+#' rpa_scroll_percent(lst, vertical = 50)
+rpa_scroll_percent <- function(target, vertical = NULL, horizontal = NULL) {
+  assert_element(target)
+  pct <- function(x, nm) {
+    if (is.null(x)) return(-1)
+    if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x > 100) {
+      rlang::abort(sprintf("'%s' must be NULL or a single number from 0 to 100.", nm))
+    }
+    as.numeric(x)
+  }
+  v <- pct(vertical, "vertical")
+  h <- pct(horizontal, "horizontal")
+  rpa_session_check()
+  r <- cpp_uia_scroll_percent(target$ptr, h, v, action_timeout_ms())
+  if (all(is.na(r))) warn_action_pending("rpa_scroll_percent()")
+  axis <- function(x) if (is.na(x) || x < 0) NA_real_ else x
+  list(horizontal = axis(r[1]), vertical = axis(r[2]),
+       horizontal_view = r[3], vertical_view = r[4],
+       horizontally_scrollable = isTRUE(r[5] == 1), vertically_scrollable = isTRUE(r[6] == 1))
+}
+
 #' Extract a UI Automation Grid or Table as a Data Frame
 #'
 #' Reads every row the grid reports through `GridPattern.RowCount`, not only the
