@@ -1649,6 +1649,48 @@ This used `javafx 9 --direct --fast --chaos 0.2 --seed 11`.
 - **Cold start** is from launch to the sign-in window; login took 2.5 s.
 - **Ids per prompt** are written to `stress/out/javafx/javafx_ids.csv`.
 
+### MFC Feature Pack: a ribbon without windows, a property grid without rows
+Task 23 is CardioSys in **Visual C++ and MFC** (MFC in a DLL, `/MD /D_AFXDLL`, built with VS 2026
+Community and its `VC.ATLMFC` component). It uses the Feature Pack controls of a 2010s MFC
+line-of-business app: a `CMFCRibbonBar` (Home, Export PDF, Print), a `CMFCRibbonStatusBar`,
+owner-draw `CMFCButton`s, `CMFCListCtrl` lists and a `CMFCPropertyGridCtrl` for each tab's
+fields. The source and build line are in [mfc/](mfc/README.md), and the adapter is
+[R/mfc.R](R/mfc.R).
+
+What the robot meets:
+- **Ribbon buttons have no window handles, but UIA still sees them.** MFC's ribbon answers MSAA
+  for its elements, so Home and Export PDF are UIA Buttons with names. Their enabled state
+  follows the app's `ON_UPDATE_COMMAND_UI` handlers: Home is off on the search page, and Export
+  PDF is on only on the Reports tab. The adapter waits for them to be enabled and clicks them
+  where UIA puts them.
+- **The property grid is one empty element.** `CMFCPropertyGridCtrl` is a List named
+  "PropertyList" with no children and no Value, Text or Grid pattern, so a tab's field names
+  and values are not in UIA. The status bar's text is not there either.
+- **So the record tabs are checked by OCR.** Every action goes through UIA. After each tab
+  change, OCR of the grid alone (not the banner above it, which also holds the patient's name)
+  must read the tab's group row and field names, and the patient's own values on Summary,
+  Haemodynamics and Medications.
+- **The owner-draw `CMFCButton`s are plain Buttons with names** to UIA, and the lists and tabs
+  are the usual SysListView32 and SysTabControl32. The message boxes, Save As and the PDF are
+  the Win32 build's shared code.
+- **Building it.** The draft source called `CEdit::CreateEx(exstyle, style, rect, parent, id)`,
+  which MFC does not have. Sunken edits are now `CWnd::CreateEx` on the `EDIT` class.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| MFC 14 (VS 2026), x64, MFC in a DLL | 99 / 9 / 0 | 317 | 0 | 0 | 99 | 3.6 / 4.1 | 0.66 s (n = 801) | 1971 / 2178 | **S-pass**, < 3.0%; grid read-back by OCR |
+
+This used `mfc 9 --direct --fast --chaos 0.2 --seed 11`.
+- **Dialogs.** 101 session warnings, 81 "Record not filled", 27 "Unsigned report", 9 "No
+  procedure found" and 99 "already exists" prompts in Save As (the 1-round trial had already
+  saved every report).
+- **Per step (median).** Search 0.16 s, open 0.33 s, a grid tab 0.19 to 0.20 s with its OCR
+  check, Reports 0.31 s, export 0.57 s, home 0.19 s. Login took 1.2 s.
+- **OCR.** 990 reads of the grid, p95 78 ms each.
+- **Label words.** Windows OCR reads the "LVEF" label as "WEF" (99 misses, as through Remote
+  Desktop) and "Medication 1" as "Medication I" (54). The values beside them were read and
+  checked every time.
+
 ### twinBASIC: a VB6 form, windowless Labels read by OCR
 Task 24 is CardioSys as a **VB6-style app built with twinBASIC** (BETA 1063, Community
 edition), compiled headlessly to a 32-bit exe. The project is generated from text; the source,
@@ -1891,6 +1933,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **An embedded Chromium may give a robot nothing but pixels.** CefSharp's WPF control renders offscreen: UIA sees one Image, and `--force-renderer-accessibility` does not change that. Look for a DevTools port in the app's own process first, then for the page in UIA, and read a text field back only after it has lost focus, since the caret changes what OCR reads.
 - **A UWP app is three processes.** Match the ApplicationFrameWindow by title, take the pid from the CoreWindow inside it, look for the MessageDialog as a `Shell_Dialog` of the app's pid and for Save As in PickerHost.exe, and do not expect UIA answers from a minimised, suspended app.
 - **Through Remote Desktop there are only pixels and scan codes.** Expect `winrpa_remote_session` from any selector, read with OCR, send keys with `use_scancode = TRUE`, and do not count on the session clipboard for read-back: xrdp's stopped answering after the first login. Fold `1`/`l`/`I`/`|` and `O`/`0` when comparing OCR with typed text.
+- **An MFC property grid is one element.** `CMFCPropertyGridCtrl` gives UIA no rows and no pattern to read; read it by OCR of its own rectangle, and drive the ribbon through UIA, which MFC's ribbon does expose (with enabled state) although its buttons have no windows.
 - **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
 
 ### Environment traps (not winrpa bugs)
@@ -2005,6 +2048,7 @@ Rscript stress/run_stress.R wails-uia 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R javafx 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R mfc 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R twinbasic 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R kivy 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
 Rscript stress/run_stress.R rdp-tk 9 --chaos 0.2 --seed 27
