@@ -20,15 +20,16 @@ tauri_devtools_file <- function() {
   file.path(Sys.getenv("LOCALAPPDATA"), "app.cardiosys.tauri", "EBWebView", "DevToolsActivePort")
 }
 
-# Whether the DevTools endpoint at host:port lists the app's own page. A port held by anything
-# else fails: refused, silent until the timeout, or answering without a tauri.localhost page.
-tauri_endpoint_is_app <- function(host, port, timeout = 2) {
+# Whether the DevTools endpoint at host:port lists the app's own page (a regex on /json/list;
+# Tauri's is http://tauri.localhost/). A port held by anything else fails: refused, silent
+# until the timeout, or answering without that page.
+tauri_endpoint_is_app <- function(host, port, timeout = 2, page = "http://tauri\\.localhost/") {
   old <- options(timeout = timeout)
   on.exit(options(old))
   txt <- tryCatch(suppressWarnings(paste(readLines(sprintf("http://%s:%d/json/list", host, as.integer(port)),
                                                    warn = FALSE), collapse = " ")),
                   error = function(e) "")
-  grepl("http://tauri.localhost/", txt, fixed = TRUE)
+  grepl(page, txt)
 }
 
 # Holds 127.0.0.1:port from a PowerShell process (loopback only, so no firewall prompt) and

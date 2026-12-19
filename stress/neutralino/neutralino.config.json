@@ -1,0 +1,54 @@
+{
+  "applicationId": "app.cardiosys.neutralino",
+  "version": "1.0.0",
+  "defaultMode": "window",
+  "port": 0,
+  "documentRoot": "/resources/",
+  "url": "/",
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "tokenSecurity": "one-time",
+  "logging": {
+    "enabled": false,
+    "writeToLogFile": false
+  },
+  "nativeAllowList": [
+    "app.*",
+    "os.getEnv",
+    "os.getPath",
+    "os.showMessageBox",
+    "os.showSaveDialog",
+    "filesystem.getStats",
+    "filesystem.readFile",
+    "filesystem.createDirectory",
+    "filesystem.appendFile",
+    "filesystem.writeBinaryFile",
+    "window.setTitle"
+  ],
+  "modes": {
+    "window": {
+      "title": "CardioSys — Sign in",
+      "width": 1180,
+      "height": 780,
+      "minWidth": 800,
+      "minHeight": 500,
+      "center": true,
+      "fullScreen": false,
+      "alwaysOnTop": false,
+      "enableInspector": false,
+      "borderless": false,
+      "maximize": false,
+      "hidden": false,
+      "resizable": true,
+      "exitProcessOnClose": true
+    }
+  },
+  "cli": {
+    "binaryName": "cardiosys-neutralino",
+    "resourcesPath": "/resources/",
+    "extensionsPath": "/extensions/",
+    "clientLibrary": "/resources/js/neutralino.js",
+    "binaryVersion": "6.11.0",
+    "clientVersion": "6.11.0"
+  }
+}
