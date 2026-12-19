@@ -272,7 +272,8 @@ resolve_find_criteria <- function(selector,
 #'
 #' @return `rpa_find_all()` returns a list of `"winrpa_element"` objects;
 #'   `rpa_find()` returns the first matching `"winrpa_element"` or throws an
-#'   error if no element matches.
+#'   error if no element matches. When `parent` is a remote-desktop client's window
+#'   (see [rpa_remote_client()]) that error has class `winrpa_remote_session`.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
 #' wins <- rpa_windows()
@@ -354,6 +355,9 @@ rpa_find <- function(parent = NULL,
     max_depth = max_depth
   )
   if (length(matches) == 0L) {
+    # A remote-desktop client shows its session as one picture: say so, not "no match".
+    client <- remote_client_of(parent)
+    if (!is.na(client)) abort_remote_session(client, sel)
     rlang::abort(sprintf("No UI element matched %s.", format(sel)))
   }
   matches[[1L]]

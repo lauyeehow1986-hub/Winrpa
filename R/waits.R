@@ -227,6 +227,10 @@ rpa_wait_until_enabled <- function(target,
 #' expires. Useful in replayed and recorded scripts where targets may open
 #' asynchronously.
 #'
+#' `rpa_wait_find()` under a remote-desktop client's window (see [rpa_remote_client()]) does
+#' not wait out `timeout`: the app inside is one picture, so when nothing has matched after
+#' 1 s (or `timeout`, if shorter) it stops with an error of class `winrpa_remote_session`.
+#'
 #' @param title,class_name,pid,regex Window criteria passed to [rpa_window()].
 #' @param parent,selector,name,automation_id,control_type,exact,max_depth
 #'   Element search criteria passed to [rpa_find()].
@@ -314,16 +318,27 @@ rpa_wait_find <- function(parent = NULL,
   )
   rpa_session_check()
 
+  # Under a remote-desktop client nothing of the app inside will ever match: after a short
+  # grace (its own chrome may still be building), stop with a classed error, not a timeout.
+  remote <- NULL
+  started <- proc.time()[["elapsed"]]
   rpa_wait_for(
     function() {
-      tryCatch(
-        rpa_find(
+      hit <- tryCatch(
+        rpa_find_all(
           parent = parent,
           selector = sel,
+          max_results = 1L,
           max_depth = max_depth
         ),
-        error = function(e) NULL
+        error = function(e) list()
       )
+      if (length(hit)) return(hit[[1L]])
+      if (is.null(remote)) remote <<- remote_client_of(parent)
+      if (!is.na(remote) && proc.time()[["elapsed"]] - started >= min(timeout, 1)) {
+        abort_remote_session(remote, sel)
+      }
+      NULL
     },
     timeout = timeout,
     interval = interval,

@@ -1749,6 +1749,72 @@ settings.
 - **Dear PyGui after these changes.** Its 9-round run was repeated on the changed adapter and
   passed (second row of the Dear PyGui table above).
 
+### Remote Desktop: mstsc to xrdp in WSL, pixels only
+Task 27 runs two CardioSys builds inside an **xrdp** session (Xfce, xorgxrdp) in the WSL Ubuntu
+distro: the Electron app's Linux build (`electron --no-sandbox --disable-gpu`) and the Tkinter app
+(python3-tk). The runner drives them through **mstsc** (`mstsc /v:localhost:3390 /w:1440 /h:900`;
+xrdp listens on 127.0.0.1:3390 only). Setup, the per-session steps and what you must type
+yourself are in [rdp/README.md](rdp/README.md). The adapter is [R/rdp.R](R/rdp.R), run as
+`rdp-electron` and `rdp-tk`.
+
+What the robot meets:
+- **One window, no elements, no process.** UIA sees a `TscShellContainerClass` window with the
+  RDP client's own chrome and nothing of the app. No app process exists on Windows. Before this
+  task a selector search there gave "no match", or a chain of timeouts for `rpa_wait_find()`.
+- **X-pass.** winrpa now names the case: `rpa_find()` and `rpa_wait_find()` under a remote-desktop
+  client (mstsc, msrdc, Citrix, VM consoles, VNC) stop with class `winrpa_remote_session`,
+  "remote session: pixels only", naming the client (fix 37 below). In both runs `rpa_wait_find()`
+  stopped after 1.09 to 1.10 s and `rpa_find()` after 0.04 s (`xpass.csv`).
+- **F-pass, from pixels.** Text is read by OCR of the mstsc window, clicks go to points OCR
+  found, keys go as scan codes (mstsc forwards key events by scan code), and every step is checked by a fresh read. The in-page modal (Electron), Tk's and
+  GTK's message boxes and Tk's "already exists" prompt are all answered by OCR.
+- **The session clipboard stopped working.** xrdp's clipboard channel worked at the first login,
+  then stuck both ways: Ctrl+V pasted a stale value and Ctrl+C never reached Windows, while
+  `xrdp-chansrv` kept running and logged nothing. So the typed-value read-back is OCR of the
+  field. OCR reads `1`, `l`, `I` and `|` alike ("cardio1" came back as "cardiol" and
+  "cardioll"), so the read-back folds those and `O`/`0` before comparing. The adapter tests the
+  clipboard at sign-in and stops asking it at the first empty copy; both runs used OCR all run.
+- **OCR and selected tabs.** Tk's selected tab read as "(Haemodynamic", and Electron draws the
+  selected tab white on blue, which OCR skips. The tab row is now found where at least two tab
+  names line up, and names match on their stem with a letter boundary on the left only.
+- **Menus and hint text.** Tk's "Actions" menu item "Export PDF..." also appears in the Reports
+  tab's hint ("Use Actions > Export PDF..."). The adapter waits for the item inside the menu's
+  area under "Actions", and saves a screenshot if it never shows.
+- **A prompt's title comes first.** OCR of a Tk message box reads its title and icon before the
+  text ("o No procedure found..."), so the not-found prompt was answered but the row was not
+  marked not found. The prompt text now starts at its phrase.
+- **Electron on Linux asks no overwrite question.** GTK's Save dialog only confirms an
+  overwrite when the app sets `showOverwriteConfirmation`, which this app does not; the Tk build
+  asks every time (99 prompts below).
+- **Disturbances.** Every 6 rows from row 3, mstsc is minimised just after the Haemodynamics tab
+  click: a minimised RDP window stops drawing, so the step's check restores it and waits for a
+  paint. Every 6 rows from row 6, mstsc is restored to 800x600 before the search: mstsc draws the
+  1440x900 session 1:1, so most of it is behind scroll bars until the adapter maximises again.
+  The spec also asks for a change of session resolution mid-run, which cannot be done here:
+  xrdp's output has one mode (`xrandr --fb` fails with BadMatch) and command-line mstsc sends no
+  dynamic resize. A reconnect at another size would need your password.
+- **Dropped session.** Not seen in these runs. A drop shows as mstsc's own `#32770` dialog, which
+  the runner's dialog guard refuses to answer, so the run would stop and name it.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Tk 8.6 (python3-tk) in xrdp, via mstsc | 99 / 9 / 0 | 307 | 0 | 0 | 99 | 17.2 / 19.6 | 3.36 s (n = 801) | 2574 / 2574 | **X-pass + F-pass**, < 3.0% |
+| Electron (Linux build) in xrdp, via mstsc | 99 / 9 / 0 | 215 | 0 | 0 | 99 | 16.4 / 19.4 | 2.79 s (n = 801) | 2871 / 2970 | **X-pass + F-pass**, < 3.0% |
+
+Both used `9 --chaos 0.2 --seed 27`, with the mstsc session the user had logged in to.
+- **Dialogs.** Tk: 91 session warnings, 81 "Record not filled", 27 "Unsigned report", 9 "No
+  procedure found" and 99 "already exists". Electron: 98 session warnings, 81 "Record not
+  filled", 27 "Unsigned report" and 9 "No procedure found".
+- **Disturbances.** 18 minimises and 18 shrinks in each run, all healed. The window came back in
+  at most 0.39 s; a minimised step took a median 0.65 s more, and a shrunk search a median
+  3.5 s (Tk) and 3.2 s (Electron) in all.
+- **OCR.** 7765 (Tk) and 7178 (Electron) reads, p95 112 and 111 ms. Login took 42.8 and 42.0 s,
+  most of it waiting for the app to draw in the session.
+- **Per step (median).** Search 3.2 s (Tk) and 2.7 s (Electron): it is typed key by key and read
+  back by OCR. Open, the tabs and export are 0.9 to 1.0 s; home 0.7 and 0.5 s.
+- **Label words.** Electron's "LVEF" label is read as "WEF" every time (99 misses); the value
+  next to it is still read and checked.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1790,6 +1856,7 @@ settings.
 | 34 | Tauri | `rpa_launch(env = )` set nothing on Windows. `base::system2()` there pastes the `NAME=VALUE` strings into the command line after the program name, so the program got them as arguments and its environment was unchanged. | On Windows `rpa_launch()` sets the variables in R's environment while the process is created, then puts the old values back (internal `set_launch_env()`). A live test checks that a child `cmd.exe` sees the variable and that R does not keep it. |
 | 35 | JavaFX | The desktop recorder ranks AutomationId first and kept JavaFX's ids, which are "JavaFX" plus a counter for the whole process (WinAccessible), handed out as UIA first asks for each node; `Node.setId()` does not change them. Every showing of a prompt got new ids (in 210 later showings the first showing's id found nothing), so a recorded click on an Alert button could never replay. | `is_stable_automation_id()` rejects `JavaFX` followed by digits only, so the recorder falls back to Name + ControlType. Other ids that merely start with `JavaFX`, such as `JavaFXChart`, still count as stable. |
 | 36 | twinBASIC | `rpa_type(secret = TRUE)` on a VB6 password TextBox (`ThunderRT6TextBox`): SetValue put the password in, but UIA's Win32 proxy reads a password Edit of another process as "" instead of failing. `value_took()` took the empty read as "not taken", and the fallback selected with Ctrl+A and typed the password again. Ctrl+A selects nothing in this Edit, so the password went in twice and the login failed. | `value_took()` counts an empty read of a UIA password control (IsPassword) as taken, as it already did a failed read. A control that is not a password field and reads "" still counts as not taken. Headless tests cover both. |
+| 37 | Remote Desktop | Under an mstsc window UIA sees the client's own chrome and nothing of the remote app, so `rpa_find()` said "no match" and `rpa_wait_find()` ran to its timeout, with nothing naming the cause. | `rpa_find()` and `rpa_wait_find()` under a remote-desktop client (mstsc, msrdc, Citrix, VM consoles, VNC) stop with class `winrpa_remote_session` (also `winrpa_not_found`), "remote session: pixels only", naming the client; `rpa_wait_find()` gives the client's own chrome 1 s first. New `rpa_remote_client()` names the client of any window. Tests in `test-remote.R` cover the client names, the class and that `rpa_wait_find()` stops within 5 s. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1823,6 +1890,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **WinUI popups outlive their content.** After a minimise and restore, a WinUI 3 app can leave empty popup windows over its controls, and they take mouse clicks. Count a popup as open only when it holds the item you want, and press an element a popup covers through UIA.
 - **An embedded Chromium may give a robot nothing but pixels.** CefSharp's WPF control renders offscreen: UIA sees one Image, and `--force-renderer-accessibility` does not change that. Look for a DevTools port in the app's own process first, then for the page in UIA, and read a text field back only after it has lost focus, since the caret changes what OCR reads.
 - **A UWP app is three processes.** Match the ApplicationFrameWindow by title, take the pid from the CoreWindow inside it, look for the MessageDialog as a `Shell_Dialog` of the app's pid and for Save As in PickerHost.exe, and do not expect UIA answers from a minimised, suspended app.
+- **Through Remote Desktop there are only pixels and scan codes.** Expect `winrpa_remote_session` from any selector, read with OCR, send keys with `use_scancode = TRUE`, and do not count on the session clipboard for read-back: xrdp's stopped answering after the first login. Fold `1`/`l`/`I`/`|` and `O`/`0` when comparing OCR with typed text.
 - **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
 
 ### Environment traps (not winrpa bugs)
@@ -1838,6 +1906,13 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
   in unit `mainform`. FPC accepts that; Delphi stops with E2004 "Identifier redeclared". The
   global is now `CisMain`. After a failed build the IDE also kept compiling its open, stale copy
   of the unit until the editor tab was closed.
+- **WSLg takes over GTK in an xrdp session.** WSLg sets `WAYLAND_DISPLAY` in every WSL process, so
+  xfwm4, xfdesktop and xfce4-panel started by xrdp opened on WSLg: the panel appeared as a window
+  on the Windows desktop and the session had no window manager. `~/.xsession` and `rdp/app.sh`
+  unset it and set `GDK_BACKEND=x11`.
+- **WSL ends a `wsl.exe` call's process session when the call returns.** An app started with
+  `nohup ... &` died with it. `rdp/app.sh` waits until `setsid` has made the app its own session
+  leader before it returns.
 - **Delphi CE has no command-line compiler.** dcc32 prints "This version of the product does not
   support command line compiling." The Delphi build happens in the IDE; see
   [pascal/README.md](pascal/README.md).
@@ -1932,5 +2007,7 @@ Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 
 Rscript stress/run_stress.R javafx 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R twinbasic 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R kivy 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R rdp-tk 9 --chaos 0.2 --seed 27
+Rscript stress/run_stress.R rdp-electron 9 --chaos 0.2 --seed 27
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
