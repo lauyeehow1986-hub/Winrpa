@@ -747,6 +747,13 @@ extern "C" SEXP _winrpa_cpp_uia_toggle(SEXP elem_xptr, SEXP timeout_ms) {
   END_CPP11
 }
 // uia_engine.cpp
+cpp11::doubles cpp_uia_scroll_percent(SEXP elem_xptr, double horizontal, double vertical, int timeout_ms);
+extern "C" SEXP _winrpa_cpp_uia_scroll_percent(SEXP elem_xptr, SEXP horizontal, SEXP vertical, SEXP timeout_ms) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_scroll_percent(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<double>>(horizontal), cpp11::as_cpp<cpp11::decay_t<double>>(vertical), cpp11::as_cpp<cpp11::decay_t<int>>(timeout_ms)));
+  END_CPP11
+}
+// uia_engine.cpp
 bool cpp_uia_select(SEXP elem_xptr, int timeout_ms);
 extern "C" SEXP _winrpa_cpp_uia_select(SEXP elem_xptr, SEXP timeout_ms) {
   BEGIN_CPP11
@@ -914,6 +921,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_list_windows",              (DL_FUNC) &_winrpa_cpp_uia_list_windows,              0},
     {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                3},
     {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          2},
+    {"_winrpa_cpp_uia_scroll_percent",            (DL_FUNC) &_winrpa_cpp_uia_scroll_percent,            4},
     {"_winrpa_cpp_uia_select",                    (DL_FUNC) &_winrpa_cpp_uia_select,                    2},
     {"_winrpa_cpp_uia_set_focus",                 (DL_FUNC) &_winrpa_cpp_uia_set_focus,                 1},
     {"_winrpa_cpp_uia_set_value",                 (DL_FUNC) &_winrpa_cpp_uia_set_value,                 2},

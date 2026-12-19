@@ -68,6 +68,11 @@ cis_titles <- c(
   `cefwpf-cdp-a11y` = paste("CardioSys", EM, "CefSharp WPF"),
   cefwpf = paste("CardioSys", EM, "CefSharp WPF"),
   `cefwpf-a11y` = paste("CardioSys", EM, "CefSharp WPF"),
+  avalonia = paste("CardioSys", EM, "Avalonia"), `avalonia-noids` = paste("CardioSys", EM, "Avalonia"),
+  `avalonia-20k` = paste("CardioSys", EM, "Avalonia"), `avalonia-ecg` = paste("CardioSys", EM, "Avalonia"),
+  `uno-skia` = paste("CardioSys", EM, "Uno"), `uno-skia-noids` = paste("CardioSys", EM, "Uno"),
+  `uno-skia-20k` = paste("CardioSys", EM, "Uno"), `uno-skia-ecg` = paste("CardioSys", EM, "Uno"),
+  `uno-winappsdk` = paste("CardioSys", EM, "Uno"), `uno-winappsdk-20k` = paste("CardioSys", EM, "Uno"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
@@ -130,7 +135,9 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `wpfhost-net48` = "wpfhost", `formshost-net48` = "formshost", `flutter-noids` = "flutter", `wx-grid` = "wx", tk86 = , tk90 = "tk",
                      `tui-conhost` = , `tui-wt` = "tui", `console-conhost` = , `console-wt` = "console", `excel-ui` = , `excel-com` = "excel", `winui-unpackaged` = "winui",
                      `cefforms-cdp` = , `cefforms-cdp-a11y` = , `cefforms-a11y` = "cefforms",
-                     `cefwpf-cdp` = , `cefwpf-cdp-a11y` = , `cefwpf-a11y` = "cefwpf", app)
+                     `cefwpf-cdp` = , `cefwpf-cdp-a11y` = , `cefwpf-a11y` = "cefwpf",
+                     `avalonia-noids` = , `avalonia-20k` = , `avalonia-ecg` = "avalonia",
+                     `uno-skia` = , `uno-skia-noids` = , `uno-skia-20k` = , `uno-skia-ecg` = , `uno-winappsdk` = , `uno-winappsdk-20k` = "uno", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once

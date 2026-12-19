@@ -1708,6 +1708,64 @@ std::string cpp_uia_toggle(SEXP elem_xptr, int timeout_ms) {
 #endif
 }
 
+// ScrollPattern: set the scroll position in percent (a negative value leaves that axis as it is),
+// then read it back. Returns c(horizontal, vertical, horizontal_view, vertical_view,
+// horizontally_scrollable, vertically_scrollable); positions are -1 on an axis that cannot scroll.
+[[cpp11::register]]
+cpp11::doubles cpp_uia_scroll_percent(SEXP elem_xptr, double horizontal, double vertical, int timeout_ms) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  auto res = winrpa::run_pattern_action(el_raw, timeout_ms, [horizontal, vertical](IUIAutomationElement* el) {
+    winrpa::PatternOpResult out;
+    winrpa::ComPtr<IUIAutomationScrollPattern> pat;
+    HRESULT hr = el->GetCurrentPatternAs(UIA_ScrollPatternId, IID_IUIAutomationScrollPattern,
+                                         reinterpret_cast<void**>(pat.put()));
+    if (FAILED(hr) || !pat) {
+      out.error = "Element does not support UIA ScrollPattern.";
+      return out;
+    }
+    if (horizontal >= 0 || vertical >= 0) {
+      double h = horizontal >= 0 ? (horizontal > 100 ? 100 : horizontal) : -1.0;  // UIA_ScrollPatternNoScroll
+      double v = vertical >= 0 ? (vertical > 100 ? 100 : vertical) : -1.0;  // UIA_ScrollPatternNoScroll
+      if (FAILED(pat->SetScrollPercent(h, v))) {
+        out.error = "ScrollPattern::SetScrollPercent() failed.";
+        return out;
+      }
+    }
+    double hp = -1, vp = -1, hv = 0, vv = 0;
+    BOOL hs = FALSE, vs = FALSE;
+    pat->get_CurrentHorizontalScrollPercent(&hp);
+    pat->get_CurrentVerticalScrollPercent(&vp);
+    pat->get_CurrentHorizontalViewSize(&hv);
+    pat->get_CurrentVerticalViewSize(&vv);
+    pat->get_CurrentHorizontallyScrollable(&hs);
+    pat->get_CurrentVerticallyScrollable(&vs);
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), "%.17g %.17g %.17g %.17g %d %d", hp, vp, hv, vv, hs ? 1 : 0, vs ? 1 : 0);
+    out.value = buf;
+    out.ok = true;
+    return out;
+  });
+  if (!res.ok) cpp11::stop("%s", res.error.c_str());
+  cpp11::writable::doubles r(6);
+  for (int i = 0; i < 6; ++i) r[i] = NA_REAL;
+  if (!res.pending) {
+    double v[6];
+    if (std::sscanf(res.value.c_str(), "%lf %lf %lf %lf %lf %lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
+      for (int i = 0; i < 6; ++i) r[i] = v[i];
+    }
+  }
+  return r;
+#else
+  (void)elem_xptr;
+  (void)horizontal;
+  (void)vertical;
+  (void)timeout_ms;
+  winrpa::require_windows_or_stop("cpp_uia_scroll_percent()");
+  return cpp11::writable::doubles();
+#endif
+}
+
 [[cpp11::register]]
 bool cpp_uia_select(SEXP elem_xptr, int timeout_ms) {
 #ifdef _WIN32

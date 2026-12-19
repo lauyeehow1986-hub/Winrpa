@@ -412,6 +412,10 @@ cpp_uia_toggle <- function(elem_xptr, timeout_ms) {
   .Call(`_winrpa_cpp_uia_toggle`, elem_xptr, timeout_ms)
 }
 
+cpp_uia_scroll_percent <- function(elem_xptr, horizontal, vertical, timeout_ms) {
+  .Call(`_winrpa_cpp_uia_scroll_percent`, elem_xptr, horizontal, vertical, timeout_ms)
+}
+
 cpp_uia_select <- function(elem_xptr, timeout_ms) {
   .Call(`_winrpa_cpp_uia_select`, elem_xptr, timeout_ms)
 }
