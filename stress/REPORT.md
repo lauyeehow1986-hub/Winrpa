@@ -1451,6 +1451,54 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
   front before logging in, as several other adapters already do, and both runs were repeated.
   That line was added after the Skia runs, which did not need it.
 
+### .NET MAUI: native pages and Blazor Hybrid, one WinUI window each
+Task 19 is CardioSys as two .NET MAUI 10 apps, both unpackaged and targeting only
+`net10.0-windows10.0.19041.0`: **native MAUI pages** (from `dotnet new maui`; WinUI 3 underneath,
+every control made by a MAUI handler) and **MAUI Blazor Hybrid** (from `dotnet new maui-blazor`;
+a Razor component in a BlazorWebView, so WebView2 inside the WinUI host). The native app takes
+`--no-ids` and `--rows 20000`. The Blazor page reproduces the Electron renderer's DOM and is
+driven twice: over CDP (`--cdp-port`, passed to WebView2 through
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`) and over UIA alone. The sources and build lines are in
+[maui/](maui/README.md).
+
+What the robot meets ([R/maui.R](R/maui.R)):
+- **The password box takes SetValue and ignores it.** A MAUI password Entry on Windows is a
+  plain `TextBox` that masks itself; UIA does not mark it IsPassword. SetValue put
+  "Test-1234" in it, in clear, and the value read back unchanged, but the app's password stayed
+  empty, because MAUI rebuilds the password from keystrokes. Every login failed with "Wrong user
+  ID or password." and the first trial stopped at the login. `rpa_type(secret = TRUE)` now
+  uses SetValue only on a control that says it is a password (fixed-in-winrpa row 33).
+- **`DisplayAlertAsync` is a ContentDialog in the window,** a `Popup` in the window's own tree
+  and no `#32770`. The native app uses it for every warning. The Blazor app uses it for the
+  session warning and the login failure; "No procedure found", "Record not filled" and "Unsigned report" are the
+  page's modal. So the Blazor window has two dialog systems, and the adapter tries the
+  ContentDialog through UIA before the page's modal over CDP or UIA.
+- **AutomationId propagation.** Ids on Entries, Buttons, Labels, the CollectionView and toolbar
+  items reach UIA. Ids on Layouts and a Border do not: the sign-in `VerticalStackLayout`, the
+  search `HorizontalStackLayout` and the results `Border` are not in the tree under their ids.
+  Without ids, Home is the top-most unnamed command-bar button (the NavigationPage's Back button
+  is named "Back" and pops the page without the app's Home logic) and the status is the lowest
+  Text.
+- **The record** is a TabbedPage on a NavigationPage: its tabs are NavigationView items, and
+  Export PDF... is in the command bar's "More" overflow, clicked once the flyout is on screen.
+- **20,000 rows.** The CollectionView is virtualised; Search reports "Found at row N". The
+  adapter jumps near the row with `rpa_scroll_percent()` and clicks it among the realised rows:
+  99 jumps, no wheel events and no wrong-row selections in the 9-round run.
+
+| Build | Variant | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| MAUI 10, native pages | `maui` | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 5.3 / 6.3 | 0.61 s | **S-pass**, < 3.0% |
+| MAUI 10, native pages | `maui-noids` | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 5.3 / 6.2 | 0.97 s | **S-pass**, < 3.0% |
+| MAUI 10, native pages | `maui-20k` | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 7.2 / 8.2 | 0.91 s | **S-pass**, < 3.0% |
+| MAUI 10, Blazor Hybrid | `maui-blazor` (CDP) | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 3.9 / 6.0 | 0.86 s | **S-pass**, < 3.0% |
+| MAUI 10, Blazor Hybrid | `maui-blazor-uia` | 99 / 9 / 0 | 312 | 0 | 0 | 99 | 6.9 / 8.6 | 0.81 s | **S-pass**, < 3.0% |
+
+This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
+- **Dialogs.** Every variant met the same 312: 104 session warnings, 81 "Record not filled",
+  27 "Unsigned report", 9 "No procedure found" and 91 "already exists" prompts in Save As (a
+  native `#32770` in both apps).
+- **Cold start** is from launch to the sign-in window.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1488,6 +1536,7 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
 | 30 | Terminals | A console window belongs to `conhost.exe` or `WindowsTerminal.exe`, so its pid does not name the app, and there was no way to find the app's own process. | New `rpa_processes()` lists processes with their parents (Toolhelp32), and `rpa_process_descendants()` walks the tree under a pid, with depth and a guard against pid reuse loops. |
 | 31 | Excel | Excel publishes cell formulas, table row counts and the like as custom UIA properties identified by GUID. They are not in the tree, and winrpa could not read them, so a far row of a filtered table, or a cell's formula, could only be checked through COM. | New `rpa_uia_property()` registers the GUID (`IUIAutomationRegistrar`) and reads the property as a string, integer or logical. `rpa_excel_property()` reads one of Excel's 27 by name, and `rpa_excel_properties` lists them. |
 | 32 | Uno Skia, 20,000 rows | A row thousands down could not be reached: the list's ItemContainerPattern finds nothing, one mouse-wheel event moves at most a screenful, and there is no scroll bar peer. The list's ScrollPattern works, but winrpa had no call for it. | New `rpa_scroll_percent(target, vertical, horizontal)` reads or sets the position through ScrollPattern, with the same timeout and pending warning as the other pattern actions. |
+| 33 | MAUI password Entry | `rpa_type(secret = TRUE)` used ValuePattern.SetValue on any control that has it. A MAUI password Entry is a plain TextBox that masks itself: SetValue showed the secret in clear, read back unchanged, and the app's password stayed empty, so the login failed. | In auto mode a secret goes in by SetValue only when the element is a UIA password control (IsPassword, read by the new `cpp_uia_is_password()`); otherwise the field is selected and the text typed. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1613,5 +1662,10 @@ Rscript stress/run_stress.R uno-skia-20k 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R uno-skia-ecg 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R uno-winappsdk 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R uno-winappsdk-20k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R maui 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R maui-noids 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R maui-20k 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R maui-blazor 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R maui-blazor-uia 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

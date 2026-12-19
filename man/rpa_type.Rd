@@ -25,7 +25,13 @@ keystrokes (defaults to \code{5L} to prevent modern WinUI/RichEdit input queue
 drops).}
 
 \item{secret}{Logical scalar; when \code{TRUE}, masks text from any error
-diagnostics and forbids \code{mode = "paste"}.}
+diagnostics and forbids \code{mode = "paste"}. With \code{mode = "auto"}, a secret
+goes in by \code{ValuePattern} only when the element says it is a password
+control (UIA \code{IsPassword}); otherwise its content is selected and replaced
+by keystrokes. A text box that masks itself (a .NET MAUI password \code{Entry}
+on Windows is a plain \code{TextBox}) takes \code{SetValue}, shows the secret in
+clear and reads it back unchanged, but the app's own value stays empty,
+because it rebuilds the password from keystrokes.}
 }
 \value{
 Invisibly returns \code{target} for pipe chaining.

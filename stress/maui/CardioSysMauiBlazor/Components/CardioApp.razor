@@ -1,0 +1,124 @@
+@* CardioSys as a Razor component in a MAUI BlazorWebView. It renders the same DOM (ids, classes,
+   texts) as the Electron renderer (../../../electron/renderer), so the Electron adapter's CSS and
+   XPath selectors fit, but the logic runs in .NET: every click and keystroke goes to C# over the
+   WebView2 bridge, and Blazor re-renders the DOM from component state.
+   As in the Electron renderer, the tab, Home, Export and modal buttons get fresh ids each time.
+   The two in-page prompts ("Record not filled", "Unsigned report") and "No procedure found" are
+   this component's modal; the session warning and the login failure are MAUI DisplayAlertAsync,
+   i.e. WinUI ContentDialogs drawn over the web view (HostBridge.cs). *@
+
+<header class="topbar">
+    <span class="brand">♥ CardioSys</span><span class="sub">Cardiology Information System · prototype · synthetic data</span>
+    <span id="who" class="who">@who</span>
+</header>
+
+<section id="view-login" class="view card login" hidden="@(view != "login")">
+    <h1>Sign in</h1>
+    <label>User ID <input id="user" autocomplete="off" @bind="user" @bind:event="oninput" @ref="userRef"></label>
+    <label>Password <input id="pass" type="password" @bind="pass" @bind:event="oninput" @onkeydown="PassKey" @ref="passRef"></label>
+    <button id="login-btn" class="primary" @onclick="DoLogin">Log in</button>
+    <p class="hint">Authorised staff only. Test build.</p>
+</section>
+
+<section id="view-splash" class="view card splash" hidden="@(view != "splash")">
+    <h2>Loading CardioSys…</h2>
+    <div class="bar"><div id="bar-fill" style="width: @(barPct)%"></div></div>
+    <p id="splash-step">@splashStep</p>
+</section>
+
+<section id="view-home" class="view" hidden="@(view != "home")">
+    <div class="toolbar">
+        <label>Procedure no. <input id="proc-input" placeholder="CP-2026-0001" autocomplete="off" @bind="query" @bind:event="oninput" @onkeydown="QueryKey" @ref="queryRef"></label>
+        <button id="search-btn" class="primary" @onclick="DoSearch">Search</button>
+        <button id="open-btn" disabled="@(!rowSelected)" @onclick="OpenFound">Open</button>
+    </div>
+    <table id="results" class="grid">
+        <thead><tr><th>Procedure no.</th><th>MRN</th><th>Patient</th><th>Procedure</th><th>Date</th><th>Cardiologist</th></tr></thead>
+        <tbody>
+            @if (searching)
+            {
+                <tr><td colspan="6" class="muted">Searching…</td></tr>
+            }
+            else if (hit != null)
+            {
+                <tr tabindex="0" class="@(rowSelected ? "sel" : null)" @onclick="() => rowSelected = true" @ondblclick="OpenFound" @onkeydown="RowKey">
+                    <td>@hit.ProcNo</td><td>@hit.Mrn</td><td>@hit.PatientName</td><td>@hit.Procedure</td><td>@hit.ProcDate</td><td>@hit.Cardiologist</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p id="results-empty" class="muted" hidden="@(hit != null)">Enter a procedure number and press Search.</p>
+</section>
+
+<section id="view-record" class="view" hidden="@(view != "record")">
+    @if (current != null)
+    {
+        var r = current;
+        <div class="banner">
+            <div><b id="b-name">@r.PatientName</b> · MRN <span id="b-mrn">@r.Mrn</span> · DOB <span id="b-dob">@r.Dob</span> · <span id="b-sex">@r.Sex</span></div>
+            <div><span id="b-proc">@r.Procedure</span> · <span id="b-proc-no">@r.ProcNo</span></div>
+            <div class="banner-actions" id="banner-actions"><button id="@ids["Home"]" @onclick="GoHomeClick">⌂ Home</button></div>
+        </div>
+        <nav class="tabs" id="tabs">
+            @foreach (var t in Tabs)
+            {
+                <button id="@ids[t]" class="@(t == currentTab ? "tab active" : "tab")" role="tab" aria-selected="@(t == currentTab ? "true" : "false")" @onclick="() => SwitchTab(t)">@t</button>
+            }
+        </nav>
+        <div class="tabpanel" id="tab-summary" data-tab="Summary" hidden="@(currentTab != "Summary")">
+            <table class="kv">
+                <tr><th>Patient</th><td>@r.PatientName</td></tr><tr><th>MRN</th><td>@r.Mrn</td></tr>
+                <tr><th>Date of birth</th><td>@r.Dob</td></tr><tr><th>Sex</th><td>@r.Sex</td></tr>
+                <tr><th>Attending</th><td>@r.Cardiologist</td></tr>
+            </table>
+        </div>
+        <div class="tabpanel" id="tab-procedure" data-tab="Procedure" hidden="@(currentTab != "Procedure")">
+            <table class="kv">
+                <tr><th>Procedure</th><td>@r.Procedure</td></tr><tr><th>Date</th><td>@r.ProcDate</td></tr>
+                <tr><th>Operator</th><td>@r.Cardiologist</td></tr>
+                <tr><th>Contrast volume</th><td>@Field(r, "Contrast volume", "120 mL")</td></tr>
+                <tr><th>Access site</th><td>@Field(r, "Access site", "Right radial")</td></tr>
+                <tr><th>Fluoroscopy time</th><td>@Field(r, "Fluoroscopy time", "9.4 min")</td></tr>
+            </table>
+        </div>
+        <div class="tabpanel" id="tab-haemo" data-tab="Haemodynamics" hidden="@(currentTab != "Haemodynamics")">
+            <table class="kv">
+                <tr><th>LVEF</th><td>@r.Lvef %</td></tr><tr><th>Aortic pressure</th><td>@r.AoPressure mmHg</td></tr>
+                <tr><th>LVEDP</th><td>@r.LvEdp mmHg</td></tr><tr><th>Cardiac output</th><td>@r.CardiacOutput L/min</td></tr>
+            </table>
+        </div>
+        <div class="tabpanel" id="tab-meds" data-tab="Medications" hidden="@(currentTab != "Medications")">
+            <ul class="meds">
+                @foreach (var m in (r.Medications ?? "").Split(';'))
+                {
+                    <li>@m</li>
+                }
+            </ul>
+            <table class="kv"><tr><th>Allergy status</th><td>@Field(r, "Allergy status", "No known drug allergies")</td></tr></table>
+        </div>
+        <div class="tabpanel" id="tab-reports" data-tab="Reports" hidden="@(currentTab != "Reports")">
+            <table class="grid docs">
+                <thead><tr><th>Document</th><th>Type</th><th>Status</th></tr></thead>
+                <tbody id="docs">
+                    <tr><td>Catheterisation report</td><td>PDF</td><td>@(r.Signed == "Y" ? "Signed" : "Draft")</td></tr>
+                    <tr><td>Consent form</td><td>Scan</td><td>Filed</td></tr>
+                </tbody>
+            </table>
+            <div id="export-slot"><button id="@ids["Export"]" class="primary" @onclick="DoExport">Export PDF</button></div>
+        </div>
+    }
+</section>
+
+<div id="modal" class="modal" hidden="@(modalText == null)" role="dialog" aria-modal="true" aria-labelledby="modal-text">
+    <div class="modal-box">
+        <div class="modal-title">CardioSys</div>
+        <p id="modal-text">@modalText</p>
+        <div id="modal-buttons" class="modal-buttons">
+            @for (int i = 0; i < modalButtons.Length; i++)
+            {
+                var label = modalButtons[i];
+                <button id="@modalIds[i]" class="@(i == 0 ? "primary" : null)" @onclick="() => Answer(label)">@label</button>
+            }
+        </div>
+    </div>
+</div>

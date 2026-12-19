@@ -719,6 +719,13 @@ extern "C" SEXP _winrpa_cpp_uia_get_value(SEXP elem_xptr) {
   END_CPP11
 }
 // uia_engine.cpp
+int cpp_uia_is_password(SEXP elem_xptr);
+extern "C" SEXP _winrpa_cpp_uia_is_password(SEXP elem_xptr) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_is_password(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr)));
+  END_CPP11
+}
+// uia_engine.cpp
 cpp11::list cpp_uia_text_read(SEXP elem_xptr, bool visible);
 extern "C" SEXP _winrpa_cpp_uia_text_read(SEXP elem_xptr, SEXP visible) {
   BEGIN_CPP11
@@ -918,6 +925,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_grid_cell",                 (DL_FUNC) &_winrpa_cpp_uia_grid_cell,                 3},
     {"_winrpa_cpp_uia_grid_info",                 (DL_FUNC) &_winrpa_cpp_uia_grid_info,                 1},
     {"_winrpa_cpp_uia_invoke",                    (DL_FUNC) &_winrpa_cpp_uia_invoke,                    2},
+    {"_winrpa_cpp_uia_is_password",               (DL_FUNC) &_winrpa_cpp_uia_is_password,               1},
     {"_winrpa_cpp_uia_list_windows",              (DL_FUNC) &_winrpa_cpp_uia_list_windows,              0},
     {"_winrpa_cpp_uia_read_table",                (DL_FUNC) &_winrpa_cpp_uia_read_table,                3},
     {"_winrpa_cpp_uia_scroll_into_view",          (DL_FUNC) &_winrpa_cpp_uia_scroll_into_view,          2},

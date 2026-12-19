@@ -180,7 +180,13 @@ click_cover <- function(info, x, y) {
 #'   keystrokes (defaults to `5L` to prevent modern WinUI/RichEdit input queue
 #'   drops).
 #' @param secret Logical scalar; when `TRUE`, masks text from any error
-#'   diagnostics and forbids `mode = "paste"`.
+#'   diagnostics and forbids `mode = "paste"`. With `mode = "auto"`, a secret
+#'   goes in by `ValuePattern` only when the element says it is a password
+#'   control (UIA `IsPassword`); otherwise its content is selected and replaced
+#'   by keystrokes. A text box that masks itself (a .NET MAUI password `Entry`
+#'   on Windows is a plain `TextBox`) takes `SetValue`, shows the secret in
+#'   clear and reads it back unchanged, but the app's own value stays empty,
+#'   because it rebuilds the password from keystrokes.
 #'
 #' @return Invisibly returns `target` for pipe chaining.
 #' @export
@@ -233,6 +239,17 @@ rpa_type <- function(target,
     }
     if (mode == "auto") {
       info <- cpp_uia_element_info(target$ptr)
+      if ("Value" %in% info$patterns && isTRUE(secret) &&
+          !identical(tryCatch(cpp_uia_is_password(target$ptr), error = function(e) NA_integer_), 1L)) {
+        # Not a password control: SetValue would show the secret in clear, and a self-masking
+        # text box would not take it (see @param secret). Replace the content by keystrokes.
+        cpp_uia_set_focus(target$ptr)
+        Sys.sleep(0.05)
+        rpa_key_chord(c("ctrl", "a"))
+        Sys.sleep(0.03)
+        cpp_type_text(text, "unicode", as.integer(delay_ms))
+        return(invisible(target))
+      }
       if ("Value" %in% info$patterns) {
         used_value <- tryCatch(
           {
