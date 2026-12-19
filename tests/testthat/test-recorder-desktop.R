@@ -352,3 +352,25 @@ test_that("rpa_record_emit emits standalone Win key and upgrades Start -> Search
   expect_no_error(parse(text = rec_winr$script))
   expect_match(paste(rec_winr$script, collapse = "\n"), 'rpa_key_chord\\(c\\("win", "r"\\)\\)', perl = TRUE)
 })
+
+test_that("rpa_record_emit does not trust JavaFX counter AutomationIds", {
+  df <- make_mock_desktop_events(
+    kind = c("mouse_down", "mouse_up"),
+    timestamp_ms = c(100, 140),
+    button = c("left", "left"),
+    win_title = "CardioSys - Sign in",
+    el_name = "Log in",
+    el_automation_id = "JavaFX37",
+    el_control_type = "Button"
+  )
+  rec <- rpa_record_emit(df, ignore_self = FALSE)
+  txt <- paste(rec$script, collapse = "\n")
+  expect_no_error(parse(text = rec$script))
+  expect_false(grepl("JavaFX37", txt, fixed = TRUE))
+  expect_match(txt, 'name = "Log in", control_type = "Button", exact = TRUE', fixed = TRUE)
+
+  expect_false(winrpa:::is_stable_automation_id("JavaFX0"))
+  expect_false(winrpa:::is_stable_automation_id("JavaFX12345"))
+  expect_true(winrpa:::is_stable_automation_id("JavaFXChart"))
+  expect_true(winrpa:::is_stable_automation_id("loginButton"))
+})

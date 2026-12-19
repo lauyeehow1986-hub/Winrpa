@@ -52,6 +52,12 @@ is_stable_automation_id <- function(aid) {
   if (grepl("^(id_)?[0-9a-fA-F]{12,}$", s)) {
     return(FALSE)
   }
+  # JavaFX gives every node the AutomationId "JavaFX" + a process-wide counter
+  # (WinAccessible), and Node.setId() does not change it, so the id follows creation
+  # order: it differs between runs and each time a dialog is built again.
+  if (grepl("^JavaFX[0-9]+$", s)) {
+    return(FALSE)
+  }
   TRUE
 }
 
