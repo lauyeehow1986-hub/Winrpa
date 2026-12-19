@@ -327,6 +327,7 @@ settings as the other 9-round runs apart from chaos 0.3, as the survey asks for 
 | Run | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
 | 9 rounds, `--fast` | 99 / 9 / 0 | 364 | 2 | 0 | 99 | 16.5 / 18.7 | 1.96 s (n = 801) | 2376 / 2376 | pass, < 3.0% |
+| 9 rounds, `--fast`, after the Kivy changes (task 26) | 99 / 9 / 0 | 365 | 1 | 0 | 99 | 15.8 / 20.9 | 2.19 s (n = 801) | 2376 / 2376 | pass, < 3.0% |
 | 1 round, app latency on (no `--fast`) | 11 / 1 / 0 | 39 | 1 | 0 | 11 | 17.4 / 19.8 | 3.22 s (n = 89) | 264 / 264 | clean |
 
 A step's time covers the whole action: one or two OCR reads (p95 124 ms over 4,622 reads), the
@@ -1686,6 +1687,68 @@ This used `twinbasic 9 --direct --fast --chaos 0.2 --seed 11`.
   needed in this run. The trial before the menu fix left one for each failed Export attempt,
   and the screenshots showed the submenu arrows.
 
+### Kivy: OpenGL in one SDL2 window, the second pixels-only build
+Task 26 is CardioSys in **Kivy 2.3.2** (Python 3.14, SDL2 window, OpenGL through glew). It is
+the second toolkit that gives UIA nothing, after Dear PyGui, and it checks that the pixel adapter
+carries over. The app is one file, [kivy/cardiosys_kivy.py](kivy/cardiosys_kivy.py); install and
+run notes are in [kivy/README.md](kivy/README.md). The adapter is [R/dearpygui.R](R/dearpygui.R)
+called with `app = "kivy"`.
+
+What the robot meets:
+- **UIA sees the window frame and nothing else.** The tree is the `SDL_app` Window, its TitleBar,
+  the system menu and the Minimize/Maximize/Close buttons. Every label, field, grid row, tab and
+  popup is drawn by OpenGL. So this is an F-pass, as for Dear PyGui.
+- **What carried over unchanged.** OCR to find and read text, the Home icon found by image
+  template, clicks at the words OCR found, popups found by their text, and every step checked by
+  a fresh read of the screen. Kivy's fields show hint text ("CP-YYYY-NNNN") when empty, which
+  OCR reads like any other word; the adapter types and then reads the value back by copying it.
+- **SDL2 ignores Ctrl chords sent as virtual keys.** Typing (Unicode `VK_PACKET`) worked, but
+  Ctrl+A and Ctrl+C did nothing, so the read-back of the user name came back empty and the
+  first trial stopped at login. SDL2 reads the hardware scan code; with
+  `rpa_key_chord(use_scancode = TRUE)` both work. GLFW (Dear PyGui) takes either, so the adapter
+  sends scan codes for Kivy only.
+- **Windows OCR drops low-contrast button text.** A Kivy popup's buttons are white text on grey.
+  When a read also holds brighter text (the whole window, or a band with the prompt in it), OCR
+  returns the prompt and no "Yes"/"No"/"OK". A 50 px strip with only the button row reads them
+  every time. When the full read finds no button, the adapter now reads strips below the
+  prompt's last line, inside the popup's columns. For Dear PyGui nothing changes unless its full
+  read misses a button.
+- **The prompt wraps mid-phrase.** The popup is 380 dp wide, so "CP-2026-0001_cath_report.pdf
+  already exists. Replace it?" breaks between "already" and "exists". For Kivy the prompt is
+  found by "already" alone.
+- **A popup opens beside page text on the same line.** The first 9-round run failed in round 7:
+  the "already exists" popup for CP-2026-0005 sat level with "Report status" and a document
+  name, the adapter's 380 px reach to the left of "already" took them in, the strips then
+  started left of the popup, and OCR lost "Yes"/"No" again. The unanswered popup blocked the
+  window, and that row and the rest of the run failed (69 / 6 / 33, still 0 log mismatches).
+  For Kivy the popup's text now starts at the leftmost word joined to "already" on its line
+  (gaps under 40 px). Checked offline on the round-7 screenshot and an earlier trial's, then the run below was
+  started again from the beginning.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Kivy 2.3.2, Python 3.14, SDL2 + OpenGL | 99 / 9 / 0 | 364 | 1 | 0 | 99 | 19.3 / 22.4 | 2.56 s (n = 801) | 2376 / 2376 | **F-pass**, < 3.0% |
+
+This used `kivy 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once`, the Dear PyGui
+settings.
+- **Dialogs.** 147 session warnings, 82 "Record not filled" (one answered No on purpose, which is
+  the one retried step), 27 "Unsigned report", 9 "No procedure found" and 99 "already exists"
+  prompts in the Save dialog. One "Unsigned report" text arrived with a page word in front
+  ("iations Unsigned report. ..."); it was still recognised and answered Yes.
+- **OCR.** 4623 reads, p95 101 ms each. Login took 6.5 s.
+- **Per step.** Home, Open and the tabs other than Reports have a median of 1.2 to 1.3 s. Search
+  (p95 2.5 s), export (3.1 s) and the Reports tab (3.1 s, which answers up to two popups) are over
+  the survey's 2 s. Rows take about 19 s against Dear PyGui's 16.5 s; this run did not
+  measure where the difference goes.
+- **Evidence on failure.** During these runs a failed step left the window screenshot and a UIA
+  dump, which for Kivy holds only the title bar, but no OCR dump: the shared adapter had never
+  set the `on_fail` hook the canvas, CefSharp and twinBASIC adapters use. It now does, so every
+  failed attempt also leaves `*_attempt_N_*.bmp` and `*_ocr.txt` with what OCR read. Checked
+  with a step made to fail on Kivy (two attempts, two dumps of 17 OCR lines) and in the Dear
+  PyGui rerun below (the deliberate No left one).
+- **Dear PyGui after these changes.** Its 9-round run was repeated on the changed adapter and
+  passed (second row of the Dear PyGui table above).
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1760,6 +1823,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **WinUI popups outlive their content.** After a minimise and restore, a WinUI 3 app can leave empty popup windows over its controls, and they take mouse clicks. Count a popup as open only when it holds the item you want, and press an element a popup covers through UIA.
 - **An embedded Chromium may give a robot nothing but pixels.** CefSharp's WPF control renders offscreen: UIA sees one Image, and `--force-renderer-accessibility` does not change that. Look for a DevTools port in the app's own process first, then for the page in UIA, and read a text field back only after it has lost focus, since the caret changes what OCR reads.
 - **A UWP app is three processes.** Match the ApplicationFrameWindow by title, take the pid from the CoreWindow inside it, look for the MessageDialog as a `Shell_Dialog` of the app's pid and for Save As in PickerHost.exe, and do not expect UIA answers from a minimised, suspended app.
+- **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -1867,5 +1931,6 @@ Rscript stress/run_stress.R neutralino 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R javafx 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R twinbasic 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R kivy 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
