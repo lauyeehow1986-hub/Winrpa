@@ -82,6 +82,7 @@ cis_titles <- c(
   javafx = paste("CardioSys", EM, "JavaFX"),
   twinbasic = paste("CardioSys", EM, "twinBASIC"),
   kivy = paste("CardioSys", EM, "Kivy"),
+  `rdp-electron` = paste("CardioSys", EM, "Electron"), `rdp-tk` = paste("CardioSys", EM, "Tkinter"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
