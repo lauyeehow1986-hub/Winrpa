@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CardioSys Tauri",
+  "version": "0.1.0",
+  "identifier": "app.cardiosys.tauri",
+  "build": {
+    "frontendDist": "../electron/renderer"
+  },
+  "app": {
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico"]
+  }
+}

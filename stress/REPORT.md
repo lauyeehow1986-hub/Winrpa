@@ -1499,6 +1499,56 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
   native `#32770` in both apps).
 - **Cold start** is from launch to the sign-in window.
 
+### Tauri 2: a release build, an injected DevTools port, and a port collision
+Task 20 is CardioSys as a **Tauri 2 release build** (`cargo tauri build --no-bundle`, a 9 MB
+exe): the Electron renderer compiled into a Rust host and shown in the system WebView2. The
+`window.cis` bridge is an initialization script that calls Rust commands, and the message boxes
+and Save As come from `tauri-plugin-dialog`. The sources and build lines are in
+[tauri/](tauri/README.md).
+
+The survey's open question was whether a Tauri release build honours an injected CDP port.
+**It does.** A release build has no DevTools of its own, but WebView2 reads
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` from the host's environment at start-up, so
+`--remote-debugging-port` there opens the port. The CDP variants therefore pass over CDP, and
+UIA alone is a variant of its own.
+
+What the robot meets ([R/tauri.R](R/tauri.R)):
+- **`rpa_launch(env = )` did nothing on Windows.** The variable has to reach the app and only
+  the app, and winrpa passed `env` to `system2()`, which on Windows adds the `NAME=VALUE`
+  strings to the command line after the program name. The app got them as arguments and opened
+  no port (fixed-in-winrpa row 34).
+- **New process names.** The host is `cardiosys-tauri.exe` with window class `Tauri Window`, and
+  the page runs in `msedgewebview2.exe`. Tauri does not copy `document.title` to the window, so
+  the bridge sends each new title to the host: "CardioSys — Sign in", then "CardioSys — Tauri".
+- **The dialogs are Electron's again.** The plugin's TaskDialog and the common Save As are
+  `#32770` windows owned by the host, so the Electron adapter answers them unchanged.
+- **Port 0** makes Chromium pick a free port and write it to `DevToolsActivePort` in the
+  WebView2 profile (`%LOCALAPPDATA%\app.cardiosys.tauri\EBWebView`). A fixed port writes no such
+  file, so a robot can only learn the port from the file when it asked for port 0.
+- **A taken port is not an error.** With another process listening on 127.0.0.1:9240, WebView2
+  listened on [::1]:9240 instead and said nothing. `rpa_web_connect(9240)` dials 127.0.0.1, so it
+  reached the other process: here a silent holder that timed out, but a second browser on that
+  port would have been driven in the app's place. The adapter now reads `/json/list` on both
+  loopback addresses and connects to the one that lists `http://tauri.localhost/`.
+  `rpa_web_connect(host = "[::1]")` works; `"::1"` without brackets does not.
+  `electron_adapter()` takes the host for this.
+- **The fallback was never needed.** If neither address serves the page, the adapter closes the
+  app and starts it again on port 0. No run got that far.
+
+| Build | Variant | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Tauri 2 release | `tauri` (CDP at 127.0.0.1:9240) | 99 / 9 / 0 | 323 | 0 | 0 | 99 | 3.0 / 3.9 | 0.32 s | **S-pass**, < 3.0% |
+| Tauri 2 release | `tauri-port0` (CDP on the port from DevToolsActivePort) | 99 / 9 / 0 | 323 | 0 | 0 | 99 | 3.0 / 3.9 | 0.32 s | **S-pass**, < 3.0% |
+| Tauri 2 release | `tauri-busy` (127.0.0.1:9240 held; CDP at [::1]:9240) | 99 / 9 / 0 | 323 | 0 | 0 | 99 | 3.1 / 5.7 | 0.35 s | **S-pass**, < 3.0% |
+| Tauri 2 release | `tauri-uia` (no port) | 99 / 9 / 0 | 323 | 0 | 0 | 99 | 3.5 / 4.4 | 0.33 s | **S-pass**, < 3.0% |
+
+This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
+- **Dialogs.** Every variant met the same 323: 115 session warnings, 81 "Record not filled",
+  27 "Unsigned report", 9 "No procedure found" and 91 "already exists" prompts in Save As.
+- **The port holder** is a PowerShell `TcpListener` on 127.0.0.1 only, so no firewall prompt.
+  The runner stops it by its process id when the run ends.
+- **Cold start** is from launch to the sign-in window.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1537,6 +1587,7 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
 | 31 | Excel | Excel publishes cell formulas, table row counts and the like as custom UIA properties identified by GUID. They are not in the tree, and winrpa could not read them, so a far row of a filtered table, or a cell's formula, could only be checked through COM. | New `rpa_uia_property()` registers the GUID (`IUIAutomationRegistrar`) and reads the property as a string, integer or logical. `rpa_excel_property()` reads one of Excel's 27 by name, and `rpa_excel_properties` lists them. |
 | 32 | Uno Skia, 20,000 rows | A row thousands down could not be reached: the list's ItemContainerPattern finds nothing, one mouse-wheel event moves at most a screenful, and there is no scroll bar peer. The list's ScrollPattern works, but winrpa had no call for it. | New `rpa_scroll_percent(target, vertical, horizontal)` reads or sets the position through ScrollPattern, with the same timeout and pending warning as the other pattern actions. |
 | 33 | MAUI password Entry | `rpa_type(secret = TRUE)` used ValuePattern.SetValue on any control that has it. A MAUI password Entry is a plain TextBox that masks itself: SetValue showed the secret in clear, read back unchanged, and the app's password stayed empty, so the login failed. | In auto mode a secret goes in by SetValue only when the element is a UIA password control (IsPassword, read by the new `cpp_uia_is_password()`); otherwise the field is selected and the text typed. |
+| 34 | Tauri | `rpa_launch(env = )` set nothing on Windows. `base::system2()` there pastes the `NAME=VALUE` strings into the command line after the program name, so the program got them as arguments and its environment was unchanged. | On Windows `rpa_launch()` sets the variables in R's environment while the process is created, then puts the old values back (internal `set_launch_env()`). A live test checks that a child `cmd.exe` sees the variable and that R does not keep it. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1667,5 +1718,9 @@ Rscript stress/run_stress.R maui-noids 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R maui-20k 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R maui-blazor 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R maui-blazor-uia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tauri 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tauri-port0 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tauri-busy 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tauri-uia 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

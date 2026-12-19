@@ -27,7 +27,10 @@ Windows.}
 \item{invisible}{Logical scalar; whether to launch without showing a window on
 Windows (defaults to \code{FALSE}).}
 
-\item{env}{Character vector of \code{NAME=VALUE} environment overrides.}
+\item{env}{Character vector of \code{NAME=VALUE} environment variables for the
+launched process. On Windows they are set in R's own environment only while
+the process is created, then put back, because \code{base::system2()} does not
+apply \code{env} there: it adds the strings to the command line.}
 }
 \value{
 Invisibly returns the integer status code from \code{base::system2()}.
