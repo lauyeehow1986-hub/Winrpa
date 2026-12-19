@@ -52,7 +52,8 @@ case-insensitive equality rather than substring search.}
 \value{
 \code{rpa_find_all()} returns a list of \code{"winrpa_element"} objects;
 \code{rpa_find()} returns the first matching \code{"winrpa_element"} or throws an
-error if no element matches.
+error if no element matches. When \code{parent} is a remote-desktop client's window
+(see \code{\link[=rpa_remote_client]{rpa_remote_client()}}) that error has class \code{winrpa_remote_session}.
 }
 \description{
 Searches the UI Automation subtree beneath \code{parent} (or the desktop root

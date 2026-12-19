@@ -46,6 +46,11 @@ Convenience wrappers around \code{\link[=rpa_wait_for]{rpa_wait_for()}} that pol
 expires. Useful in replayed and recorded scripts where targets may open
 asynchronously.
 }
+\details{
+\code{rpa_wait_find()} under a remote-desktop client's window (see \code{\link[=rpa_remote_client]{rpa_remote_client()}}) does
+not wait out \code{timeout}: the app inside is one picture, so when nothing has matched after
+1 s (or \code{timeout}, if shorter) it stops with an error of class \code{winrpa_remote_session}.
+}
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 wins <- rpa_windows()
