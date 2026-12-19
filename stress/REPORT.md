@@ -327,6 +327,7 @@ settings as the other 9-round runs apart from chaos 0.3, as the survey asks for 
 | Run | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
 | 9 rounds, `--fast` | 99 / 9 / 0 | 364 | 2 | 0 | 99 | 16.5 / 18.7 | 1.96 s (n = 801) | 2376 / 2376 | pass, < 3.0% |
+| 9 rounds, `--fast`, after the Kivy changes (task 26) | 99 / 9 / 0 | 365 | 1 | 0 | 99 | 15.8 / 20.9 | 2.19 s (n = 801) | 2376 / 2376 | pass, < 3.0% |
 | 1 round, app latency on (no `--fast`) | 11 / 1 / 0 | 39 | 1 | 0 | 11 | 17.4 / 19.8 | 3.22 s (n = 89) | 264 / 264 | clean |
 
 A step's time covers the whole action: one or two OCR reads (p95 124 ms over 4,622 reads), the
@@ -1739,12 +1740,14 @@ settings.
   (p95 2.5 s), export (3.1 s) and the Reports tab (3.1 s, which answers up to two popups) are over
   the survey's 2 s. Rows take about 19 s against Dear PyGui's 16.5 s; this run did not
   measure where the difference goes.
-- **Evidence on failure.** A failed step leaves the window screenshot and a UIA dump, which for
-  Kivy holds only the title bar; an OCR dump (`*_ocr.txt`) is written only when a read-back check
-  fails. The first run's failures left screenshots, and those were enough to find the cause.
-  This passing run had no failures.
-- **Dear PyGui was not run again.** Its path is unchanged by construction: it gets the same key
-  chords, the same "already exists" match, and the strip read only runs when no button is found.
+- **Evidence on failure.** During these runs a failed step left the window screenshot and a UIA
+  dump, which for Kivy holds only the title bar, but no OCR dump: the shared adapter had never
+  set the `on_fail` hook the canvas, CefSharp and twinBASIC adapters use. It now does, so every
+  failed attempt also leaves `*_attempt_N_*.bmp` and `*_ocr.txt` with what OCR read. Checked
+  with a step made to fail on Kivy (two attempts, two dumps of 17 OCR lines) and in the Dear
+  PyGui rerun below (the deliberate No left one).
+- **Dear PyGui after these changes.** Its 9-round run was repeated on the changed adapter and
+  passed (second row of the Dear PyGui table above).
 
 ## What broke, and what changed in winrpa
 

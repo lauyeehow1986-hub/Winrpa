@@ -169,6 +169,9 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
 
     login = function(ctx) {
       ctx$answer_inpage <- answer_inpage
+      # F-pass: each failed attempt leaves a screenshot and what OCR read beside it. The UIA dump
+      # rpa_step writes holds only the title bar here.
+      ctx$on_fail <- function(ctx, label) cis_evidence(ctx, label, screen(ctx, max_age = 0))
       w <- rpa_wait_window(cis_signin, timeout = 30)
       ctx$signin <- w
       ctx$pid <- info(w)$pid
