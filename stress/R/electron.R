@@ -3,7 +3,7 @@
 # the warnings are in-page modals, and the session warning plus Save As are native windows,
 # which only UIA can reach.
 
-electron_adapter <- function(port = 9233L) {
+electron_adapter <- function(port = 9233L, host = "127.0.0.1") {
   js <- function(ctx, code) rpa_web_eval(ctx$web, code)
   visible <- function(ctx, id) isTRUE(js(ctx, sprintf("!document.getElementById('%s').hidden", id)))
   btn <- function(text) sprintf("//button[normalize-space(.)='%s']", text)
@@ -27,7 +27,7 @@ electron_adapter <- function(port = 9233L) {
       ctx$main <- w
       cis_check_sandbox(ctx$pid)
       cis_close_explorer(ctx)
-      ctx$web <- rpa_web_connect(port = port, timeout = 20)
+      ctx$web <- rpa_web_connect(port = port, host = host, timeout = 20)
       ctx$answer_inpage <- answer_inpage
       rpa_web_wait_selector(ctx$web, css = "#user", timeout = 20)
       rpa_web_type(ctx$web, "cardio1", css = "#user")

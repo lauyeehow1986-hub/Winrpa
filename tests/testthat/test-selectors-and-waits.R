@@ -104,6 +104,37 @@ test_that("rpa_launch defaults to visible launch and validates arguments", {
   expect_error(rpa_launch("notepad.exe", env = 123), "env")
 })
 
+test_that("set_launch_env sets variables and puts the old values back", {
+  had <- Sys.getenv("WINRPA_T_HAD", unset = NA_character_)
+  on.exit(if (is.na(had)) Sys.unsetenv("WINRPA_T_HAD") else Sys.setenv(WINRPA_T_HAD = had), add = TRUE)
+  Sys.setenv(WINRPA_T_HAD = "before")
+  Sys.unsetenv("WINRPA_T_NEW")
+
+  restore <- set_launch_env(c("WINRPA_T_HAD=a=b c", "WINRPA_T_NEW=new"))
+  expect_identical(Sys.getenv("WINRPA_T_HAD"), "a=b c")
+  expect_identical(Sys.getenv("WINRPA_T_NEW"), "new")
+  restore()
+  expect_identical(Sys.getenv("WINRPA_T_HAD"), "before")
+  expect_true(is.na(Sys.getenv("WINRPA_T_NEW", unset = NA_character_)))
+
+  expect_error(set_launch_env("=x"), "NAME=VALUE")
+  expect_error(set_launch_env("NOEQUALS"), "NAME=VALUE")
+})
+
+test_that("rpa_launch passes env to the child on Windows and leaves R's environment as it was", {
+  skip_on_cran()
+  skip_if_not(.Platform$OS.type == "windows")
+  skip_if_not(isTRUE(tryCatch({ winrpa:::rpa_session_check(); TRUE }, error = function(e) FALSE)),
+              "no interactive desktop session")
+  out <- tempfile(fileext = ".txt")
+  on.exit(unlink(out), add = TRUE)
+  Sys.unsetenv("WINRPA_T_CHILD")
+  rpa_launch("cmd.exe", c("/c", "echo", "[%WINRPA_T_CHILD%]>", shQuote(out, type = "cmd")),
+             env = "WINRPA_T_CHILD=from-r", wait = TRUE, invisible = TRUE)
+  expect_identical(trimws(readLines(out, warn = FALSE)), "[from-r]")
+  expect_true(is.na(Sys.getenv("WINRPA_T_CHILD", unset = NA_character_)))
+})
+
 test_that("rpa_type defaults to 5ms pacing, supports paste mode, and blocks paste with secret", {
   fmls <- formals(rpa_type)
   expect_identical(fmls$delay_ms, 5L)

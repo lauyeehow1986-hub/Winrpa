@@ -906,7 +906,10 @@ rpa_hook_drain <- function() {
 #'   Windows.
 #' @param invisible Logical scalar; whether to launch without showing a window on
 #'   Windows (defaults to `FALSE`).
-#' @param env Character vector of `NAME=VALUE` environment overrides.
+#' @param env Character vector of `NAME=VALUE` environment variables for the
+#'   launched process. On Windows they are set in R's own environment only while
+#'   the process is created, then put back, because `base::system2()` does not
+#'   apply `env` there: it adds the strings to the command line.
 #'
 #' @return Invisibly returns the integer status code from `base::system2()`.
 #' @export
@@ -939,10 +942,14 @@ rpa_launch <- function(command,
 
   rpa_session_check()
   status <- if (.Platform$OS.type == "windows") {
+    # system2() pastes 'env' into the command line on Windows, where the program would get
+    # "NAME=VALUE" as an argument. The child copies R's environment when it is created, so set
+    # the variables for that moment and put the old values back afterwards.
+    restore <- set_launch_env(env)
+    on.exit(restore(), add = TRUE)
     system2(
       command = command,
       args = args,
-      env = env,
       wait = wait,
       minimized = minimized,
       invisible = invisible
@@ -951,6 +958,24 @@ rpa_launch <- function(command,
     system2(command = command, args = args, env = env, wait = wait)
   }
   invisible(status)
+}
+
+# Sets "NAME=VALUE" variables in R's environment and returns a function that puts back the
+# values they had (unsetting those that were not set).
+set_launch_env <- function(env) {
+  if (!length(env)) return(function() invisible())
+  eq <- regexpr("=", env, fixed = TRUE)
+  if (any(eq < 2L)) rlang::abort("'env' entries must look like NAME=VALUE.")
+  nm <- substr(env, 1L, eq - 1L)
+  val <- substr(env, eq + 1L, nchar(env))
+  old <- Sys.getenv(nm, unset = NA_character_, names = TRUE)
+  do.call(Sys.setenv, as.list(stats::setNames(val, nm)))
+  function() {
+    gone <- is.na(old)
+    if (any(gone)) Sys.unsetenv(nm[gone])
+    if (any(!gone)) do.call(Sys.setenv, as.list(stats::setNames(old[!gone], nm[!gone])))
+    invisible()
+  }
 }
 
 #' Focus, Resize, or Close a Desktop Window

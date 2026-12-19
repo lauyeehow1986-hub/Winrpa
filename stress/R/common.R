@@ -75,6 +75,8 @@ cis_titles <- c(
   `uno-winappsdk` = paste("CardioSys", EM, "Uno"), `uno-winappsdk-20k` = paste("CardioSys", EM, "Uno"),
   maui = paste("CardioSys", EM, "MAUI"), `maui-noids` = paste("CardioSys", EM, "MAUI"), `maui-20k` = paste("CardioSys", EM, "MAUI"),
   `maui-blazor` = paste("CardioSys", EM, "MAUI Blazor"), `maui-blazor-uia` = paste("CardioSys", EM, "MAUI Blazor"),
+  tauri = paste("CardioSys", EM, "Tauri"), `tauri-port0` = paste("CardioSys", EM, "Tauri"),
+  `tauri-busy` = paste("CardioSys", EM, "Tauri"), `tauri-uia` = paste("CardioSys", EM, "Tauri"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
@@ -140,7 +142,8 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `cefwpf-cdp` = , `cefwpf-cdp-a11y` = , `cefwpf-a11y` = "cefwpf",
                      `avalonia-noids` = , `avalonia-20k` = , `avalonia-ecg` = "avalonia",
                      `uno-skia` = , `uno-skia-noids` = , `uno-skia-20k` = , `uno-skia-ecg` = , `uno-winappsdk` = , `uno-winappsdk-20k` = "uno",
-                     `maui-noids` = , `maui-20k` = "maui", `maui-blazor-uia` = "maui-blazor", app)
+                     `maui-noids` = , `maui-20k` = "maui", `maui-blazor-uia` = "maui-blazor",
+                     `tauri-port0` = , `tauri-busy` = , `tauri-uia` = "tauri", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
