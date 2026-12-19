@@ -21,6 +21,7 @@ obj/
 qt/build/
 winforms/build/
 swing/build/
+javafx/build/
 win32/build/
 atl/build/
 axhost/build/

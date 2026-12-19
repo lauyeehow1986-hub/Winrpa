@@ -1602,6 +1602,52 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
   its login takes 6.4 s against 1.4 to 1.7 s for the others.
 - **Cold start** is from launch to the sign-in window.
 
+### JavaFX: real UIA, counter AutomationIds
+Task 22 is CardioSys in **JavaFX (OpenJFX 25.0.5 on JDK 25)**: one source file using
+`javafx.controls`, compiled to classes and started by `javaw` with the SDK on the module path
+(there is no exe, since jpackage would need the separate jmods). The source and build line are
+in [javafx/](javafx/README.md) and the adapter is [R/javafx.R](R/javafx.R).
+
+What the robot meets:
+- **JavaFX has its own UIA provider (WinAccessible).** Fields are `Edit`s named by their label,
+  buttons are `Button`s, tabs are `TabItem`s, and the TableView is a `Table` (not a
+  `DataGrid`). `cis_login_native()` and the Save As helpers work unchanged: FileChooser is the
+  shell's common dialog. Every window, Alerts included, is a `GlassWndClass-GlassWindowClass-N`
+  window of `javaw.exe`, with N counting up.
+- **AutomationId is "JavaFX" plus a counter for the whole process (finding).** It is handed out
+  when UIA first asks for a node, not in tree order: on the sign-in window the Window is
+  JavaFX1, the User name field JavaFX2 and its label JavaFX4. `Node.setId()` has no effect on
+  it. The same run of queries gives the same ids: the main window's Search button was JavaFX37
+  at login and after the last Home, in the trial and in the 9-round run alike.
+- **Every showing of a prompt gets new ids.** The adapter noted the button's id each time and
+  tried the first showing's id as a selector (`automation_id = ..., control_type = "Button"`) on
+  each later one. Over 214 prompts it found the button 0 times in 210 tries:
+
+  | Prompt | Shown | Distinct button ids | Distinct windows | First id as selector |
+  |---|---|---|---|---|
+  | Session will expire / OK | 97 | 97 | 97 | 0 of 96 |
+  | Record not filled / Yes | 81 | 81 | 81 | 0 of 80 |
+  | Unsigned report / Yes | 27 | 27 | 27 | 0 of 26 |
+  | No procedure found / OK | 9 | 9 | 9 | 0 of 8 |
+
+  The session warning is one `Alert` object shown again each time, and it still got a new
+  window and new ids on every showing. The adapter answers all prompts by Name + ControlType.
+- **The desktop recorder would have kept these ids,** since it ranks AutomationId first. It now
+  rejects `JavaFX` + digits (fixed-in-winrpa row 35). All 429 ids the run saw are flagged.
+- **The tooltip is not a Name.** The graphic-only Home button has the tooltip "Home", but UIA
+  gives it no Name and no HelpText, so the adapter takes the leftmost unnamed Button.
+
+| Build | Variant | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| OpenJFX 25.0.5 on JDK 25 (classes, `javaw`) | `javafx` | 99 / 9 / 0 | 313 | 0 | 0 | 99 | 3.7 / 4.3 | 0.94 s | **S-pass**, < 3.0% |
+
+This used `javafx 9 --direct --fast --chaos 0.2 --seed 11`.
+- **Dialogs.** 97 session warnings, 81 "Record not filled", 27 "Unsigned report", 9 "No
+  procedure found" and 99 "already exists" prompts in Save As (the 1-round trial had already
+  saved every report).
+- **Cold start** is from launch to the sign-in window; login took 2.5 s.
+- **Ids per prompt** are written to `stress/out/javafx/javafx_ids.csv`.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1641,6 +1687,7 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
 | 32 | Uno Skia, 20,000 rows | A row thousands down could not be reached: the list's ItemContainerPattern finds nothing, one mouse-wheel event moves at most a screenful, and there is no scroll bar peer. The list's ScrollPattern works, but winrpa had no call for it. | New `rpa_scroll_percent(target, vertical, horizontal)` reads or sets the position through ScrollPattern, with the same timeout and pending warning as the other pattern actions. |
 | 33 | MAUI password Entry | `rpa_type(secret = TRUE)` used ValuePattern.SetValue on any control that has it. A MAUI password Entry is a plain TextBox that masks itself: SetValue showed the secret in clear, read back unchanged, and the app's password stayed empty, so the login failed. | In auto mode a secret goes in by SetValue only when the element is a UIA password control (IsPassword, read by the new `cpp_uia_is_password()`); otherwise the field is selected and the text typed. |
 | 34 | Tauri | `rpa_launch(env = )` set nothing on Windows. `base::system2()` there pastes the `NAME=VALUE` strings into the command line after the program name, so the program got them as arguments and its environment was unchanged. | On Windows `rpa_launch()` sets the variables in R's environment while the process is created, then puts the old values back (internal `set_launch_env()`). A live test checks that a child `cmd.exe` sees the variable and that R does not keep it. |
+| 35 | JavaFX | The desktop recorder ranks AutomationId first and kept JavaFX's ids, which are "JavaFX" plus a counter for the whole process (WinAccessible), handed out as UIA first asks for each node; `Node.setId()` does not change them. Every showing of a prompt got new ids (in 210 later showings the first showing's id found nothing), so a recorded click on an Alert button could never replay. | `is_stable_automation_id()` rejects `JavaFX` followed by digits only, so the recorder falls back to Name + ControlType. Other ids that merely start with `JavaFX`, such as `JavaFXChart`, still count as stable. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1779,5 +1826,6 @@ Rscript stress/run_stress.R wails 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wails-uia 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R javafx 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
