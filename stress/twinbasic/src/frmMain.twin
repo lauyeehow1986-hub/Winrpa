@@ -1,0 +1,316 @@
+Class frmMain
+    ' The main window. Everything a user reads here is a windowless Label (field captions and
+    ' values, the drawn tabs, the FlexGrid-style results grid, the status bar): they have no
+    ' window and no accessibility object, so UI Automation sees only the form, the menu bar, the
+    ' text box, the buttons and the Documents list box.
+
+    Private Const TAB_SUMMARY As Long = 0, TAB_MEDS As Long = 3, TAB_REPORTS As Long = 4
+    Private Const BTNFACE As Long = &H8000000F, WINDOW_BG As Long = &H80000005, WINDOW_TEXT As Long = &H80000008
+    Private Const HILITE As Long = &H8000000D, HILITE_TEXT As Long = &H8000000E
+
+    Private found As Long        ' row of the search result (0 = none)
+    Private selected As Boolean  ' the result row is selected in the grid
+    Private current As Long      ' row of the open record (0 = none)
+    Private prevTab As Long
+    Private searching As Boolean
+    Private modal As Boolean
+    Private query As String
+
+    Private Function TabName(ByVal t As Long) As String
+        Return Choose(t + 1, "Summary", "Procedure", "Haemodynamics", "Medications", "Reports")
+    End Function
+
+    Private Function C(ByVal name As String) As Object
+        Return Me.Controls(name)
+    End Function
+
+    ' ---- form ------------------------------------------------------------------------------------
+    Private Sub Form_Load()
+        Me.Caption = "CardioSys " & ChrW(&H2014) & " twinBASIC"
+        ShowPage True
+        SetStatus "Ready. Enter a procedure number."
+    End Sub
+
+    Private Sub Form_Activate()
+        Static once As Boolean
+        If once Then Exit Sub
+        once = True
+        If txtProc.Visible Then txtProc.SetFocus
+    End Sub
+
+    Private Sub Form_Resize()
+        If Me.WindowState = vbMinimized Then Exit Sub
+        lblStatus.Top = Me.ScaleHeight - lblStatus.Height
+        lblStatus.Width = Me.ScaleWidth
+        shpRule.Width = Me.ScaleWidth
+    End Sub
+
+    Private Sub mnuExit_Click()
+        Unload Me
+    End Sub
+
+    Private Sub SetStatus(ByVal s As String)
+        lblStatus.Caption = " " & s
+    End Sub
+
+    Private Function ModalAsk(ByVal text As String, ByVal yesNo As Boolean) As String
+        modal = True
+        ModalAsk = Ask(Me.hWnd, text, yesNo)
+        modal = False
+    End Function
+
+    Private Sub ShowPage(ByVal home As Boolean)
+        Dim i As Long
+        lblSearchTitle.Visible = home: lblSearchHint.Visible = home: lblProcNo.Visible = home
+        txtProc.Visible = home: cmdSearch.Visible = home: shpGrid.Visible = home: cmdOpen.Visible = home
+        For i = 0 To 5
+            C("lblHead" & i).Visible = home
+            C("lblCell" & i).Visible = home And found > 0
+        Next
+        lblHeader.Visible = Not home: shpBody.Visible = Not home
+        For i = 0 To 4
+            C("lblTab" & i).Visible = Not home
+        Next
+        If home Then
+            For i = 0 To 5
+                C("lblKey" & i).Visible = False
+                C("lblVal" & i).Visible = False
+            Next
+            lblDocs.Visible = False: lstDocs.Visible = False: lblDocsHint.Visible = False
+        End If
+    End Sub
+
+    ' ---- search and the results grid ---------------------------------------------------------------
+    Private Sub cmdSearch_Click()
+        StartSearch
+    End Sub
+
+    Private Sub txtProc_KeyPress(KeyAscii As Integer)
+        If KeyAscii = 13 Then
+            KeyAscii = 0
+            StartSearch
+        End If
+    End Sub
+
+    Private Sub StartSearch()
+        Dim q As String = Trim$(txtProc.Text)
+        If Len(q) = 0 Or searching Then Exit Sub
+        searching = True
+        query = q
+        LogEvent "search", "proc_no", q
+        found = 0
+        ClearGrid
+        cmdSearch.Enabled = False
+        SetStatus "Searching..."
+        tmrSearch.Interval = DelayMs(300, 1200)
+        tmrSearch.Enabled = True
+    End Sub
+
+    Private Sub tmrSearch_Timer()
+        tmrSearch.Enabled = False
+        FinishSearch
+    End Sub
+
+    Private Sub FinishSearch()
+        searching = False
+        cmdSearch.Enabled = True
+        Dim r As Long = FindProc(query)
+        If r = 0 Then
+            SetStatus "No match."
+            ModalAsk "No procedure found for " & query & ".", False
+            If txtProc.Visible Then txtProc.SetFocus
+            Exit Sub
+        End If
+        Dim keys As Variant = Array("proc_no", "mrn", "patient_name", "procedure", "proc_date", "cardiologist")
+        Dim i As Long
+        For i = 0 To 5
+            With C("lblCell" & i)
+                .Caption = " " & Fld(r, keys(i))
+                .BackColor = WINDOW_BG
+                .ForeColor = WINDOW_TEXT
+                .Visible = True
+            End With
+        Next
+        found = r
+        selected = False
+        SyncOpen
+        SetStatus "1 procedure found. Select it, then Open."
+    End Sub
+
+    Private Sub ClearGrid()
+        Dim i As Long
+        selected = False
+        For i = 0 To 5
+            C("lblCell" & i).Caption = ""
+            C("lblCell" & i).Visible = False
+        Next
+        SyncOpen
+    End Sub
+
+    Private Sub SyncOpen()
+        cmdOpen.Enabled = found > 0 And selected
+    End Sub
+
+    Private Sub SelectRow()
+        If found = 0 Then Exit Sub
+        Dim i As Long
+        selected = True
+        For i = 0 To 5
+            C("lblCell" & i).BackColor = HILITE
+            C("lblCell" & i).ForeColor = HILITE_TEXT
+        Next
+        SyncOpen
+    End Sub
+
+    Private Sub lblCell0_Click(): SelectRow: End Sub
+    Private Sub lblCell1_Click(): SelectRow: End Sub
+    Private Sub lblCell2_Click(): SelectRow: End Sub
+    Private Sub lblCell3_Click(): SelectRow: End Sub
+    Private Sub lblCell4_Click(): SelectRow: End Sub
+    Private Sub lblCell5_Click(): SelectRow: End Sub
+    Private Sub lblCell0_DblClick(): SelectRow: OpenRecord: End Sub
+    Private Sub lblCell1_DblClick(): SelectRow: OpenRecord: End Sub
+    Private Sub lblCell2_DblClick(): SelectRow: OpenRecord: End Sub
+    Private Sub lblCell3_DblClick(): SelectRow: OpenRecord: End Sub
+    Private Sub lblCell4_DblClick(): SelectRow: OpenRecord: End Sub
+    Private Sub lblCell5_DblClick(): SelectRow: OpenRecord: End Sub
+
+    Private Sub cmdOpen_Click()
+        OpenRecord
+    End Sub
+
+    ' ---- the record ------------------------------------------------------------------------------
+    Private Sub OpenRecord()
+        If found = 0 Or Not selected Then Exit Sub
+        current = found
+        Dim r As Long = current
+        LogEvent "open", "proc_no", Fld(r, "proc_no")
+        lblHeader.Caption = Fld(r, "patient_name") & "   MRN " & Fld(r, "mrn") & "   DOB " & Fld(r, "dob") & "   " & _
+            Fld(r, "sex") & "   " & ChrW(&H2022) & "   " & Fld(r, "proc_no")
+        prevTab = TAB_SUMMARY
+        ShowPage False
+        ShowTab TAB_SUMMARY
+        SetStatus "Record open: " & Fld(r, "proc_no")
+    End Sub
+
+    Private Sub lblTab0_Click(): TabClick 0: End Sub
+    Private Sub lblTab1_Click(): TabClick 1: End Sub
+    Private Sub lblTab2_Click(): TabClick 2: End Sub
+    Private Sub lblTab3_Click(): TabClick 3: End Sub
+    Private Sub lblTab4_Click(): TabClick 4: End Sub
+
+    Private Sub TabClick(ByVal t As Long)
+        If current = 0 Or modal Or t = prevTab Then Exit Sub
+        Dim missing As String = Fld(current, "missing_field")
+        If t = TAB_REPORTS And prevTab = TAB_MEDS And Len(missing) > 0 Then
+            If ModalAsk("Record not filled: " & missing & " is missing. Continue anyway?", True) <> "Yes" Then Exit Sub
+            If current = 0 Then Exit Sub
+        End If
+        EnterTab t
+    End Sub
+
+    Private Sub EnterTab(ByVal t As Long)
+        If SessionWarningDue() Then ModalAsk "Session will expire in 5 minutes.", False
+        prevTab = t
+        LogEvent "tab", "proc_no", Fld(current, "proc_no"), "tab", TabName(t)
+        ShowTab t
+    End Sub
+
+    Private Sub ShowTab(ByVal t As Long)
+        Dim r As Long = current, i As Long, n As Long
+        Dim mf As String = Fld(r, "missing_field")
+        Dim keys(5) As String, vals(5) As String
+        For i = 0 To 4
+            With C("lblTab" & i)
+                .BackColor = IIf(i = t, WINDOW_BG, BTNFACE)
+                .FontBold = (i = t)
+            End With
+        Next
+        Select Case t
+            Case 0
+                keys(0) = "Patient": vals(0) = Fld(r, "patient_name")
+                keys(1) = "MRN": vals(1) = Fld(r, "mrn")
+                keys(2) = "Date of birth": vals(2) = Fld(r, "dob")
+                keys(3) = "Sex": vals(3) = Fld(r, "sex")
+                keys(4) = "Report": vals(4) = IIf(Fld(r, "signed") = "Y", "Signed", "Unsigned draft")
+                n = 5
+            Case 1
+                keys(0) = "Procedure": vals(0) = Fld(r, "procedure")
+                keys(1) = "Date": vals(1) = Fld(r, "proc_date")
+                keys(2) = "Cardiologist": vals(2) = Fld(r, "cardiologist")
+                keys(3) = "Access site": vals(3) = IIf(mf = "Access site", "", "Right radial")
+                n = 4
+            Case 2
+                keys(0) = "LVEF (%)": vals(0) = Fld(r, "lvef")
+                keys(1) = "Aortic pressure (mmHg)": vals(1) = Fld(r, "ao_pressure")
+                keys(2) = "LVEDP (mmHg)": vals(2) = Fld(r, "lv_edp")
+                keys(3) = "Cardiac output (L/min)": vals(3) = Fld(r, "cardiac_output")
+                keys(4) = "Fluoroscopy time": vals(4) = IIf(mf = "Fluoroscopy time", "", "8.4 min")
+                keys(5) = "Contrast volume": vals(5) = IIf(mf = "Contrast volume", "", "120 mL")
+                n = 6
+            Case 3
+                Dim meds() As String = Split(Fld(r, "medications"), ";")
+                For i = 0 To UBound(meds)
+                    If i > 5 Then Exit For
+                    keys(i) = "Medication": vals(i) = Trim$(meds(i))
+                    n = i + 1
+                Next
+        End Select
+        For i = 0 To 5
+            C("lblKey" & i).Caption = keys(i)
+            C("lblVal" & i).Caption = IIf(i < n And Len(vals(i)) = 0, ChrW(&H2014), vals(i))
+            C("lblKey" & i).Visible = i < n
+            C("lblVal" & i).Visible = i < n
+        Next
+        Dim docs As Boolean = (t = TAB_REPORTS)
+        lblDocs.Visible = docs: lstDocs.Visible = docs: lblDocsHint.Visible = docs
+        If docs Then
+            lstDocs.Clear
+            lstDocs.AddItem Fld(r, "proc_no") & "_cath_report.pdf  (" & IIf(Fld(r, "signed") = "Y", "signed", "draft") & ")"
+            lstDocs.AddItem "Consent form (scanned)"
+            lstDocs.AddItem "Discharge letter (pending)"
+            lstDocs.ListIndex = 0
+        End If
+    End Sub
+
+    ' ---- Actions > Export PDF... -------------------------------------------------------------------
+    Private Sub mnuExport_Click()
+        If current = 0 Or prevTab <> TAB_REPORTS Or Not lblHeader.Visible Then
+            SetStatus "Open a record's Reports tab to export."
+            Exit Sub
+        End If
+        Dim r As Long = current, path As String
+        modal = True
+        If Fld(r, "signed") <> "Y" Then
+            If Ask(Me.hWnd, "Unsigned report. Export a draft copy?", True) <> "Yes" Then modal = False: Exit Sub
+        End If
+        If SessionWarningDue() Then Ask Me.hWnd, "Session will expire in 5 minutes.", False
+        path = SaveAs(Me.hWnd, Fld(r, "proc_no") & "_cath_report.pdf")
+        If Len(path) = 0 Then
+            LogEvent "save_cancel", "proc_no", Fld(r, "proc_no")
+            modal = False
+            Exit Sub
+        End If
+        On Error GoTo failed
+        WritePdf r, path
+        SetStatus "Saved " & path
+        modal = False
+        Exit Sub
+    failed:
+        Ask Me.hWnd, "Could not write " & path & ".", False
+        modal = False
+    End Sub
+
+    ' ---- Home ---------------------------------------------------------------------------------------
+    Private Sub cmdHome_Click()
+        If current = 0 Or modal Then Exit Sub
+        LogEvent "home"
+        current = 0: found = 0
+        txtProc.Text = ""
+        ClearGrid
+        ShowPage True
+        SetStatus "Ready. Enter a procedure number."
+        txtProc.SetFocus
+    End Sub
+
+End Class

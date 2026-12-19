@@ -1250,10 +1250,17 @@ rpa_find_item <- function(container, value, property = c("name", "automation_id"
 
 # TRUE unless the element's value can be read and differs from what was set. Line endings
 # are normalised first (a multi-line edit reports \r\n). A read that fails, as a password
-# field's does, counts as taken.
+# field's does, counts as taken. So does an empty read of a password control: UIA's Win32
+# proxy reads an ES_PASSWORD Edit of another process as "" (WM_GETTEXT returns nothing)
+# instead of failing. Treating that as "not taken" made rpa_type() type the secret again
+# after SetValue, and a legacy Edit (a VB6 TextBox) has no Ctrl+A to select the first copy.
 value_took <- function(target, text) {
   got <- tryCatch(cpp_uia_get_value(target$ptr), error = function(e) NULL)
   if (is.null(got)) return(TRUE)
+  if (!nzchar(got) && nzchar(text) &&
+      identical(tryCatch(cpp_uia_is_password(target$ptr), error = function(e) NA_integer_), 1L)) {
+    return(TRUE)
+  }
   norm <- function(s) gsub("\r\n?", "\n", s)
   identical(norm(got), norm(text))
 }

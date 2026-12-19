@@ -1,0 +1,25 @@
+Class frmSignIn
+
+    Private Sub Form_Load()
+        Me.Caption = "CardioSys " & ChrW(&H2014) & " Sign in"
+    End Sub
+
+    Private Sub Form_Activate()
+        txtUser.SetFocus
+    End Sub
+
+    Private Sub cmdLogin_Click()
+        Dim u As String = Trim$(txtUser.Text)
+        If u = "cardio1" And txtPw.Text = "Test-1234" Then   ' synthetic test account
+            LogEvent "login_ok", "user", u
+            frmSplash.Show
+            Unload Me
+        Else
+            LogEvent "login_fail", "user", u
+            Ask Me.hWnd, "Wrong user ID or password.", False
+            txtPw.Text = ""
+            txtPw.SetFocus
+        End If
+    End Sub
+
+End Class

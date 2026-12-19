@@ -1,0 +1,24 @@
+Class frmSplash
+
+    Private steps As Long
+    Private i As Long
+
+    Private Sub Form_Load()
+        Me.Caption = "CardioSys " & ChrW(&H2014) & " Loading"
+        Dim total As Long = IIf(OptFast, 300, 2000 + CLng(Rnd() * 4000))
+        steps = total \ 50
+        If steps < 1 Then steps = 1
+        tmrTick.Enabled = True
+    End Sub
+
+    Private Sub tmrTick_Timer()
+        i = i + 1
+        lblBar.Width = (shpTrack.Width - 2) * IIf(i > steps, steps, i) / steps
+        If i >= steps Then
+            tmrTick.Enabled = False
+            frmMain.Show
+            Unload Me
+        End If
+    End Sub
+
+End Class

@@ -1648,6 +1648,44 @@ This used `javafx 9 --direct --fast --chaos 0.2 --seed 11`.
 - **Cold start** is from launch to the sign-in window; login took 2.5 s.
 - **Ids per prompt** are written to `stress/out/javafx/javafx_ids.csv`.
 
+### twinBASIC: a VB6 form, windowless Labels read by OCR
+Task 24 is CardioSys as a **VB6-style app built with twinBASIC** (BETA 1063, Community
+edition), compiled headlessly to a 32-bit exe. The project is generated from text; the source,
+the generator and the build line are in [twinbasic/](twinbasic/README.md), and the adapter is
+[R/twinbasic.R](R/twinbasic.R).
+
+What the robot meets:
+- **The text is windowless.** Every Label and Shape is painted by the form and has no window,
+  so UIA (through its MSAA/Win32 proxy for VB6 forms) does not see it: the captions, the
+  results grid, the record page's tabs, the field names and values, and the status bar.
+  UIA sees the `ThunderRT6TextBox` Edits (without names), the `ThunderRT6CommandButton`s, the
+  `ThunderRT6ListBox` of documents and the menu bar.
+- **So this is an F-pass.** The adapter drives the windowed controls through UIA and reads
+  the Labels by OCR, clicking grid rows and tabs at the words OCR found. Every step is checked
+  by what OCR reads back on the window, and each view's fixed labels are read by a fresh OCR
+  pass. The Reports step also needs the report's ListItem in UIA.
+- **The password box reads back as "".** UIA's Win32 proxy returns an empty string, not an
+  error, for a password Edit of another process. `rpa_type(secret = TRUE)` took that as "not
+  taken" and typed the password again over the one SetValue had put in. Ctrl+A selects nothing
+  in this Edit (SetValue "abc", then Ctrl+A and typing "xyz", left "abcxyz"), so the password
+  went in twice and the login failed (fixed-in-winrpa row 36).
+- **A generator bug, not a winrpa one.** The first Export attempts left the Actions menu open
+  and fired no event: every item had been built as an empty submenu (`WindowList = True`, see
+  the twinBASIC README).
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| twinBASIC BETA 1063, win32 exe | 99 / 9 / 0 | 333 | 0 | 0 | 99 | 6.0 / 6.8 | 1.04 s (n = 801) | 2178 / 2178 | **S-pass and F-pass**, < 3.0% |
+
+This used `twinbasic 9 --direct --fast --chaos 0.2 --seed 11`.
+- **Dialogs.** 124 session warnings, 81 "Record not filled", 27 "Unsigned report", 9 "No
+  procedure found" and 92 "already exists" prompts in Save As (the trial had already saved four
+  reports, and the earlier rounds the rest).
+- **OCR.** 2143 reads of the window, p95 80 ms each. Login took 1.6 s.
+- **No step failed,** so the F-pass rule of a screenshot and OCR dump per failure was not
+  needed in this run. The trial before the menu fix left one for each failed Export attempt,
+  and the screenshots showed the submenu arrows.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1688,6 +1726,7 @@ This used `javafx 9 --direct --fast --chaos 0.2 --seed 11`.
 | 33 | MAUI password Entry | `rpa_type(secret = TRUE)` used ValuePattern.SetValue on any control that has it. A MAUI password Entry is a plain TextBox that masks itself: SetValue showed the secret in clear, read back unchanged, and the app's password stayed empty, so the login failed. | In auto mode a secret goes in by SetValue only when the element is a UIA password control (IsPassword, read by the new `cpp_uia_is_password()`); otherwise the field is selected and the text typed. |
 | 34 | Tauri | `rpa_launch(env = )` set nothing on Windows. `base::system2()` there pastes the `NAME=VALUE` strings into the command line after the program name, so the program got them as arguments and its environment was unchanged. | On Windows `rpa_launch()` sets the variables in R's environment while the process is created, then puts the old values back (internal `set_launch_env()`). A live test checks that a child `cmd.exe` sees the variable and that R does not keep it. |
 | 35 | JavaFX | The desktop recorder ranks AutomationId first and kept JavaFX's ids, which are "JavaFX" plus a counter for the whole process (WinAccessible), handed out as UIA first asks for each node; `Node.setId()` does not change them. Every showing of a prompt got new ids (in 210 later showings the first showing's id found nothing), so a recorded click on an Alert button could never replay. | `is_stable_automation_id()` rejects `JavaFX` followed by digits only, so the recorder falls back to Name + ControlType. Other ids that merely start with `JavaFX`, such as `JavaFXChart`, still count as stable. |
+| 36 | twinBASIC | `rpa_type(secret = TRUE)` on a VB6 password TextBox (`ThunderRT6TextBox`): SetValue put the password in, but UIA's Win32 proxy reads a password Edit of another process as "" instead of failing. `value_took()` took the empty read as "not taken", and the fallback selected with Ctrl+A and typed the password again. Ctrl+A selects nothing in this Edit, so the password went in twice and the login failed. | `value_took()` counts an empty read of a UIA password control (IsPassword) as taken, as it already did a failed read. A control that is not a password field and reads "" still counts as not taken. Headless tests cover both. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1827,5 +1866,6 @@ Rscript stress/run_stress.R wails-uia 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R javafx 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R twinbasic 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
