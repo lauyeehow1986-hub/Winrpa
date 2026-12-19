@@ -396,6 +396,10 @@ cpp_uia_get_value <- function(elem_xptr) {
   .Call(`_winrpa_cpp_uia_get_value`, elem_xptr)
 }
 
+cpp_uia_is_password <- function(elem_xptr) {
+  .Call(`_winrpa_cpp_uia_is_password`, elem_xptr)
+}
+
 cpp_uia_text_read <- function(elem_xptr, visible) {
   .Call(`_winrpa_cpp_uia_text_read`, elem_xptr, visible)
 }

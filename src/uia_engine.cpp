@@ -1452,6 +1452,25 @@ std::string cpp_uia_get_value(SEXP elem_xptr) {
 #endif
 }
 
+// Whether the element says it is a password control (UIA IsPassword): 1 or 0, NA when the
+// provider does not answer. Used by rpa_type(secret = TRUE) to pick SetValue or keystrokes.
+[[cpp11::register]]
+int cpp_uia_is_password(SEXP elem_xptr) {
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw](IUIAutomation*) -> int {
+    BOOL password = FALSE;
+    if (FAILED(el_raw->get_CurrentIsPassword(&password))) return NA_LOGICAL;
+    return password ? 1 : 0;
+  });
+  return res;
+#else
+  (void)elem_xptr;
+  winrpa::require_windows_or_stop("cpp_uia_is_password()");
+  return NA_LOGICAL;
+#endif
+}
+
 // The text of an element's UIA TextPattern: the visible ranges (a terminal returns one per screen
 // row), or the whole document as one range. Each range comes with its bounding rectangles in
 // screen pixels, (left, top, width, height) per rectangle, so callers can map text to pixels.
