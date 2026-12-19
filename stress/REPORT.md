@@ -1549,6 +1549,59 @@ This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
   The runner stops it by its process id when the run ends.
 - **Cold start** is from launch to the sign-in window.
 
+### Wails v3 and Neutralinojs: two more WebView2 hosts, two more IPC models
+Task 21 puts the same Electron page in two more WebView2 hosts, both release builds with
+DevTools off. **Wails v3.0.0** is a Go host (a 10 MB exe). `window.cis` calls bound Go methods
+through the Wails runtime: each call is a `fetch` POST to `/wails/runtime`, which the host
+answers from WebView2's WebResourceRequested event. **Neutralinojs 6.11** is the stock 2.5 MB
+`neutralino` binary with no host code of ours. `window.cis` is page script that calls
+Neutralino's native API (`os`, `filesystem`, `window`) as JSON over a WebSocket. The binary
+serves both that socket and the page on a random 127.0.0.1 port. The sources and build lines
+are in [wails/](wails/README.md) and [neutralino/](neutralino/README.md); both adapters are in
+[R/wails.R](R/wails.R).
+
+What the robot meets:
+- **Wails discards an injected DevTools port (finding).** Wails' WebView2 loader sets
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (and the other `WEBVIEW2_*` variables) to empty in its
+  own process before it creates the browser, in every build. Its source says this is meant to
+  stop environment and registry overrides. So the route that opened CDP for Tauri opens
+  nothing here: with the variable set for port 9241, neither 127.0.0.1 nor [::1] answered. Only
+  the app can ask for a port, through `Options.Windows.AdditionalBrowserArgs`. The test build
+  does that when it is started with `--remote-debugging-port N`, as a shipped debug switch
+  would. A robot facing a Wails app it did not build gets UIA only.
+- **Neutralino honours it,** as Tauri does: the variable opens 9242, and `/json/list` lists the
+  page as `http://127.0.0.1:<port>/`. That loopback URL is all the adapter can match on, so it
+  checks the page URL pattern rather than a host name of its own, unlike `tauri.localhost` and
+  `wails.localhost`.
+- **New window classes.** `WailsWebviewWindow` and `Neutralinojs_webview`. Neither host copies
+  `document.title` to the window, so each bridge sends each new title: "CardioSys — Sign in",
+  then "CardioSys — Wails" or "CardioSys — Neutralino".
+- **Wails' Save As builder has no title setter.** `SetMessage` is for macOS, so the first trial's
+  Save As was titled "Save As", and the runner rightly refused to answer a dialog it did not
+  know. The title has to go in through `SetOptions(&SaveFileDialogOptions{Title: ...})`.
+- **The dialogs are Electron's again.** Message boxes are MessageBox windows and Save As is the
+  common dialog, all `#32770` windows of the host process, so `electron_adapter()` and
+  `webview2_uia_adapter()` answer them unchanged. Both hosts expose the page's DOM ids through
+  UIA (`RootWebArea`, `user`, `pass`) as soon as the sign-in window is up.
+- **No winrpa change.** `tauri_endpoint_is_app()` now takes the page as a regex, so one check
+  serves all three hosts.
+
+| Build | Variant | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Cold start | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Wails v3 production | `wails` (CDP at 127.0.0.1:9241, via the app's own switch) | 99 / 9 / 0 | 331 | 0 | 0 | 99 | 3.1 / 3.8 | 0.57 s | **S-pass**, < 3.0% |
+| Wails v3 production | `wails-uia` (variable set for 9241; nothing listens) | 99 / 9 / 0 | 331 | 0 | 0 | 99 | 3.6 / 4.4 | 0.56 s | **S-pass**, < 3.0% |
+| Neutralinojs 6.11 release | `neutralino` (CDP at 127.0.0.1:9242, via the variable) | 99 / 9 / 0 | 331 | 0 | 0 | 99 | 3.0 / 3.8 | 0.41 s | **S-pass**, < 3.0% |
+| Neutralinojs 6.11 release | `neutralino-uia` (no port) | 99 / 9 / 0 | 331 | 0 | 0 | 99 | 3.3 / 3.8 | 0.37 s | **S-pass**, < 3.0% |
+
+This used `<variant> 9 --direct --fast --chaos 0.2 --seed 11` for each variant.
+- **Dialogs.** Every variant met the same 331: 115 session warnings, 81 "Record not filled",
+  27 "Unsigned report", 9 "No procedure found" and 99 "already exists" prompts in Save As. The
+  1-round trials had already saved every report, so all 99 saves met the prompt (Tauri's runs
+  met 91).
+- **`wails-uia`** waits 4 s on each launch to confirm that nothing listens on 9241. That is why
+  its login takes 6.4 s against 1.4 to 1.7 s for the others.
+- **Cold start** is from launch to the sign-in window.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1722,5 +1775,9 @@ Rscript stress/run_stress.R tauri 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R tauri-port0 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R tauri-busy 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R tauri-uia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wails 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R wails-uia 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R neutralino 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 11
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
