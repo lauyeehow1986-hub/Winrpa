@@ -80,6 +80,7 @@ cis_titles <- c(
   wails = paste("CardioSys", EM, "Wails"), `wails-uia` = paste("CardioSys", EM, "Wails"),
   neutralino = paste("CardioSys", EM, "Neutralino"), `neutralino-uia` = paste("CardioSys", EM, "Neutralino"),
   javafx = paste("CardioSys", EM, "JavaFX"),
+  twinbasic = paste("CardioSys", EM, "twinBASIC"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")

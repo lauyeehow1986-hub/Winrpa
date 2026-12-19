@@ -1,0 +1,370 @@
+' CardioSys - twinBASIC build: options, procedure list, event log, prompts, Save As and the PDF.
+' Same data, log format and PDF as the other builds (see ../../DESIGN.md). All data is synthetic;
+' this is a test target, not medical software.
+Module CardioSys
+
+    Private Type SYSTEMTIME
+        wYear As Integer
+        wMonth As Integer
+        wDayOfWeek As Integer
+        wDay As Integer
+        wHour As Integer
+        wMinute As Integer
+        wSecond As Integer
+        wMilliseconds As Integer
+    End Type
+
+    Private Type OPENFILENAMEW
+        lStructSize As Long
+        hwndOwner As LongPtr
+        hInstance As LongPtr
+        lpstrFilter As LongPtr
+        lpstrCustomFilter As LongPtr
+        nMaxCustFilter As Long
+        nFilterIndex As Long
+        lpstrFile As LongPtr
+        nMaxFile As Long
+        lpstrFileTitle As LongPtr
+        nMaxFileTitle As Long
+        lpstrInitialDir As LongPtr
+        lpstrTitle As LongPtr
+        Flags As Long
+        nFileOffset As Integer
+        nFileExtension As Integer
+        lpstrDefExt As LongPtr
+        lCustData As LongPtr
+        lpfnHook As LongPtr
+        lpTemplateName As LongPtr
+        pvReserved As LongPtr
+        dwReserved As Long
+        FlagsEx As Long
+    End Type
+
+    Private Declare PtrSafe Sub GetSystemTime Lib "kernel32" (ByRef lpSystemTime As SYSTEMTIME)
+    Private Declare PtrSafe Function GetCurrentProcessId Lib "kernel32" () As Long
+    Private Declare PtrSafe Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, _
+        ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long, ByVal lpMultiByteStr As LongPtr, _
+        ByVal cbMultiByte As Long, ByVal lpDefaultChar As LongPtr, ByVal lpUsedDefaultChar As LongPtr) As Long
+    Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, _
+        ByVal lpMultiByteStr As LongPtr, ByVal cbMultiByte As Long, ByVal lpWideCharStr As LongPtr, _
+        ByVal cchWideChar As Long) As Long
+    Private Declare PtrSafe Function MessageBoxW Lib "user32" (ByVal hWnd As LongPtr, ByVal lpText As LongPtr, _
+        ByVal lpCaption As LongPtr, ByVal uType As Long) As Long
+    Private Declare PtrSafe Function GetSaveFileNameW Lib "comdlg32" (ByRef ofn As OPENFILENAMEW) As Long
+
+    Private Const CP_UTF8 As Long = 65001
+    Public Const CAPTION As String = "CardioSys"
+
+    Public OptChaos As Double
+    Public OptSeed As Long
+    Public OptFast As Boolean
+    Public OptData As String
+
+    Private Heads() As String
+    Private Rows As Collection
+
+    ' ---- start-up --------------------------------------------------------------------------------
+    Public Sub Main()
+        OptChaos = 0.2
+        OptSeed = CLng((Timer * 1000) Mod 2147483647)
+        ParseArgs Command$
+        Dim reseed As Single = Rnd(-1)
+        Randomize OptSeed
+        LogEvent "start", "seed", CStr(OptSeed), "chaos", Format$(OptChaos, "0.000"), "build", "twinbasic", _
+            "pid", CStr(GetCurrentProcessId()), "arch", Arch()
+        If Not LoadData(OptData) Then
+            Ask 0, "Could not load the procedure list (data/procedures.csv).", False
+            Exit Sub
+        End If
+        frmSignIn.Show
+    End Sub
+
+    Private Function Arch() As String
+        Dim p As LongPtr
+        Return IIf(LenB(p) = 4, "win32", "win64")
+    End Function
+
+    Private Sub ParseArgs(ByVal cmd As String)
+        Dim t As Collection = Tokens(cmd)
+        Dim i As Long
+        OptData = FindData()
+        For i = 1 To t.Count
+            Select Case t(i)
+                Case "--chaos"
+                    If i < t.Count Then OptChaos = Val(t(i + 1)): i = i + 1
+                Case "--seed"
+                    If i < t.Count Then OptSeed = CLng(Val(t(i + 1))): i = i + 1
+                Case "--data"
+                    If i < t.Count Then OptData = t(i + 1): i = i + 1
+                Case "--fast"
+                    OptFast = True
+            End Select
+        Next
+        If OptChaos < 0 Then OptChaos = 0
+        If OptChaos > 1 Then OptChaos = 1
+    End Sub
+
+    Private Function Tokens(ByVal s As String) As Collection
+        Dim c As New Collection, cur As String, inQ As Boolean, have As Boolean, i As Long, ch As String
+        For i = 1 To Len(s)
+            ch = Mid$(s, i, 1)
+            If ch = """" Then
+                inQ = Not inQ: have = True
+            ElseIf (ch = " " Or ch = vbTab) And Not inQ Then
+                If have Then c.Add cur
+                cur = "": have = False
+            Else
+                cur = cur & ch: have = True
+            End If
+        Next
+        If have Then c.Add cur
+        Return c
+    End Function
+
+    ' data\procedures.csv in the exe's folder or the nearest folder above it.
+    Private Function FindData() As String
+        Dim d As String = App.Path, k As Long, p As Long
+        For k = 1 To 6
+            If Len(Dir$(d & "\data\procedures.csv")) > 0 Then Return d & "\data\procedures.csv"
+            p = InStrRev(d, "\")
+            If p <= 3 Then Exit For
+            d = Left$(d, p - 1)
+        Next
+        Return App.Path & "\data\procedures.csv"
+    End Function
+
+    ' ---- the procedure list ----------------------------------------------------------------------
+    Private Function LoadData(ByVal path As String) As Boolean
+        On Error GoTo fail
+        If Len(path) = 0 Or Len(Dir$(path)) = 0 Then Return False
+        Dim text As String = ReadUtf8(path)
+        Dim lines() As String = Split(Replace(text, vbCr, ""), vbLf)
+        Dim i As Long
+        Heads = Split(lines(0), ",")
+        Set Rows = New Collection
+        For i = 1 To UBound(lines)
+            If Len(Trim$(lines(i))) > 0 Then Rows.Add Split(lines(i), ",")
+        Next
+        Return Rows.Count > 0
+    fail:
+        Return False
+    End Function
+
+    ' The row whose proc_no matches (case-insensitive), or 0.
+    Public Function FindProc(ByVal procNo As String) As Long
+        Dim q As String = UCase$(Trim$(procNo)), i As Long
+        For i = 1 To Rows.Count
+            If UCase$(Fld(i, "proc_no")) = q Then Return i
+        Next
+        Return 0
+    End Function
+
+    Public Function Fld(ByVal row As Long, ByVal key As String) As String
+        Dim r() As String = Rows(row), j As Long
+        For j = 0 To UBound(Heads)
+            If Heads(j) = key Then
+                If j <= UBound(r) Then Return r(j)
+                Return ""
+            End If
+        Next
+        Return ""
+    End Function
+
+    ' ---- randomness (chaos) ----------------------------------------------------------------------
+    Public Function SessionWarningDue() As Boolean
+        Return OptChaos > 0 And Rnd() < OptChaos
+    End Function
+
+    Public Function DelayMs(ByVal lo As Long, ByVal hi As Long) As Long
+        If OptFast Then Return 50
+        Return lo + CLng(Rnd() * (hi - lo))
+    End Function
+
+    ' ---- event log: %TEMP%\cardiosys\twinbasic-events.jsonl ----------------------------------------
+    Public Sub LogEvent(ByVal ev As String, ParamArray kv() As Variant)
+        On Error GoTo done
+        Dim st As SYSTEMTIME
+        GetSystemTime st
+        Dim ts As String = Format$(st.wYear, "0000") & "-" & Format$(st.wMonth, "00") & "-" & Format$(st.wDay, "00") & "T" & _
+            Format$(st.wHour, "00") & ":" & Format$(st.wMinute, "00") & ":" & Format$(st.wSecond, "00") & "." & _
+            Format$(st.wMilliseconds, "000") & "Z"
+        Dim s As String = "{""ts"":""" & ts & """,""app"":""twinbasic"",""event"":""" & JsonEsc(ev) & """"
+        Dim i As Long
+        For i = 0 To UBound(kv) - 1 Step 2
+            s = s & ",""" & JsonEsc(CStr(kv(i))) & """:""" & JsonEsc(CStr(kv(i + 1))) & """"
+        Next
+        s = s & "}" & vbLf
+        Dim d As String = Environ$("TEMP") & "\cardiosys"
+        If Len(Dir$(d, vbDirectory)) = 0 Then MkDir d
+        AppendBytes d & "\twinbasic-events.jsonl", Utf8(s)
+    done:
+    End Sub
+
+    Private Function JsonEsc(ByVal s As String) As String
+        Dim out As String, i As Long, ch As String, c As Long
+        For i = 1 To Len(s)
+            ch = Mid$(s, i, 1): c = AscW(ch)
+            If ch = """" Then
+                out = out & "\"""
+            ElseIf ch = "\" Then
+                out = out & "\\"
+            ElseIf c >= 0 And c < 32 Then
+                out = out & "\u" & Right$("000" & LCase$(Hex$(c)), 4)
+            Else
+                out = out & ch
+            End If
+        Next
+        Return out
+    End Function
+
+    ' ---- prompts: Win32 message boxes captioned "CardioSys" ------------------------------------------
+    ' Returns "OK", "Yes" or "No".
+    Public Function Ask(ByVal owner As LongPtr, ByVal text As String, ByVal yesNo As Boolean) As String
+        LogEvent "dialog", "text", text, "kind", "messagebox"
+        Dim cap As String = CAPTION, r As Long, answer As String
+        If yesNo Then
+            r = MessageBoxW(owner, StrPtr(text), StrPtr(cap), &H4& Or &H30&)    ' MB_YESNO | MB_ICONWARNING
+            answer = IIf(r = 6, "Yes", "No")
+        Else
+            MessageBoxW owner, StrPtr(text), StrPtr(cap), &H0& Or &H40&         ' MB_OK | MB_ICONINFORMATION
+            answer = "OK"
+        End If
+        LogEvent "dialog_answer", "text", text, "answer", answer
+        Return answer
+    End Function
+
+    ' ---- Save As: the shell's file dialog via GetSaveFileNameW --------------------------------------
+    ' Returns the chosen path, or "" when cancelled.
+    Public Function SaveAs(ByVal owner As LongPtr, ByVal initialName As String) As String
+        Dim ofn As OPENFILENAMEW
+        Dim filter As String = "PDF document (*.pdf)" & vbNullChar & "*.pdf" & vbNullChar & vbNullChar
+        Dim title As String = "Save report as"
+        Dim defExt As String = "pdf"
+        Dim initDir As String = Environ$("USERPROFILE") & "\Documents"
+        Dim buf As String = initialName & String$(1024 - Len(initialName), vbNullChar)
+        ofn.lStructSize = LenB(ofn)
+        ofn.hwndOwner = owner
+        ofn.lpstrFilter = StrPtr(filter)
+        ofn.nFilterIndex = 1
+        ofn.lpstrFile = StrPtr(buf)
+        ofn.nMaxFile = Len(buf)
+        ofn.lpstrInitialDir = StrPtr(initDir)
+        ofn.lpstrTitle = StrPtr(title)
+        ofn.lpstrDefExt = StrPtr(defExt)
+        ' OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT
+        ofn.Flags = &H80000 Or &H800& Or &H8& Or &H4& Or &H2&
+        If GetSaveFileNameW(ofn) = 0 Then Return ""
+        Return Left$(buf, InStr(buf, vbNullChar) - 1)
+    End Function
+
+    ' ---- the one-page report PDF (same bytes as the other builds) -----------------------------------
+    Public Function ReportLines(ByVal r As Long) As String()
+        Dim l(12) As String
+        l(0) = "CardioSys - Cardiac Catheterisation Report"
+        l(1) = "SYNTHETIC TEST DATA - NOT A REAL PATIENT"
+        l(2) = ""
+        l(3) = "Procedure no: " & Fld(r, "proc_no")
+        l(4) = "Patient: " & Fld(r, "patient_name") & "   MRN: " & Fld(r, "mrn") & "   DOB: " & Fld(r, "dob") & "   Sex: " & Fld(r, "sex")
+        l(5) = "Procedure: " & Fld(r, "procedure") & "   Date: " & Fld(r, "proc_date")
+        l(6) = "Cardiologist: " & Fld(r, "cardiologist")
+        l(7) = ""
+        l(8) = "LVEF: " & Fld(r, "lvef") & "%   Aortic pressure: " & Fld(r, "ao_pressure") & " mmHg"
+        l(9) = "LVEDP: " & Fld(r, "lv_edp") & " mmHg   Cardiac output: " & Fld(r, "cardiac_output") & " L/min"
+        l(10) = "Medications: " & Replace(Fld(r, "medications"), ";", ", ")
+        l(11) = ""
+        l(12) = IIf(Fld(r, "signed") = "Y", "Report status: signed", "Report status: DRAFT (unsigned)")
+        Return l
+    End Function
+
+    Private Function PdfEsc(ByVal s As String) As String
+        Dim out As String, i As Long, ch As String, c As Long
+        For i = 1 To Len(s)
+            ch = Mid$(s, i, 1): c = AscW(ch)
+            If c < 32 Or c > 126 Then
+                out = out & "?"
+            ElseIf ch = "(" Or ch = ")" Or ch = "\" Then
+                out = out & "\" & ch
+            Else
+                out = out & ch
+            End If
+        Next
+        Return out
+    End Function
+
+    Public Function MakePdf(ByVal r As Long) As String
+        Dim lines() As String = ReportLines(r), i As Long
+        Dim content As String = "BT /F1 11 Tf 50 790 Td 16 TL" & vbLf
+        For i = 0 To UBound(lines)
+            content = content & "(" & PdfEsc(lines(i)) & ") Tj T*" & vbLf
+        Next
+        content = content & "ET" & vbLf
+        Dim objs(4) As String
+        objs(0) = "<< /Type /Catalog /Pages 2 0 R >>"
+        objs(1) = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
+        objs(2) = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+        objs(3) = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        objs(4) = "<< /Length " & Len(content) & " >>" & vbLf & "stream" & vbLf & content & "endstream"
+        Dim pdf As String = "%PDF-1.4" & vbLf
+        Dim offs(4) As Long
+        For i = 0 To 4
+            offs(i) = Len(pdf)
+            pdf = pdf & (i + 1) & " 0 obj" & vbLf & objs(i) & vbLf & "endobj" & vbLf
+        Next
+        Dim xref As Long = Len(pdf)
+        pdf = pdf & "xref" & vbLf & "0 6" & vbLf & "0000000000 65535 f " & vbLf
+        For i = 0 To 4
+            pdf = pdf & Format$(offs(i), "0000000000") & " 00000 n " & vbLf
+        Next
+        pdf = pdf & "trailer" & vbLf & "<< /Size 6 /Root 1 0 R >>" & vbLf & "startxref" & vbLf & xref & vbLf & "%%EOF" & vbLf
+        Return pdf
+    End Function
+
+    ' Writes the report and logs it; returns the byte count. Raises on error.
+    Public Function WritePdf(ByVal r As Long, ByVal path As String) As Long
+        Dim b() As Byte = Utf8(MakePdf(r))
+        Dim tmp As String = path & ".part"
+        If Len(Dir$(tmp)) > 0 Then Kill tmp
+        AppendBytes tmp, b
+        If Len(Dir$(path)) > 0 Then Kill path
+        Name tmp As path
+        Dim n As Long = UBound(b) + 1
+        LogEvent "saved", "proc_no", Fld(r, "proc_no"), "path", path, "bytes", CStr(n)
+        Return n
+    End Function
+
+    ' ---- UTF-8 file helpers --------------------------------------------------------------------------
+    Private Function Utf8(ByVal s As String) As Byte()
+        Dim n As Long = WideCharToMultiByte(CP_UTF8, 0, StrPtr(s), Len(s), 0, 0, 0, 0)
+        Dim b() As Byte
+        ReDim b(n - 1)
+        WideCharToMultiByte CP_UTF8, 0, StrPtr(s), Len(s), VarPtr(b(0)), n, 0, 0
+        Return b
+    End Function
+
+    Private Function ReadUtf8(ByVal path As String) As String
+        Dim f As Integer = FreeFile, b() As Byte, n As Long
+        Open path For Binary Access Read As #f
+        n = LOF(f)
+        If n = 0 Then Close #f: Return ""
+        ReDim b(n - 1)
+        Get #f, , b
+        Close #f
+        Dim start As Long = 0
+        If n >= 3 Then
+            If b(0) = &HEF And b(1) = &HBB And b(2) = &HBF Then start = 3
+        End If
+        If n - start <= 0 Then Return ""
+        Dim w As Long = MultiByteToWideChar(CP_UTF8, 0, VarPtr(b(start)), n - start, 0, 0)
+        Dim s As String = String$(w, vbNullChar)
+        MultiByteToWideChar CP_UTF8, 0, VarPtr(b(start)), n - start, StrPtr(s), w
+        Return s
+    End Function
+
+    Private Sub AppendBytes(ByVal path As String, ByRef b() As Byte)
+        Dim f As Integer = FreeFile
+        Open path For Binary Access Write As #f
+        Put #f, LOF(f) + 1, b
+        Close #f
+    End Sub
+
+End Module

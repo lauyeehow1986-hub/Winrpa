@@ -4,8 +4,14 @@ test_that("value_took trusts SetValue only when the read-back agrees or cannot b
   expect_true(value_took(el, "cardio1"))
   expect_false(value_took(el, "cardio2"))
 
-  local_mocked_bindings(cpp_uia_get_value = function(ptr) "")
+  local_mocked_bindings(cpp_uia_get_value = function(ptr) "", cpp_uia_is_password = function(ptr) 0L)
   expect_false(value_took(el, "cardio1"))           # provider ignored SetValue
+
+  # The Win32 proxy reads a password Edit as "" instead of failing: that read says nothing.
+  local_mocked_bindings(cpp_uia_get_value = function(ptr) "", cpp_uia_is_password = function(ptr) 1L)
+  expect_true(value_took(el, "secret"))
+  local_mocked_bindings(cpp_uia_get_value = function(ptr) "", cpp_uia_is_password = function(ptr) stop("no"))
+  expect_false(value_took(el, "cardio1"))
 
   local_mocked_bindings(cpp_uia_get_value = function(ptr) stop("E_ACCESSDENIED"))
   expect_true(value_took(el, "secret"))             # password fields refuse the read

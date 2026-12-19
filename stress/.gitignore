@@ -22,6 +22,7 @@ qt/build/
 winforms/build/
 swing/build/
 javafx/build/
+twinbasic/build/
 win32/build/
 atl/build/
 axhost/build/
