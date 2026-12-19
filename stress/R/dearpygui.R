@@ -12,12 +12,24 @@
 #     the app writes; only icon pixels, so it matches in the dark and light themes).
 #   - After each step, values on screen are checked against data/procedures.csv (ad$verify),
 #     since there is no UIA readback to trust instead.
+# The same adapter drives the Kivy build (app = "kivy"): Kivy draws with OpenGL in one SDL2
+# window and has no accessibility layer either. Only the icon template's folder, where the Save
+# dialog's input sits under its label, and scan-code key chords differ.
 
-dpg_adapter <- function(root) {
+dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
+  app <- match.arg(app)
   procs <- utils::read.csv(file.path(root, "data", "procedures.csv"), colClasses = "character")
-  icon <- file.path(root, "dearpygui", "home_icon.png")
+  icon <- file.path(root, app, "home_icon.png")
+  # Pixels from the bottom of the "File name" label to the middle of the input under it.
+  save_dy <- c(dearpygui = 16L, kivy = 34L)[[app]]
+  # SDL2 (Kivy) reads the hardware scan code of a key event and ignores Ctrl chords sent as bare
+  # virtual keys; GLFW (Dear PyGui) takes either, so it keeps the virtual keys it was tested with.
+  key <- function(keys) rpa_key_chord(keys, use_scancode = app == "kivy")
+  # Kivy's popup wraps "<file> already exists. Replace it?" between the two words, so there it
+  # is found by "already" alone.
+  exists_word <- if (app == "kivy") "already" else "already exists"
   prompts <- c("No procedure found", "Record not filled", "Unsigned report",
-               "Session will expire", "Invalid user name", "already exists")
+               "Session will expire", "Invalid user name", exists_word)
   yes_no <- "Record not filled|Unsigned report|already exists"
 
   win <- function(ctx) if (!is.null(ctx$main)) ctx$main else ctx$signin
@@ -60,19 +72,19 @@ dpg_adapter <- function(root) {
   fill <- function(ctx, x, y, text, secret = FALSE) {
     click_at(x, y)
     Sys.sleep(0.05)
-    rpa_key_chord(c("ctrl", "a"))
+    key(c("ctrl", "a"))
     rpa_type(win(ctx), text, mode = "unicode", secret = secret)
     forget(ctx)
     if (secret) return(invisible(TRUE))
     got <- rpa_with_clipboard({
       rpa_clipboard_set("")
-      rpa_key_chord(c("ctrl", "a"))
-      rpa_key_chord(c("ctrl", "c"))
+      key(c("ctrl", "a"))
+      key(c("ctrl", "c"))
       tryCatch(rpa_wait_for(function() { v <- rpa_clipboard_get(); if (nzchar(v)) v else NULL },
                             timeout = 2, interval = 0.05, label = "copied text"),
                error = function(e) "")
     })
-    rpa_key_chord("end")
+    key("end")
     if (!identical(got, text)) {
       stop(sprintf("typed '%s' but the field reads back '%s'", text, got), call. = FALSE)
     }
@@ -90,9 +102,24 @@ dpg_adapter <- function(root) {
     # The prompt may wrap onto a second line; join the lines that start in the same column.
     # The popup opens anywhere over the page, so keep only words inside its columns: the
     # prompt starts the popup's text, except "already exists", which follows a file name.
-    from <- if (p == "already exists") m$x - 380 else m$x - 4
+    from <- if (p == exists_word) m$x - 380 else m$x - 4
+    to <- m$x + 380
+    if (app == "kivy" && p == exists_word) {
+      # A Kivy popup can open beside page text on the same row ("Report status", a document
+      # name), which the 380 px reach would take in. The popup's text starts at the leftmost
+      # word joined to "already" on its line (gaps under 40 px).
+      row <- w[w$line == m$line[1] & w$x <= m$x, , drop = FALSE]
+      row <- row[order(row$x, decreasing = TRUE), , drop = FALSE]
+      from <- m$x
+      for (i in seq_len(nrow(row))[-1]) {
+        if (from - (row$x[i] + row$width[i]) > 40) break
+        from <- row$x[i]
+      }
+      from <- from - 4
+      to <- from + 380
+    }
     # At most one wrapped line (about 22 px down); the buttons and the page below come later.
-    lines <- w[w$y >= m$y - 2 & w$y < m$y + 30 & w$x >= from & w$x < m$x + 380, , drop = FALSE]
+    lines <- w[w$y >= m$y - 2 & w$y < m$y + 30 & w$x >= from & w$x < to, , drop = FALSE]
     # OCR numbers lines in its own reading order, not top to bottom.
     top <- tapply(lines$y, lines$line, min)
     text <- paste(vapply(split(lines$text, lines$line)[order(top)], paste, "", collapse = " "), collapse = " ")
@@ -106,6 +133,24 @@ dpg_adapter <- function(root) {
     right <- max(w$x[on_line] + w$width[on_line])
     btn <- btn[btn$y > m$y & btn$y < m$y + 140 & btn$center_x > m$x - 380 & btn$center_x < right + 40, , drop = FALSE]
     btn <- btn[order(btn$x), , drop = FALSE]
+    if (!nrow(btn)) {
+      # Windows OCR drops low-contrast button text (white on Kivy's grey buttons) whenever
+      # brighter text shares the image, even in a band under the prompt. A strip holding only
+      # the button row reads it, so read 50-px strips below the prompt's last line, inside the
+      # popup's columns, until the button shows up.
+      r <- rpa_element_info(win(ctx))
+      x0 <- max(min(lines$x) - 20, r$left)
+      wd <- min(420, r$right - x0)
+      y1 <- max(lines$y + lines$height) + 2
+      pat <- if (ans == "OK") "^[O0]K$" else sprintf("^%s$", ans)
+      for (dy in seq(0, 100, by = 25)) {
+        if (y1 + dy + 50 > r$bottom) break
+        b <- tryCatch(rpa_ocr(as.integer(c(x0, y1 + dy, wd, 50)), scale = 2), error = function(e) w[0, ])
+        btn <- rpa_find_text(pat, regex = TRUE, all = TRUE, words = b)
+        if (nrow(btn)) break
+      }
+      btn <- btn[order(btn$x), , drop = FALSE]
+    }
     if (!nrow(btn)) return(FALSE)  # popup still drawing; next poll
     click_at(btn$center_x[1], btn$center_y[1])
     cis_note_dialog(ctx, "in-page", text, ans)
@@ -147,7 +192,7 @@ dpg_adapter <- function(root) {
         lab <- wait_word(ctx, "Procedure no.")[1L, ]
         # The input sits to the right of its label.
         fill(ctx, lab$x + lab$width + 60L, lab$center_y, proc_no)
-        rpa_key_chord("enter")
+        key("enter")
         forget(ctx)
       }, function() ctx$not_found || seen(ctx, "Found at row"))
       !ctx$not_found
@@ -178,8 +223,8 @@ dpg_adapter <- function(root) {
       started <- Sys.time()
       lab <- find(ctx, "File name", max_age = 0)[1L, ]
       # The file-name input is the row under the label.
-      fill(ctx, lab$x + 150L, lab$y + lab$height + 16L, normalizePath(path, winslash = "\\", mustWork = FALSE))
-      rpa_key_chord("enter")
+      fill(ctx, lab$x + 150L, lab$y + lab$height + save_dy, normalizePath(path, winslash = "\\", mustWork = FALSE))
+      key("enter")
       forget(ctx)
       cis_until(ctx, function() {
         file.exists(path) && file.mtime(path) >= started - 1 && !seen(ctx, "File name")
