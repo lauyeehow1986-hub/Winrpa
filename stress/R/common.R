@@ -81,6 +81,7 @@ cis_titles <- c(
   neutralino = paste("CardioSys", EM, "Neutralino"), `neutralino-uia` = paste("CardioSys", EM, "Neutralino"),
   javafx = paste("CardioSys", EM, "JavaFX"),
   twinbasic = paste("CardioSys", EM, "twinBASIC"),
+  mfc = paste("CardioSys", EM, "MFC"),
   kivy = paste("CardioSys", EM, "Kivy"),
   `rdp-electron` = paste("CardioSys", EM, "Electron"), `rdp-tk` = paste("CardioSys", EM, "Tkinter"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
