@@ -485,6 +485,10 @@ rdp_adapter <- function(root, app = c("electron", "tk"), client = c("mstsc", "vn
                               args = c(win, "--window-position=40,40",
                                        "--force-device-scale-factor=1", "--no-default-browser-check",
                                        "--disable-features=Translate",
+                                       # Covered by other windows, Chrome marks the page hidden;
+                                       # noVNC's password dialog then stops half-way through its
+                                       # fade-in (reproduced by covering the window). Keep it shown.
+                                       "--disable-backgrounding-occluded-windows",
                                        # Guacamole asks to read the clipboard, and Chrome's bubble
                                        # for that covers the page: deny such prompts unshown.
                                        "--deny-permission-prompts"))
@@ -541,11 +545,10 @@ rdp_adapter <- function(root, app = c("electron", "tk"), client = c("mstsc", "vn
         stop(sprintf("noVNC sign-in: %s: %s", what, conditionMessage(e)), call. = FALSE)
       }
       novnc_signin <- function() {
-        # One start timed out here with the dialog open in the DOM but its 0.5 s fade-in not
-        # finished (the button still visibility:hidden, noVNC's transition layer on top), while
-        # a CDP screenshot showed it done. Chrome may stop drawing a window that other windows
-        # cover, so bring it to the front first.
-        try(rpa_window_focus(rpa_web_window(ctx$web)), silent = TRUE)
+        # Two starts timed out here with the dialog open in the DOM but its fade-in not finished
+        # (the button still visibility:hidden, noVNC's transition layer on top). The one that
+        # logged the page's visibility had it "hidden", and covering Chrome's window reproduces
+        # this. The launch flag in browser_start keeps the page shown.
         tryCatch(rpa_web_wait_selector(ctx$web, css = "#noVNC_credentials_dlg.noVNC_open #noVNC_password_input", timeout = 20),
                  error = function(e) novnc_fail("waiting for the password dialog", e))
         cat(sprintf("  noVNC password dialog open at %s\n", stamp()))
@@ -579,15 +582,17 @@ rdp_adapter <- function(root, app = c("electron", "tk"), client = c("mstsc", "vn
                           " + (location.hash === '#/' ? 0 : 1000)")
       n0 <- as.integer(rpa_web_eval(ctx$web, tokens_js))
       sent <- FALSE
-      for (try in 1:3) {
-        # Click Login; on the second try press Enter in the password field instead, which
-        # submits the same form. In one 9-round start three clicks in a row sent nothing.
-        if (try == 2) rpa_web_press(ctx$web, "Enter", css = "input[name='password']") else rpa_web_click(ctx$web, css = "input.login")
+      for (try in 1:4) {
+        # Click Login, then press Enter in the password field (which submits the same form), and
+        # so on. The first click sent nothing in most starts, and on a just-started container
+        # even after 30 s; the cause was not found. Enter sent it in all but one start, where a
+        # click, Enter and a click all failed.
+        if (try %% 2 == 0) rpa_web_press(ctx$web, "Enter", css = "input[name='password']") else rpa_web_click(ctx$web, css = "input.login")
         sent <- isTRUE(tryCatch(rpa_wait_for(function() if (as.integer(rpa_web_eval(ctx$web, tokens_js)) > n0) TRUE else NULL,
                                              timeout = 2, interval = 0.1, label = "the sign-in request"),
                                 error = function(e) FALSE))
         if (sent) {
-          if (try > 1) cat(sprintf("  the sign-in form was sent by %s (try %d)\n", if (try == 2) "Enter in the password field" else "the Login click", try))
+          if (try > 1) cat(sprintf("  the sign-in form was sent by %s (try %d)\n", if (try %% 2 == 0) "Enter in the password field" else "the Login click", try))
           break
         }
         # What the page shows at the button (never the field values: their lengths only).
@@ -604,7 +609,7 @@ rdp_adapter <- function(root, app = c("electron", "tk"), client = c("mstsc", "vn
           " document.activeElement.tagName.toLowerCase() + (document.activeElement.name ? '[' + document.activeElement.name + ']' : '') : 'none'),",
           " 'login error ' + JSON.stringify((document.querySelector('.login-ui .login-error') || {}).textContent || '')].join('; '); })()")),
           error = function(e) sprintf("state not read: %s", conditionMessage(e)))
-        cat(sprintf("  the Login click sent nothing (try %d; %s); clicking again\n", try, st))
+        cat(sprintf("  %s sent nothing (try %d; %s)\n", if (try %% 2 == 0) "Enter" else "the Login click", try, st))
       }
       if (!sent) {
         png <- file.path(ctx$log_dir, sprintf("guac_login_%s.png", format(Sys.time(), "%Y%m%d_%H%M%S")))
@@ -820,6 +825,15 @@ rdp_adapter <- function(root, app = c("electron", "tk"), client = c("mstsc", "vn
     },
 
     export = function(ctx) {
+      if (app == "electron") {
+        # GTK's Save dialog lists the folder's files that match the typed name under the Name
+        # box. With this row's report already there from an earlier run, the list stayed open
+        # and the dialog stayed up after Enter, and after a second Enter too (screenshots of the
+        # failed rows). With no such file (the 1-round trials) Enter saved every time. So the
+        # runner's own earlier copy goes before the dialog opens.
+        old <- file.path(ctx$out_dir, paste0(ctx$proc, "_cath_report.pdf"))
+        if (file.exists(old) && !file.remove(old)) stop("could not remove the earlier ", basename(old), call. = FALSE)
+      }
       cis_step(ctx, "export", function() {
         if (app == "electron") {
           click_word(ctx, "Export PDF")

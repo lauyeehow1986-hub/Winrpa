@@ -100,17 +100,23 @@ The adapter does all of this:
 
    Each sign-in input's length is read back before the form is sent (never its value), and
    the web client's own status line is watched, so a refused password stops the run at once.
-   - Guacamole: in all 5 sign-ins seen, the first click on Login sent no sign-in request,
-     although both fields were filled and the button was enabled and on top. Enter in the
-     password field sent the form in all 4 tries. So the runner clicks, waits up to 2 s for
-     the request, and presses Enter on the second try. If three tries send nothing it saves
-     a page screenshot (`guac_login_<time>.png`) and stops. The cause was not found.
-   - noVNC: one start timed out waiting for the password dialog. The DOM had it open, but
-     its fade-in had not finished (the Send button still hidden, noVNC's transition layer on
-     top), while a CDP screenshot showed it complete; reloading the page did not help. The
-     runner now brings Chrome to the front before the sign-in (not proven to be the cause),
-     and on a failure prints the dialog's state, saves `novnc_signin_<time>.png` and reloads
-     the page once.
+   - Guacamole: the first click on Login often sends no sign-in request, although both
+     fields are filled and the button is enabled and on top. Focus stays in the password
+     field afterwards, as if the click never reached the button. On a just-started container
+     a probe saw no request 30 s after the click. Enter in the password field sends the same
+     form. So the runner clicks, waits up to 2 s for the request, presses Enter, and so on for
+     4 tries; if none sends it saves a page screenshot (`guac_login_<time>.png`) and stops. In
+     one start a click, Enter and a click all failed (when the runner stopped after 3 tries).
+     The cause was not found.
+   - noVNC: two starts (a Tk run and an Electron trial) timed out waiting for the password
+     dialog, also after a reload. The DOM had it open, but its fade-in had not finished (the
+     Send button still hidden, noVNC's transition layer on top). The Electron start also
+     recorded `document.visibilityState` "hidden"; the Tk one came before that check.
+     Covering Chrome's window with another window reproduces it: Chrome marks a covered page
+     hidden, and the fade-in stops until it is shown again. Chrome is now started with
+     `--disable-backgrounding-occluded-windows`, which keeps the page visible under a cover;
+     with it the dialog opened in the same test. On a failure the runner still prints the
+     dialog's state, saves `novnc_signin_<time>.png` and reloads the page once.
    Chrome is started with `--deny-permission-prompts`: Guacamole asks to read the clipboard,
    and Chrome's bubble for that covered the top of the page while the run waited for the
    app's home screen.
@@ -190,6 +196,15 @@ sudo sh stress/vnc/vnc.sh guac stop      # removes the cis-guacd and cis-guac co
     dialog behind the prompt. The check refused the prompt and 3 rows failed, and a read
     during one failed row's cleanup matched the dialog's "cath" and clicked Yes, so the app
     saved reports the runner had marked failed (2 log mismatches).
+  - The Electron build's GTK Save dialog lists the folder's files that match the typed name
+    under its Name box. A 9-round Guacamole run had the reports from a 1-round trial in the
+    folder. Row 1 saved; then 9 of the next 10 found rows failed: the Save dialog stayed open
+    after Enter and the PDF timed out. A failed row's screenshot shows that list open under
+    the Name box. Pressing Enter again, after reading the name back, failed in 10 of 11 rows
+    of a 1-round run, and the list was still open in a failed row's screenshot. In the
+    trials, with no file of that name in the folder, Enter saved every time. So for the Electron build the runner removes
+    its own earlier copy of the row's report before opening the dialog; a 1-round Guacamole
+    trial with all 11 old reports in the folder then saved 11 of 11.
   - Every step is checked on screen, and the record's values are compared with
     `data/procedures.csv`.
   - Every failed attempt leaves a screenshot and an OCR dump. So does a row that fails
