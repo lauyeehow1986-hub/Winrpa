@@ -1182,7 +1182,25 @@ cpp11::writable::list cpp_process_list() {
     do {
       pids.push_back(static_cast<int>(pe.th32ProcessID));
       parents.push_back(static_cast<int>(pe.th32ParentProcessID));
-      names.push_back(winrpa::wide_to_utf8(pe.szExeFile));
+      std::wstring name(pe.szExeFile);
+      // szExeFile is the file name the process was started by: TigerVNC's
+      // vncviewer64-1.16.2.exe started by rpa_launch() is listed as VNCVIE~1.EXE, an 8.3 short
+      // name. Give such processes their long name.
+      if (name.find(L'~') != std::wstring::npos) {
+        winrpa::HandleGuard proc(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID));
+        if (proc.h != nullptr) {
+          wchar_t path[MAX_PATH * 4];
+          DWORD n = static_cast<DWORD>(sizeof(path) / sizeof(path[0]));
+          if (QueryFullProcessImageNameW(proc.h, 0U, path, &n)) {
+            wchar_t long_path[MAX_PATH * 4];
+            DWORD m = GetLongPathNameW(path, long_path, static_cast<DWORD>(sizeof(long_path) / sizeof(long_path[0])));
+            const wchar_t* full = (m > 0U && m < sizeof(long_path) / sizeof(long_path[0])) ? long_path : path;
+            const wchar_t* slash = wcsrchr(full, L'\\');
+            name = slash != nullptr ? std::wstring(slash + 1) : std::wstring(full);
+          }
+        }
+      }
+      names.push_back(winrpa::wide_to_utf8(name.c_str()));
     } while (Process32NextW(snap.h, &pe));
   }
 #else

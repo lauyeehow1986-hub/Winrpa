@@ -1906,6 +1906,88 @@ Both used `9 --chaos 0.2 --seed 27`, with the mstsc session the user had logged 
 - **Label words.** Electron's "LVEF" label is read as "WEF" every time (99 misses); the value
   next to it is still read and checked.
 
+### VNC: TigerVNC viewer, noVNC and Guacamole to Xtigervnc in WSL
+Task 28 runs the Tkinter build of CardioSys in a **TigerVNC** X server (`Xtigervnc :5`,
+1280x800, VncAuth) in the WSL Ubuntu distro, and reaches it through three clients: the
+**TigerVNC viewer** (`vncviewer64-1.16.2.exe`), **noVNC** 1.6 with websockify in Chrome, and
+**Apache Guacamole** 1.6.0 (guacd and the web app in Docker Engine in the distro) in Chrome.
+Everything listens on 127.0.0.1 only. Setup, ports and the generated password are in
+[vnc/README.md](vnc/README.md). The adapter is task 27's [R/rdp.R](R/rdp.R), run as `vnc-tk`,
+`novnc-tk` and `guac-tk`.
+
+What the robot meets:
+- **The viewer: one window, pixels only.** As under mstsc, UIA sees the viewer's window and
+  nothing of the app. **X-pass**: `rpa_wait_find()` stopped with `winrpa_remote_session` after
+  1.06 s and `rpa_find()` after 0.02 s. Two fixes were needed for that (38 and 39 below): the
+  viewer was listed by its 8.3 name, and a short timeout could end before the client check.
+- **noVNC and Guacamole: a web page with a canvas.** Over CDP the page has a DOM, but the
+  session is drawn into canvases and none of the app's text is in it (noVNC 198 elements, 41 inputs, 1 canvas of 1280x800;; Guacamole
+  123 elements, 15 inputs, 2 canvases). winrpa does not know such a page is a remote session:
+  a selector search there gave a plain "Timed out" after 5.11 and 5.02 s (`rpa_wait_find()`,
+  noVNC and Guacamole) or "no match" after 0.03 and 0.01 s (`rpa_find()`), not the classed
+  error. So only the F-pass applies to
+  these two.
+- **Sign-in over CDP, then pixels.** The runner types the password into the page's own input
+  (`rpa_web_type(secret = TRUE)`), reads back its length only, and watches the client's status
+  line. After that every step is OCR of the page area, clicks at points OCR found, and scan-code
+  keys, as through mstsc.
+- **Guacamole's first Login click sends nothing.** In all 5 sign-ins seen, the first click on
+  Login, with both fields filled and the button enabled and on top, sent no request; Enter in
+  the password field sent the form in all 4 tries. The adapter clicks,
+  checks for the sign-in request, and presses Enter on the second try. Why the click is lost
+  was not found.
+- **noVNC's password dialog can stay half drawn.** One start timed out waiting for the dialog:
+  the DOM had it open, but its fade-in had not finished (the Send button still hidden, noVNC's
+  transition layer on top), while a CDP screenshot showed it complete. A page reload did not
+  help. Chrome may stop drawing a window that others cover, so the adapter now brings Chrome to
+  the front before the sign-in; that is not proven to be the cause. The next run signed in at
+  once.
+- **Guacamole scales the session to its page.** In a maximised window it drew 1280x800 at 1.18
+  and OCR missed the Search button. Its window is opened with a page area of the session's size,
+  never maximised, and the run stops unless Guacamole's scale reads back as 1.
+- **Check a prompt's own text.** Tk's "already exists" prompt is answered only if it names this
+  row's report. A noVNC run checked for "cath" anywhere on screen; OCR read the prompt's name
+  as "CP-2026-0005 cat h_report.pdf", and the "cath" it had matched before came from the Save
+  dialog behind the prompt. The check refused the prompt, and 3 rows failed. Worse, a read
+  during the failed row's cleanup matched the dialog's "cath" and clicked Yes, so the app saved
+  2 reports the runner had marked failed (the 2 log mismatches). The check now compares the
+  row's file name with the prompt's text before "already exists", ignoring spaces, underscores
+  and quotes. It accepts all 91 prompts of that run, including the 3 it had refused.
+- **The session clipboard stops answering.** `vncconfig` carries the clipboard. The sign-in
+  step found it working through the viewer and Guacamole, but it stopped answering at row 7
+  (CP-2026-0014) and row 1. Through noVNC it gave nothing at sign-in. Typed values were read
+  back by OCR from there on.
+- **OCR through the viewer.** At scale 2 OCR missed the Yes button of Tk's "already exists"
+  prompt and the end of a long path, and read the caret after `cardio1` as one more `1`. The
+  adapter reads once more at scale 1 when a button or value is not seen, and accepts one bar
+  at the end of a typed value.
+- **Disturbances.** Row 6k+3: the client window is minimised right after the Haemodynamics tab
+  click. Row 6k: it is restored to its small start size, which shows only part of the session,
+  and the next step must maximise it again. Guacamole skips the shrink: its window is never
+  maximised.
+- **Dropped session.** Not seen. A refused password or a closed connection shows in the web
+  client's status line, which the runner watches during sign-in.
+
+| Client | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| TigerVNC viewer 1.16.2 | 99 / 9 / 0 | 328 | 0 | 0 | 99 | 53.8 / 71.0 | 7.16 s (n = 801) | 2574 / 2574 | **X-pass + F-pass**, < 3.0% |
+| noVNC 1.6 in Chrome | 99 / 9 / 0 | 328 | 0 | 0 | 99 | 46.6 / 57.8 | 6.45 s (n = 801) | 2574 / 2574 | **F-pass**, < 3.0% |
+| Guacamole 1.6.0 in Chrome | 99 / 9 / 0 | 328 | 0 | 0 | 99 | 16.5 / 18.9 | 2.44 s (n = 801) | 2574 / 2574 | **F-pass**, < 3.0% |
+
+All used `9 --chaos 0.2 --seed 28`. The Electron build runs through the same clients
+(`vnc-electron`, `novnc-electron`, `guac-electron`) but was not run for this report.
+- **Dialogs.** Each run: 112 session warnings, 81 "Record not filled", 27 "Unsigned report",
+  9 "No procedure found" and 99 "already exists".
+- **Disturbances.** Viewer: 18 minimises (back in 0.33 to 0.37 s, the step 1.1 to 3.5 s in
+  all) and 18 shrinks to 916x639 (back in 0.31 to 0.32 s, the step 4.3 to 7.8 s).
+  noVNC: 18 minimises (back in 0.33 to 0.40 s, the step 1.1 to 3.1 s) and 18 shrinks to
+  1000x700 (back in 0.31 to 0.32 s, the step 4.4 to 8.5 s). Guacamole: 18 minimises (back in 0.33 to 0.36 s, the step 0.60 to 1.24 s).
+- **OCR.** Viewer 7192 reads, p95 569 ms; noVNC 7230 reads, p95 491 ms; Guacamole 7370 reads, p95 107 ms. Sign-in
+  to the app's home screen took 10.6 s (viewer), 22.0 s (noVNC) and 18.0 s (Guacamole).
+- **Per step (median), Guacamole.** Search 2.2 s, open 1.1 s, each tab 1.1 s, export 1.0 s, home
+  0.9 s. noVNC: search 4.8 s, each tab 4.1 s, export 3.4 s, open 3.2 s, home 2.7 s. The viewer run's step file was overwritten by a later one-row check, so
+  only its per-row times are kept.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -1948,6 +2030,8 @@ Both used `9 --chaos 0.2 --seed 27`, with the mstsc session the user had logged 
 | 35 | JavaFX | The desktop recorder ranks AutomationId first and kept JavaFX's ids, which are "JavaFX" plus a counter for the whole process (WinAccessible), handed out as UIA first asks for each node; `Node.setId()` does not change them. Every showing of a prompt got new ids (in 210 later showings the first showing's id found nothing), so a recorded click on an Alert button could never replay. | `is_stable_automation_id()` rejects `JavaFX` followed by digits only, so the recorder falls back to Name + ControlType. Other ids that merely start with `JavaFX`, such as `JavaFXChart`, still count as stable. |
 | 36 | twinBASIC | `rpa_type(secret = TRUE)` on a VB6 password TextBox (`ThunderRT6TextBox`): SetValue put the password in, but UIA's Win32 proxy reads a password Edit of another process as "" instead of failing. `value_took()` took the empty read as "not taken", and the fallback selected with Ctrl+A and typed the password again. Ctrl+A selects nothing in this Edit, so the password went in twice and the login failed. | `value_took()` counts an empty read of a UIA password control (IsPassword) as taken, as it already did a failed read. A control that is not a password field and reads "" still counts as not taken. Headless tests cover both. |
 | 37 | Remote Desktop | Under an mstsc window UIA sees the client's own chrome and nothing of the remote app, so `rpa_find()` said "no match" and `rpa_wait_find()` ran to its timeout, with nothing naming the cause. | `rpa_find()` and `rpa_wait_find()` under a remote-desktop client (mstsc, msrdc, Citrix, VM consoles, VNC) stop with class `winrpa_remote_session` (also `winrpa_not_found`), "remote session: pixels only", naming the client; `rpa_wait_find()` gives the client's own chrome 1 s first. New `rpa_remote_client()` names the client of any window. Tests in `test-remote.R` cover the client names, the class and that `rpa_wait_find()` stops within 5 s. |
+| 38 | TigerVNC viewer | The remote-client check of fix 37 missed the TigerVNC viewer. Run from its download it is `vncviewer64-1.16.2.exe`; `rpa_launch()` started it by its 8.3 path, so Toolhelp listed the process as `VNCVIE~1.EXE`, and neither name was in the list of client programs, so a selector search there was not stopped as a remote session. | `cpp_process_list()` gives a process whose listed name has a `~` its long file name (`QueryFullProcessImageNameW`, `GetLongPathNameW`). `rpa_remote_client()` also knows VNC and TightVNC viewers by versioned names (`vncviewer64-<version>.exe`). Tests cover the patterns, and a live test starts a copy of `PING.EXE` with a long name and checks the name listed. |
+| 39 | TigerVNC viewer | `rpa_wait_find(timeout = 0.2)` under a remote client could end with "Timed out" instead of `winrpa_remote_session`: the timeout ran out between two polls, before the client's 1 s grace was over. | A timeout under a known remote client ends with the classed error too. `test-remote.R` passed 5 runs in a row after the change. |
 
 Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 
@@ -1985,6 +2069,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **An MFC property grid is one element.** `CMFCPropertyGridCtrl` gives UIA no rows and no pattern to read; read it by OCR of its own rectangle, and drive the ribbon through UIA, which MFC's ribbon does expose (with enabled state) although its buttons have no windows.
 - **Access forms take keys, not UIA values.** Text boxes refuse SetValue and commit only when the focus leaves, a control's name gains `Detail Section, ` while it has the focus, and the tab control has no TabItems: click and type, match the name with or without the prefix, and click page captions found by OCR.
 - **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
+- **A VNC web client is a sign-in form plus a canvas.** noVNC and Guacamole give CDP a DOM with the sign-in inputs but none of the app: sign in over CDP, then work by OCR of the page area, and expect no `winrpa_remote_session` there (only the TigerVNC viewer is known as a remote client). Check that a sign-in form was really sent (Guacamole's first Login click sent nothing), and match a prompt on its own text: OCR also reads the dialog behind it.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -2104,5 +2189,8 @@ Rscript stress/run_stress.R access 9 --direct --fast --chaos 0.2 --seed 11 --ans
 Rscript stress/run_stress.R kivy 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
 Rscript stress/run_stress.R rdp-tk 9 --chaos 0.2 --seed 27
 Rscript stress/run_stress.R rdp-electron 9 --chaos 0.2 --seed 27
+Rscript stress/run_stress.R vnc-tk 9 --chaos 0.2 --seed 28
+Rscript stress/run_stress.R novnc-tk 9 --chaos 0.2 --seed 28
+Rscript stress/run_stress.R guac-tk 9 --chaos 0.2 --seed 28
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

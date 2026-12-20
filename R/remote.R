@@ -14,6 +14,8 @@
 #' The client is known by its window class (`TscShellContainerClass`, `RAIL_WINDOW`,
 #' `Transparent Windows Client`) or by its process (`mstsc.exe`, `msrdc.exe`, `wfica32.exe`,
 #' `CDViewer.exe`, `vmconnect.exe`, `vmware-remotemks.exe`, `vncviewer.exe`, `tvnviewer.exe`).
+#' A VNC viewer run from its download keeps its versioned name, such as TigerVNC's
+#' `vncviewer64-1.16.2.exe`, and is known by that too.
 #'
 #' @param target A `winrpa_element`: the client's window or anything in it.
 #'
@@ -50,9 +52,20 @@ remote_client_images <- c(
   `tvnviewer.exe` = "TightVNC viewer"
 )
 
+# Viewers that ship as one executable keep their download name when run from it, e.g.
+# TigerVNC's vncviewer64-1.16.2.exe; TightVNC's has a version too (tvnviewer-2.8.85.exe).
+remote_client_image_patterns <- c(
+  `^vncviewer(32|64)?([-_][0-9][0-9._]*)?\\.exe$` = "VNC viewer",
+  `^tvnviewer(32|64)?([-_][0-9][0-9._]*)?\\.exe$` = "TightVNC viewer"
+)
+
 remote_client_name <- function(class_name, image) {
   image <- if (length(image) == 1L && !is.na(image)) tolower(image) else ""
   by_image <- unname(remote_client_images[image])
+  if (is.na(by_image) && nzchar(image)) {
+    hit <- vapply(names(remote_client_image_patterns), grepl, NA, x = image)
+    if (any(hit)) by_image <- unname(remote_client_image_patterns[which(hit)[1L]])
+  }
   cls <- if (length(class_name) == 1L && !is.na(class_name)) class_name else ""
   by_class <- unname(remote_client_classes[cls])
   # msrdc.exe draws WSLg and RemoteApp windows as well as full sessions: the class says which.

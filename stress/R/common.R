@@ -85,6 +85,9 @@ cis_titles <- c(
   access = paste("CardioSys", EM, "Access"),
   kivy = paste("CardioSys", EM, "Kivy"),
   `rdp-electron` = paste("CardioSys", EM, "Electron"), `rdp-tk` = paste("CardioSys", EM, "Tkinter"),
+  `vnc-electron` = paste("CardioSys", EM, "Electron"), `vnc-tk` = paste("CardioSys", EM, "Tkinter"),
+  `novnc-electron` = paste("CardioSys", EM, "Electron"), `novnc-tk` = paste("CardioSys", EM, "Tkinter"),
+  `guac-electron` = paste("CardioSys", EM, "Electron"), `guac-tk` = paste("CardioSys", EM, "Tkinter"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
@@ -545,6 +548,8 @@ cis_do_one <- function(ctx, ad, proc_no) {
     list(status = "failed", error = conditionMessage(e), parent = if (!is.null(e$parent)) conditionMessage(e$parent) else "")
   })
   if (identical(res$status, "failed")) {
+    # A failure outside cis_step (e.g. in an adapter's save_as) leaves its evidence here.
+    if (!is.null(ctx$on_fail)) try(ctx$on_fail(ctx, "row failed"), silent = TRUE)
     try(cis_cancel_save_as(ctx), silent = TRUE)
     try(cis_answer_all(ctx), silent = TRUE)
     try(ad$home(ctx), silent = TRUE)
