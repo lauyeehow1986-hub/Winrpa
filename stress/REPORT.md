@@ -1729,6 +1729,55 @@ This used `twinbasic 9 --direct --fast --chaos 0.2 --seed 11`.
   needed in this run. The trial before the menu fix left one for each failed Export attempt,
   and the screenshots showed the submenu arrows.
 
+### Access: bound forms in the free runtime, a tab control without tabs
+Task 25 is CardioSys as a **Microsoft Access database application**: pop-up sign-in and
+loading forms, a Home form with a list box, a record form bound to the table with a tab
+control, VBA `MsgBox` prompts, a report written to PDF by `DoCmd.OutputTo` and a
+`GetSaveFileNameW` Save As. It runs in the free **Microsoft 365 Access Runtime** (64-bit,
+Click-to-Run, beside Office Home & Student). The runtime has no Design view, so the database is
+generated: ADOX makes the table, and the forms, report and macro are written as Access's text
+format and loaded with `Application.LoadFromText`. The generator and the install notes are in
+[access/](access/README.md), and the adapter is [R/access.R](R/access.R).
+
+What the robot meets:
+- **Text boxes refuse UIA SetValue,** and UIA SetFocus does not move Access's own focus. The
+  adapter clicks the box, types, and reads the text back through UIA.
+- **A typed value is committed only when the focus leaves the box,** and the VBA reads the
+  control. An Invoke on Log in or Search would run the code with the old value, so those
+  buttons are clicked with the mouse.
+- **A control's name changes with the focus.** The focused control is named
+  `Detail Section, Procedure no.` and the unfocused one `Procedure no.` (list rows always carry
+  the prefix). The first trial missed the search box after Home for that reason; the adapter
+  now matches the name with or without the prefix.
+- **The tab control has no TabItems.** UIA sees one Tab whose Value is the current page's
+  caption; it refuses SetValue, and only the current page is in the tree. The adapter reads the
+  tab strip by OCR, clicks the caption where OCR found it, and checks the Tab's Value and the
+  new page.
+- **The field values are in UIA,** but each page is still read back by OCR (field names and
+  the patient's own values), because OCR is the channel that proves the page is on screen. OCR
+  reads the screen: with Access behind another window it read that window, so the adapter
+  brings Access to the front after sign-in.
+- **Ctrl+A selects every record,** not the box's text; the adapter clears a box with End and
+  Shift+Home.
+- **Access shows a "Printing" `#32770`** (Cancel only) while it writes the PDF. It closes by
+  itself, so the runner no longer counts it as an unknown dialog.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| Access Runtime (M365, x64), .accdb | 99 / 9 / 0 | 322 | 1 | 0 | 99 | 9.1 / 10.1 | 1.34 s (n = 802) | 1980 / 2178 | **S-pass and F-pass**, < 3.0% |
+
+This used `access 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once`.
+- **Dialogs.** 116 session warnings, 82 "Record not filled" (one answered No, then the step
+  was repeated: the one retried step), 27 "Unsigned report", 9 "No procedure found" and 88
+  "already exists" prompts in Save As (the trial had already saved three reports).
+- **Per step (median).** Search 0.98 s, open 0.94 s, a field tab 0.58 to 0.59 s with its OCR
+  check, Reports 1.02 s, export 1.11 s, home 0.83 s. Login took 1.5 s. Steps are slower than in
+  the compiled builds because every typed field is a mouse click plus keys.
+- **OCR.** 693 reads, p95 39 ms each.
+- **Label words.** "Medication 1" reads as "Medication I" (99 misses); the values beside it
+  were read and checked every time.
+- **The retried step left its evidence:** a screenshot, the OCR lines and a UIA dump.
+
 ### Kivy: OpenGL in one SDL2 window, the second pixels-only build
 Task 26 is CardioSys in **Kivy 2.3.2** (Python 3.14, SDL2 window, OpenGL through glew). It is
 the second toolkit that gives UIA nothing, after Dear PyGui, and it checks that the pixel adapter
@@ -1934,6 +1983,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **A UWP app is three processes.** Match the ApplicationFrameWindow by title, take the pid from the CoreWindow inside it, look for the MessageDialog as a `Shell_Dialog` of the app's pid and for Save As in PickerHost.exe, and do not expect UIA answers from a minimised, suspended app.
 - **Through Remote Desktop there are only pixels and scan codes.** Expect `winrpa_remote_session` from any selector, read with OCR, send keys with `use_scancode = TRUE`, and do not count on the session clipboard for read-back: xrdp's stopped answering after the first login. Fold `1`/`l`/`I`/`|` and `O`/`0` when comparing OCR with typed text.
 - **An MFC property grid is one element.** `CMFCPropertyGridCtrl` gives UIA no rows and no pattern to read; read it by OCR of its own rectangle, and drive the ribbon through UIA, which MFC's ribbon does expose (with enabled state) although its buttons have no windows.
+- **Access forms take keys, not UIA values.** Text boxes refuse SetValue and commit only when the focus leaves, a control's name gains `Detail Section, ` while it has the focus, and the tab control has no TabItems: click and type, match the name with or without the prefix, and click page captions found by OCR.
 - **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
 
 ### Environment traps (not winrpa bugs)
@@ -2050,6 +2100,7 @@ Rscript stress/run_stress.R neutralino-uia 9 --direct --fast --chaos 0.2 --seed 
 Rscript stress/run_stress.R javafx 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R mfc 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R twinbasic 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R access 9 --direct --fast --chaos 0.2 --seed 11 --answer-no-once
 Rscript stress/run_stress.R kivy 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
 Rscript stress/run_stress.R rdp-tk 9 --chaos 0.2 --seed 27
 Rscript stress/run_stress.R rdp-electron 9 --chaos 0.2 --seed 27

@@ -82,6 +82,7 @@ cis_titles <- c(
   javafx = paste("CardioSys", EM, "JavaFX"),
   twinbasic = paste("CardioSys", EM, "twinBASIC"),
   mfc = paste("CardioSys", EM, "MFC"),
+  access = paste("CardioSys", EM, "Access"),
   kivy = paste("CardioSys", EM, "Kivy"),
   `rdp-electron` = paste("CardioSys", EM, "Electron"), `rdp-tk` = paste("CardioSys", EM, "Tkinter"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
@@ -200,11 +201,12 @@ cis_note_dialog <- function(ctx, kind, text, answer) {
 # "QMessageBox"; it is no #32770). Qt's file dialog asks "replace?" in a QMessageBox captioned
 # "Save report as", so that name is only skipped for #32770. The Save As dialog itself is
 # handled by cis_save_as(). A sign-in window that is itself a dialog (wxPython's wx.Dialog is a
-# #32770) is the login form, not a prompt.
+# #32770) is the login form, not a prompt. Access shows "Printing" (#32770, Cancel only) while
+# DoCmd.OutputTo writes a PDF; it closes by itself and is no prompt.
 cis_native_dialogs <- function(pid) {
   w <- tryCatch(rpa_windows(), error = function(e) NULL)
   if (is.null(w) || is.na(pid)) return(data.frame())
-  w[w$pid == pid & ((w$class_name == "#32770" & !w$name %in% c(cis_save_titles, cis_signin)) |
+  w[w$pid == pid & ((w$class_name == "#32770" & !w$name %in% c(cis_save_titles, cis_signin, "Printing")) |
                       w$class_name == "QMessageBox"), , drop = FALSE]
 }
 
