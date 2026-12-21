@@ -322,7 +322,15 @@ rpa_wait_find <- function(parent = NULL,
   # grace (its own chrome may still be building), stop with a classed error, not a timeout.
   remote <- NULL
   started <- proc.time()[["elapsed"]]
-  rpa_wait_for(
+  # A timeout shorter than the grace can run out between two polls: under a remote client that
+  # still ends with the classed error.
+  on_timeout <- function(e) {
+    if (!is.null(remote) && !is.na(remote) && startsWith(conditionMessage(e), "Timed out")) {
+      abort_remote_session(remote, sel)
+    }
+    stop(e)
+  }
+  tryCatch(rpa_wait_for(
     function() {
       hit <- tryCatch(
         rpa_find_all(
@@ -344,5 +352,5 @@ rpa_wait_find <- function(parent = NULL,
     interval = interval,
     label = format(sel),
     debug_window = parent
-  )
+  ), error = on_timeout)
 }

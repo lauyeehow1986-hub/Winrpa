@@ -15,6 +15,11 @@ test_that("remote_client_name() knows clients by process and by window class", {
   expect_equal(remote_client_name("RAIL_WINDOW", "msrdc.exe"), "RemoteApp window (msrdc.exe)")
   expect_equal(remote_client_name("Transparent Windows Client", NA), "Citrix Workspace")
   expect_equal(remote_client_name("SomeClass", "WFICA32.EXE"), "Citrix Workspace (wfica32.exe)")
+  # Viewers run from their download keep a versioned name.
+  expect_equal(remote_client_name("FLTK", "vncviewer64-1.16.2.exe"), "VNC viewer (vncviewer64-1.16.2.exe)")
+  expect_equal(remote_client_name("FLTK", "VNCViewer.exe"), "VNC viewer (vncviewer.exe)")
+  expect_equal(remote_client_name("x", "tvnviewer-2.8.85.exe"), "TightVNC viewer (tvnviewer-2.8.85.exe)")
+  expect_true(is.na(remote_client_name("x", "vncviewerhelper.exe")))
   expect_true(is.na(remote_client_name("Notepad", "notepad.exe")))
   expect_true(is.na(remote_client_name(NA, NA)))
 })
@@ -64,4 +69,28 @@ test_that("rpa_wait_find() elsewhere still waits out its timeout", {
   err <- expect_error(rpa_wait_find(fake_window(), name = "User ID", timeout = 0.3, interval = 0.05),
                       "Timed out")
   expect_false(inherits(err, "winrpa_remote_session"))
+})
+
+test_that("cpp_process_list() gives a program started by rpa_launch() its long file name", {
+  skip_on_cran()
+  skip_if_not(.Platform$OS.type == "windows")
+  # R starts a long-named program by its 8.3 path, so Toolhelp lists e.g. vncviewer64-1.16.2.exe
+  # as VNCVIE~1.EXE and the remote-client check would miss it.
+  dir <- tempfile("winrpa-longname-")
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  exe <- file.path(dir, "winrpa-long-name-ping-1.2.3.exe")
+  skip_if_not(file.copy(file.path(Sys.getenv("SystemRoot"), "System32", "PING.EXE"), exe))
+  before <- cpp_process_list()$pid
+  rpa_launch(exe, args = c("-n", "6", "127.0.0.1"), invisible = TRUE)
+  found <- character()
+  for (i in 1:40) {
+    p <- cpp_process_list()
+    new <- !(p$pid %in% before) & grepl("ping", p$name, ignore.case = TRUE)
+    found <- p$name[new]
+    if (length(found)) break
+    Sys.sleep(0.05)
+  }
+  for (pid in p$pid[new]) tools::pskill(pid)
+  expect_identical(found, basename(exe))
 })
