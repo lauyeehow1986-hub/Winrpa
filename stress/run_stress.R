@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|uwp|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|avalonia|avalonia-noids|avalonia-20k|avalonia-ecg|uno-skia|uno-skia-noids|uno-skia-20k|uno-skia-ecg|uno-winappsdk|uno-winappsdk-20k|maui|maui-noids|maui-20k|maui-blazor|maui-blazor-uia|tauri|tauri-port0|tauri-busy|tauri-uia|wails|wails-uia|neutralino|neutralino-uia|javafx|twinbasic|mfc|access|kivy|rdp-electron|rdp-tk|vnc-tk|vnc-electron|novnc-tk|novnc-electron|guac-tk|guac-electron|tn3270-s3270|tn3270-wc3270|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|uwp|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|avalonia|avalonia-noids|avalonia-20k|avalonia-ecg|uno-skia|uno-skia-noids|uno-skia-20k|uno-skia-ecg|uno-winappsdk|uno-winappsdk-20k|maui|maui-noids|maui-20k|maui-blazor|maui-blazor-uia|tauri|tauri-port0|tauri-busy|tauri-uia|wails|wails-uia|neutralino|neutralino-uia|javafx|twinbasic|mfc|access|kivy|gtk3|gtk4|rdp-electron|rdp-tk|vnc-tk|vnc-electron|novnc-tk|novnc-electron|guac-tk|guac-electron|tn3270-s3270|tn3270-wc3270|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -19,7 +19,7 @@ suppressPackageStartupMessages(library(winrpa))
 
 file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
-for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "canvas.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R", "tui.R", "excel.R", "winui.R", "cefsharp.R", "uwp.R", "avalonia.R", "uno.R", "maui.R", "tauri.R", "wails.R", "javafx.R", "twinbasic.R", "mfc.R", "access.R", "rdp.R", "tn3270.R")) source(file.path(root, "R", f))
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "canvas.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R", "tui.R", "excel.R", "winui.R", "cefsharp.R", "uwp.R", "avalonia.R", "uno.R", "maui.R", "tauri.R", "wails.R", "javafx.R", "twinbasic.R", "mfc.R", "access.R", "gtk.R", "rdp.R", "tn3270.R")) source(file.path(root, "R", f))
 
 args <- commandArgs(TRUE)
 opt <- function(name, default = NULL) {
@@ -83,6 +83,7 @@ exe_of <- function(app) switch(app,
   mfc = mfc_exe(root),
   access = access_db(root),
   kivy = Sys.getenv("CIS_PYTHONW_KIVY", file.path(Sys.getenv("USERPROFILE"), "winrpa-tools/kivy-venv/Scripts/pythonw.exe")),
+  gtk3 = , gtk4 = Sys.getenv("CIS_PYTHONW_GTK", file.path(Sys.getenv("USERPROFILE"), "msys64/ucrt64/bin/pythonw.exe")),
   hta = file.path(Sys.getenv("SystemRoot", "C:/Windows"), "System32", "mshta.exe"),
   dearpygui = , wx = , `wx-grid` = , ctk = , pyside = , `pyside-nonames` = , `pyside-qtdialog` = , `pyside-qml` = , `pyside-qml-window` = ,
   `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = , `pyside-web` = , `pyside-web-uia` =
@@ -111,6 +112,7 @@ for (app in apps) {
                `wpf-20k` = , `wpf-20k-group` = wpf20k_adapter(route = "item"), `wpf-20k-typenames` = wpf20k_adapter(route = "row"),
                `wpf-20k-novirt` = wpf20k_adapter(route = "row", held = "cell", read = FALSE, points = TRUE),
                webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter(), qt = , `qt-qtdialog` = qt_adapter(), dearpygui = dpg_adapter(root), kivy = dpg_adapter(root, "kivy"),
+               gtk3 = gtk_adapter(root, 3L), gtk4 = gtk_adapter(root, 4L),
                winforms = , `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = winforms_adapter(root, cells = app %in% c("winforms-net10", "winforms-noscroll")),
                swing = swing_adapter(root), `swing-jab` = , `swing-jab-off` = swing_jab_adapter(root),
                axhost = axhost_adapter(root),
@@ -165,6 +167,7 @@ for (app in apps) {
       a <- c(if (app == "hta") file.path(root, "mshtml", "page", "cardiosys.hta"),
              if (app == "dearpygui") file.path(root, "dearpygui", "cardiosys_dpg.py"),
              if (app == "kivy") file.path(root, "kivy", "cardiosys_kivy.py"),
+             if (app %in% c("gtk3", "gtk4")) c(file.path(root, "gtk", "cardiosys_gtk.py"), "--gtk", substr(app, 4, 4)),
              if (app %in% c("wx", "wx-grid")) file.path(root, "wx", "cardiosys_wx.py"),
              if (app == "wx-grid") "--grid",
              if (app %in% c("tk86", "tk90")) file.path(root, "tk", "cardiosys_tk.py"),

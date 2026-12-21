@@ -2079,6 +2079,69 @@ Both used `9 --direct --chaos 0.2 --seed 30`. Dialogs in each: 108 session warni
 "Record not filled", 27 "Unsigned report", 9 "No procedure found" and 91 "already exists".
 Sign-in took 5.5 s (s3270) and 7.4 s (wc3270), including the splash.
 
+### GTK 3 and GTK 4 through MSYS2: two more pixels-only builds
+Task 31 is CardioSys in **GTK 3.24.52** and **GTK 4.24.2** from MSYS2 UCRT64 (Python 3.14.11,
+PyGObject 3.58.2): one file, [gtk/cardiosys_gtk.py](gtk/cardiosys_gtk.py), run with `--gtk 3` or
+`--gtk 4`. Install and run notes are in [gtk/README.md](gtk/README.md); the adapter is
+[R/gtk.R](R/gtk.R), run as `gtk3` and `gtk4`.
+
+What the robot meets:
+- **No UIA inside either window.** GTK 3's ATK has no Windows bridge, and MSYS2 builds GTK 4
+  with AccessKit off (`libgtk-4-1.dll` says "accesskit - Disabled during GTK build"). GTK 3 shows
+  a native title bar and nothing inside it; GTK 4 draws its own title bar and UIA sees nothing
+  below the window at all. So both are driven like Kivy: OCR to find and read text, the Home
+  icon by image template, clicks at words OCR found, keys for typing, and every value read back.
+- **GTK 4's window rectangle includes its shadow.** The visible frame starts 14 px in from the
+  left and right, 12 below the top and 17 above the bottom; OCR of the whole rectangle would
+  read whatever is behind. The adapter reads only the frame.
+- **Warnings are separate top-level windows of the same process.** GTK 3's `MessageDialog` is
+  captioned "CardioSys" (like the main window's title, so it is matched exactly); GTK 4's
+  `AlertDialog` is captioned ".". Their text and buttons are read by OCR of the dialog's own
+  rectangle. Save As is the Windows shell dialog in both and is driven through UIA.
+- **GTK 3: a tab that stopped answering.** The first 9-round GTK 3 run failed one row (98 / 9 /
+  1, 0 log mismatches): after "Record not filled" was answered No, clicking Reports again did
+  nothing, three times. The app had held the tab change by stopping GtkNotebook's `switch-page`
+  signal, and after that the notebook did not emit `switch-page` for that tab again. The app now
+  lets the switch finish and goes back to Medications before it asks. This was the test app's
+  bug, not winrpa's.
+- **GTK 4: the app ran out of GDI objects.** The first 9-round GTK 4 run stopped in round 5
+  (45 / 4 / 59): the app printed `_create_dc_and_bitmap:CreateCompatibleDC` and a GSK assertion,
+  and its process was gone. `GetGuiResources` showed about 80 GDI objects kept for each warning
+  window shown (the same with the cairo and GL renderers), against Windows' limit of 10,000 per
+  process; a probe that only opened warnings reached 9,962 and ended in a segmentation fault.
+  The CSS rule `window.csd { transition: none; }` stopped it (0 per warning in the probe; the
+  shadow is still drawn). In the run below the count peaked at 255 and ended at 104. Why the transition
+  keeps the objects was not investigated. An unattended GTK 4 app on Windows with many dialogs
+  may need the same rule.
+- **A crashed app made every later row fail fast, with no evidence.** After the GTK 4 app died,
+  each row still tried every step and failed it in about a second ("Element is no longer valid").
+  The adapter now checks the app's process when its window cannot be read and, if it is gone,
+  raises `cis_gtk_app_gone`, a `cis_session_lost`, which stops the run as the 3270 adapter does.
+  Stopping the app during a 4-row run ended the run 2.7 s later with "the GTK 4 app (pid ...)
+  has exited". A failed attempt now keeps its OCR dump even when the window cannot be read.
+- **A not-found row could end before its prompt was answered.** The adapter marked the row "not
+  found" as soon as OCR read "No procedure found", before it had found the OK button. In a GTK 3
+  run that happened in 4 of 9 rounds: the next row answered the prompt in three,
+  and the last stayed open when the run ended. The row results were right. The mark now stands
+  only once OK is clicked.
+
+| Build | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | p95 step | Label words read | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| GTK 3.24.52, MessageDialog | 99 / 9 / 0 | 357 | 1 | 0 | 99 | 8.7 / 13.7 | 1.30 s (n = 801) | 2079 / 2376 | **F-pass + S-pass**, < 3.0% |
+| GTK 4.24.2, AlertDialog | 99 / 9 / 0 | 351 | 1 | 0 | 99 | 9.4 / 13.5 | 1.50 s (n = 801) | 2277 / 2376 | **F-pass + S-pass**, < 3.0% |
+
+Both used `9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once`, the Kivy and Dear PyGui
+settings. Both were run again from the start after the last adapter change.
+- **Dialogs.** GTK 3: 151 session warnings, 82 "Record not filled" (one answered No on purpose,
+  the one retried step), 27 "Unsigned report", 9 "No procedure found" and 88 "already exists"
+  prompts in Save As. GTK 4: 145, 82, 27, 9 and 88. In GTK 3, OCR read three prompts slightly
+  wrong ("CP-2026•9999", a comma or nothing for a full stop); they were still recognised.
+- **OCR.** About 2,590 reads per run, p95 125 ms (GTK 3) and 101 ms (GTK 4). Sign-in took 4.1 s
+  and 5.6 s. The label count missed "Sex" on every record page in both builds and "Export PDF" on
+  GTK 3's; no step failed because of it.
+- **Rows** take 8.7 and 9.4 s, about half Kivy's 19.3 s; this run did not measure where the
+  difference goes.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -2161,6 +2224,7 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **Access forms take keys, not UIA values.** Text boxes refuse SetValue and commit only when the focus leaves, a control's name gains `Detail Section, ` while it has the focus, and the tab control has no TabItems: click and type, match the name with or without the prefix, and click page captions found by OCR.
 - **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
 - **A VNC web client is a sign-in form plus a canvas.** noVNC and Guacamole give CDP a DOM with the sign-in inputs but none of the app: sign in over CDP, then work by OCR of the page area, and expect no `winrpa_remote_session` there (only the TigerVNC viewer is known as a remote client). Check that a sign-in form was really sent (Guacamole's first Login click often sent nothing), keep Chrome's page visible when covered (`--disable-backgrounding-occluded-windows`), and match a prompt on its own text: OCR also reads the dialog behind it.
+- **GTK on Windows is pixels only, and a dead app looks like a missing element.** Neither MSYS2 GTK build exposes UIA content. Read GTK 4's window inside its shadow (14, 12, 14, 17 px), and check the app's process when its window cannot be read, so a crash stops the run instead of failing each later row. A GTK 4 app that shows many top-level windows can run out of GDI objects; `window.csd { transition: none; }` stopped that here.
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -2288,5 +2352,7 @@ Rscript stress/run_stress.R guac-tk 9 --chaos 0.2 --seed 28
 Rscript stress/run_stress.R vnc-electron 9 --chaos 0.2 --seed 28
 Rscript stress/run_stress.R novnc-electron 9 --chaos 0.2 --seed 28
 Rscript stress/run_stress.R guac-electron 9 --chaos 0.2 --seed 28
+Rscript stress/run_stress.R gtk3 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
+Rscript stress/run_stress.R gtk4 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.
