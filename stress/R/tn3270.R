@@ -183,14 +183,33 @@ tn3270_adapter <- function(root, backend = c("s3270", "wc3270"), port = 3270L) {
   # has the keyboard focus; if it has not, the step stops rather than type into another window.
   if (backend == "wc3270") {
     wc_title <- "CardioSys - 3270 (wc3270)"
+    # wc3270 exited 0.3 s after the host was killed, and its console window with it. An exited
+    # wc3270 is told apart from one that crashed by whether the host still takes connections.
+    # The answer is kept: the step's retries then fail at once instead of asking again.
+    emu_alive <- function(ctx) is.null(ctx$emu_pid) || ctx$emu_pid %in% rpa_processes()$pid
+    emu_gone <- function(ctx) {
+      if (is.null(ctx$wc_lost)) ctx$wc_lost <- tryCatch({
+        up <- tryCatch({
+          con <- suppressWarnings(socketConnection("127.0.0.1", port, open = "r+b", timeout = 1))
+          close(con); TRUE
+        }, error = function(e) FALSE)
+        if (!up) fail("cis_tn3270_disconnected", "the 3270 host at 127.0.0.1:%d does not accept connections, and wc3270 (pid %d) has exited", port, ctx$emu_pid)
+        fail("cis_tn3270_emulator_gone", "wc3270 (pid %d) is not running; the host still accepts connections", ctx$emu_pid)
+      }, cis_tn3270_error = function(e) e)
+      stop(ctx$wc_lost)
+    }
+    # Console text that is not the 3270 screen may be wc3270 closing: look again for a moment.
+    bad_text <- function(ctx, fmt, ...) {
+      for (k in 1:4) { if (!emu_alive(ctx)) emu_gone(ctx); Sys.sleep(0.1) }
+      fail("cis_tn3270_console_text", fmt, ...)
+    }
     read_all <- function(ctx) {
-      if (!is.null(ctx$emu_pid) && !ctx$emu_pid %in% rpa_processes()$pid)
-        fail("cis_tn3270_emulator_gone", "wc3270 (pid %d) is not running", ctx$emu_pid)
+      if (!emu_alive(ctx)) emu_gone(ctx)
       s <- tryCatch(paste(rpa_text_read(ctx$te)$text, collapse = ""),
-                    error = function(e) fail("cis_tn3270_console_text", "the wc3270 console text cannot be read: %s", conditionMessage(e)))
+                    error = function(e) bad_text(ctx, "the wc3270 console text cannot be read: %s", conditionMessage(e)))
       n <- nchar(s) %/% COLS
       rows <- substring(s, (seq_len(n) - 1L) * COLS + 1L, seq_len(n) * COLS)
-      if (n != 27L) fail("cis_tn3270_console_text", "the console shows %d rows, not the 3270 screen", n)
+      if (n != 27L) bad_text(ctx, "the console shows %d rows, not the 3270 screen", n)
       ctx$oia <- rows[n]
       ctx$status <- ctx$oia
       rows[3:26]
@@ -203,7 +222,7 @@ tn3270_adapter <- function(root, backend = c("s3270", "wc3270"), port = 3270L) {
     }
     cursor <- function(ctx) {
       m <- regmatches(ctx$oia, regexec("([0-9]{3})/([0-9]{3})\\s*\\|?\\s*$", ctx$oia))[[1]]
-      if (length(m) != 3L) fail("cis_tn3270_console_text", "no cursor position in the status line")
+      if (length(m) != 3L) bad_text(ctx, "no cursor position in the status line")
       c(as.integer(m[2]) - 1L, as.integer(m[3]) - 1L)
     }
     addr <- function(ctx) { read(ctx); rc <- cursor(ctx); rc[1] * COLS + rc[2] }
@@ -398,7 +417,7 @@ tn3270_adapter <- function(root, backend = c("s3270", "wc3270"), port = 3270L) {
       ctx$pid <- ctx$server$get_pid()
       if (!identical(as.integer(ctx$pid), logged)) stop(sprintf("the host's PID %d and its log (%d) disagree", ctx$pid, logged), call. = FALSE)
       if (backend == "wc3270") {
-        ctx$wc_stops <- list()
+        ctx$wc_stops <- list(); ctx$wc_lost <- NULL
         connect(ctx)
       } else {
       ctx$emu <- processx::process$new(normalizePath(file.path(tools_dir, "s3270.exe"), winslash = "/", mustWork = TRUE),

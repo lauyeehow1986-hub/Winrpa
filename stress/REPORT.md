@@ -2055,19 +2055,25 @@ What the robot meets:
   11 s, because `cis_until` treated the error raised inside a step's check as "not yet". The
   runner now stops the run on `cis_session_lost`, `cis_until` passes it straight up, and
   `RUN ABORTED` prints the error's class.
+- **X-pass (wc3270).** wc3270 exits when the host is killed (0.29 s later, with no input), so
+  the adapter then tries one connection to the host to name the cause. Killing the host after
+  the second row stopped the run 2.67 and 2.56 s later with `cis_tn3270_disconnected`. Two
+  earlier runs took 8.7 and 6.2 s, because each retry of the step tried the connection again;
+  the first answer is now kept.
 - **Adapter bugs found on the way (wc3270).** The screen was read one row out (the blank row
   under the menu bar), and `formatC(width = -80)` padded the console's 80-character rows to
   85-88, which shifted every position after the first row; the file-name read-back failed while
   the field showed the right path. Row padding is now `substr()`.
 - **MVS/CE: not run.** The `mainframed767/mvsce` image (Hercules) exited at start with
-  `Illegal instruction (core dumped)` in Docker Engine in WSL, and `hercules --version` from the
-  same image does too; the cause was not established, so the TSO sign-in was not tried. TK4-
-  was not used: its download host did not resolve.
+  `Illegal instruction (core dumped)` in Docker Engine in WSL, as does `hercules --version`. The
+  kernel log puts the fault in `libhercu.so` at `vpbroadcastq %rax,%xmm0`, an AVX-512
+  instruction; this CPU has no AVX-512. The TSO sign-in was not tried. TK4- was not used: its
+  download host did not resolve.
 
 | Emulator | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Screen reads | Field / record read-backs | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
 | s3270 (pipes, screen buffer) | 99 / 9 / 0 | 316 | 0 | 0 | 99 | 2.6 / 3.4 | 5227 | 507 / 594 | **S-pass + X-pass**, < 3.0% |
-| wc3270 (console TextPattern, keyboard) | 99 / 9 / 0 | 316 | 0 | 0 | 99 | 6.9 / 11.1 | 11806 | 507 / 594 | **S-pass**, < 3.0% |
+| wc3270 (console TextPattern, keyboard) | 99 / 9 / 0 | 316 | 0 | 0 | 99 | 6.9 / 11.1 | 11806 | 507 / 594 | **S-pass + X-pass**, < 3.0% |
 
 Both used `9 --direct --chaos 0.2 --seed 30`. Dialogs in each: 108 session warnings, 81
 "Record not filled", 27 "Unsigned report", 9 "No procedure found" and 91 "already exists".

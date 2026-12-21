@@ -101,8 +101,28 @@ Two bugs were found on the way, both in this adapter:
   padded these 80-character rows to 85-88, so every position after the first row was shifted.
   The row padding is now `substr()`.
 
-Not tested on wc3270: a host that dies mid-run. The adapter stops at once if wc3270 itself
-exits (`cis_tn3270_emulator_gone`), but it does not read a disconnect from the OIA.
+### X-pass (wc3270)
+
+Watched first with no input: with the host killed, wc3270 exited 0.29 s later and its console
+window closed with it. So when wc3270 has gone, the adapter tries one connection to the host
+(1 s timeout): refused gives `cis_tn3270_disconnected`, accepted gives `cis_tn3270_emulator_gone`.
+The answer is kept for the rest of the step, so its retries fail at once. With no input, a read
+failed 1.32 s after the host was killed and 0.04 s after wc3270 was killed, each with its class.
+
+Then with the keyboard: `tn3270-wc3270 1 --direct --chaos 0 --seed 1 --limit 6`, the host killed
+with `Stop-Process` after the second row, timed as for s3270 below (from just before the
+`Stop-Process` call, so it includes starting PowerShell):
+
+| run | stopped after | class |
+|---|---|---|
+| 1 | 2.67 s | `cis_tn3270_disconnected`, `cis_session_lost` |
+| 2 | 2.56 s | `cis_tn3270_disconnected`, `cis_session_lost` |
+
+Two earlier runs, before the answer was kept, stopped with the same class but took 8.7 s and
+6.2 s: each of the step's 3 attempts tried the connection again. In one of them the first attempt
+read the console as wc3270 was closing and failed with "no cursor position in the status line";
+console text that is not the 3270 screen now looks again for 0.4 s for an exited wc3270 before it
+fails. That case did not come up in the two runs after the change.
 
 ### X-pass (s3270)
 
@@ -124,8 +144,11 @@ as "not yet" until its 10 s timeout.
 The `mainframed767/mvsce` image was pulled into Docker Engine in WSL and started with only its
 3270 port published, on 127.0.0.1:3271. Hercules exited at start with `Illegal instruction (core
 dumped)` (container exit code 132), and `hercules --version` in a throwaway container from the
-same image does the same. The container was removed; why Hercules faults here was not
-established. The TSO sign-in with the documented default users was therefore not tried.
+same image does the same. The WSL kernel log names the fault: `trap invalid opcode ... in
+libhercu.so`, at the bytes `62 f2 fd 08 7c c0`, which `objdump` decodes as
+`vpbroadcastq %rax,%xmm0`. That is an EVEX-encoded (AVX-512) instruction, and this CPU (Intel
+Core i7-13650HX) reports no AVX-512 flags in `/proc/cpuinfo`. So this build of Hercules cannot
+run here, and the TSO sign-in with the documented default users was not tried.
 (TK4- was not used: its download host did not resolve.)
 
 ## Tools
