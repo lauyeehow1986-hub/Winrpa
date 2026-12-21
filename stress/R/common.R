@@ -88,6 +88,7 @@ cis_titles <- c(
   `vnc-electron` = paste("CardioSys", EM, "Electron"), `vnc-tk` = paste("CardioSys", EM, "Tkinter"),
   `novnc-electron` = paste("CardioSys", EM, "Electron"), `novnc-tk` = paste("CardioSys", EM, "Tkinter"),
   `guac-electron` = paste("CardioSys", EM, "Electron"), `guac-tk` = paste("CardioSys", EM, "Tkinter"),
+  `tn3270-s3270` = paste("CardioSys", EM, "3270"), `tn3270-wc3270` = paste("CardioSys", EM, "3270"),
   `excel-ui` = "CardioSys.xlsx - Excel", `excel-com` = "CardioSys.xlsx - Excel"
 )
 cis_signin <- paste("CardioSys", EM, "Sign in")
@@ -155,7 +156,8 @@ cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
                      `uno-skia` = , `uno-skia-noids` = , `uno-skia-20k` = , `uno-skia-ecg` = , `uno-winappsdk` = , `uno-winappsdk-20k` = "uno",
                      `maui-noids` = , `maui-20k` = "maui", `maui-blazor-uia` = "maui-blazor",
                      `tauri-port0` = , `tauri-busy` = , `tauri-uia` = "tauri",
-                     `wails-uia` = "wails", `neutralino-uia` = "neutralino", app)
+                     `wails-uia` = "wails", `neutralino-uia` = "neutralino",
+                     `tn3270-s3270` = , `tn3270-wc3270` = "tn3270", app)
   ctx$out_dir <- out_dir
   ctx$log_dir <- log_dir
   ctx$answer_no_once <- answer_no_once
@@ -332,7 +334,8 @@ cis_until <- function(ctx, pred, timeout = 10, label = "condition") {
       ctx$retry_now <- FALSE
       stop("answered No; repeating the step", call. = FALSE)
     }
-    if (isTRUE(tryCatch(pred(), error = function(e) FALSE))) return(invisible(TRUE))
+    # A lost session (the host gone) is not "not yet": it goes straight up to the runner.
+    if (isTRUE(tryCatch(pred(), error = function(e) if (inherits(e, "cis_session_lost")) stop(e) else FALSE))) return(invisible(TRUE))
     if (secs(t0) > timeout) {
       stop(sprintf("timed out after %.0f s waiting for %s", timeout, label), call. = FALSE)
     }
@@ -542,6 +545,10 @@ cis_do_one <- function(ctx, ad, proc_no) {
     covered <- if (inherits(e, "winrpa_click_covered")) e else
       if (inherits(e$parent, "winrpa_click_covered")) e$parent else NULL
     if (!is.null(covered)) stop(conditionMessage(covered), call. = FALSE)
+    # A host or emulator that has gone (a closed TN3270 connection, say) fails every later row
+    # the same way: stop the run with the classed error that names the cause.
+    lost <- if (inherits(e, "cis_session_lost")) e else if (inherits(e$parent, "cis_session_lost")) e$parent else NULL
+    if (!is.null(lost)) stop(lost)
     msgs <- c(conditionMessage(e), if (!is.null(e$parent)) conditionMessage(e$parent))
     stuck <- grep("^A dialog is still open", msgs, value = TRUE)
     if (length(stuck)) stop(stuck[1], call. = FALSE)
