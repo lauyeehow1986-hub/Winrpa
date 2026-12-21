@@ -84,6 +84,7 @@ cis_titles <- c(
   mfc = paste("CardioSys", EM, "MFC"),
   access = paste("CardioSys", EM, "Access"),
   kivy = paste("CardioSys", EM, "Kivy"),
+  gtk3 = paste("CardioSys", EM, "GTK 3"), gtk4 = paste("CardioSys", EM, "GTK 4"),
   `rdp-electron` = paste("CardioSys", EM, "Electron"), `rdp-tk` = paste("CardioSys", EM, "Tkinter"),
   `vnc-electron` = paste("CardioSys", EM, "Electron"), `vnc-tk` = paste("CardioSys", EM, "Tkinter"),
   `novnc-electron` = paste("CardioSys", EM, "Electron"), `novnc-tk` = paste("CardioSys", EM, "Tkinter"),
