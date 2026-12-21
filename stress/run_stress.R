@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|uwp|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|avalonia|avalonia-noids|avalonia-20k|avalonia-ecg|uno-skia|uno-skia-noids|uno-skia-20k|uno-skia-ecg|uno-winappsdk|uno-winappsdk-20k|maui|maui-noids|maui-20k|maui-blazor|maui-blazor-uia|tauri|tauri-port0|tauri-busy|tauri-uia|wails|wails-uia|neutralino|neutralino-uia|javafx|twinbasic|mfc|access|kivy|rdp-electron|rdp-tk|vnc-tk|vnc-electron|novnc-tk|novnc-electron|guac-tk|guac-electron|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|uwp|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|avalonia|avalonia-noids|avalonia-20k|avalonia-ecg|uno-skia|uno-skia-noids|uno-skia-20k|uno-skia-ecg|uno-winappsdk|uno-winappsdk-20k|maui|maui-noids|maui-20k|maui-blazor|maui-blazor-uia|tauri|tauri-port0|tauri-busy|tauri-uia|wails|wails-uia|neutralino|neutralino-uia|javafx|twinbasic|mfc|access|kivy|rdp-electron|rdp-tk|vnc-tk|vnc-electron|novnc-tk|novnc-electron|guac-tk|guac-electron|tn3270-s3270|tn3270-wc3270|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -19,7 +19,7 @@ suppressPackageStartupMessages(library(winrpa))
 
 file_arg <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 root <- normalizePath(if (length(file_arg)) dirname(file_arg) else "stress", winslash = "/")
-for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "canvas.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R", "tui.R", "excel.R", "winui.R", "cefsharp.R", "uwp.R", "avalonia.R", "uno.R", "maui.R", "tauri.R", "wails.R", "javafx.R", "twinbasic.R", "mfc.R", "access.R", "rdp.R")) source(file.path(root, "R", f))
+for (f in c("common.R", "win32.R", "pascal.R", "electron.R", "canvas.R", "wpf.R", "webview2.R", "qt.R", "dearpygui.R", "winforms.R", "swing.R", "mshtml.R", "pyside.R", "mixed.R", "flutter.R", "wx.R", "tk.R", "tui.R", "excel.R", "winui.R", "cefsharp.R", "uwp.R", "avalonia.R", "uno.R", "maui.R", "tauri.R", "wails.R", "javafx.R", "twinbasic.R", "mfc.R", "access.R", "rdp.R", "tn3270.R")) source(file.path(root, "R", f))
 
 args <- commandArgs(TRUE)
 opt <- function(name, default = NULL) {
@@ -143,6 +143,7 @@ for (app in apps) {
                `vnc-tk` = rdp_adapter(root, "tk", "vncviewer"), `vnc-electron` = rdp_adapter(root, "electron", "vncviewer"),
                `novnc-tk` = rdp_adapter(root, "tk", "novnc"), `novnc-electron` = rdp_adapter(root, "electron", "novnc"),
                `guac-tk` = rdp_adapter(root, "tk", "guac"), `guac-electron` = rdp_adapter(root, "electron", "guac"),
+               `tn3270-s3270` = tn3270_adapter(root, "s3270"), `tn3270-wc3270` = tn3270_adapter(root, "wc3270"),
                mshtml = , atl = mshtml_adapter(), hta = mshtml_adapter(hta = TRUE),
                pyside = , `pyside-qtdialog` = qt_adapter(), `pyside-nonames` = qt_adapter(ids = FALSE),
                `pyside-qml` = , `pyside-qml-window` = pyside_qml_adapter(),
@@ -203,7 +204,8 @@ for (app in apps) {
       }
     }
   }, error = function(e) {
-    cat("  RUN ABORTED:", conditionMessage(e), "\n")
+    cls <- setdiff(class(e), c("simpleError", "rlang_error", "error", "condition"))
+    cat("  RUN ABORTED:", conditionMessage(e), if (length(cls)) sprintf("[%s]", paste(cls, collapse = ", ")), "\n")
     # A run that stops outside a step (at sign-in, say) leaves its evidence too.
     if (!is.null(ctx$on_fail)) try(ctx$on_fail(ctx, "run aborted"), silent = TRUE)
   }, finally = {

@@ -2026,6 +2026,59 @@ The first three rows are the Tk build, the last three the Electron build. All us
   home 0.5 s. noVNC: search 4.9 s, each tab 4.1 s, open 3.1 s, export 2.5 s, home 2.0 s.
   Viewer: search 5.5 s, each tab 4.6 s, open 3.5 s, export 2.6 s, home 2.3 s.
 
+### 3270 green screen: s3270 over pipes and wc3270 in a console
+Task 30 runs CardioSys as a mainframe-style **TN3270 host** ([tn3270/cardiosys_3270.py](tn3270/cardiosys_3270.py),
+Python standard library only, 127.0.0.1:3270) and reaches it through two emulators of x3270
+4.5ga6: **s3270**, the scripting emulator, driven from R over its stdin and stdout (no script
+or HTTP port), and **wc3270**, the Windows console emulator, read through the console's UIA
+TextPattern and typed into with the real keyboard. Details are in [tn3270/README.md](tn3270/README.md);
+the adapter is [R/tn3270.R](R/tn3270.R), run as `tn3270-s3270` and `tn3270-wc3270`.
+
+What the robot meets:
+- **A screen buffer, not controls.** The screen is 24x80 cells of protected labels and
+  unprotected input fields. The robot finds an input field as the first one after its label,
+  moves the cursor there, erases to end of field, types, and reads the field back before it
+  presses an AID key (Enter, PF keys). The password field is non-display: only the cursor
+  position after typing is checked, and on wc3270 that the password is not on the screen.
+- **A locked keyboard.** After every AID key the keyboard stays locked until the host writes
+  back (2-6 s for the sign-in splash). s3270 waits with `Wait(n,Unlock)`; through wc3270 the
+  robot watches the `X` in the status line (OIA).
+- **wc3270: one run of console text.** The console's `Text Area` returns 27 rows of 80: the
+  menu bar, a blank row, the 24 screen rows and the OIA, which shows the cursor as `rrr/ccc`.
+  Fields are reached with Tab, checked against the cursor in the OIA. Before every key the
+  robot checks that UIA reports the focus in the console, and stops if not.
+- **Warnings are boxes drawn on the screen** (rows 17-21), answered with Y/N in a one-character
+  reply field and Enter, or Enter alone.
+- **X-pass (s3270).** Killing the host or s3270 after the second row stopped the run 0.93 to
+  0.99 s later with `cis_tn3270_disconnected` or `cis_tn3270_emulator_gone`, both also
+  `cis_session_lost` (3 runs). The first try went on to fail every later row; the second took
+  11 s, because `cis_until` treated the error raised inside a step's check as "not yet". The
+  runner now stops the run on `cis_session_lost`, `cis_until` passes it straight up, and
+  `RUN ABORTED` prints the error's class.
+- **X-pass (wc3270).** wc3270 exits when the host is killed (0.29 s later, with no input), so
+  the adapter then tries one connection to the host to name the cause. Killing the host after
+  the second row stopped the run 2.67 and 2.56 s later with `cis_tn3270_disconnected`. Two
+  earlier runs took 8.7 and 6.2 s, because each retry of the step tried the connection again;
+  the first answer is now kept.
+- **Adapter bugs found on the way (wc3270).** The screen was read one row out (the blank row
+  under the menu bar), and `formatC(width = -80)` padded the console's 80-character rows to
+  85-88, which shifted every position after the first row; the file-name read-back failed while
+  the field showed the right path. Row padding is now `substr()`.
+- **MVS/CE: not run.** The `mainframed767/mvsce` image (Hercules) exited at start with
+  `Illegal instruction (core dumped)` in Docker Engine in WSL, as does `hercules --version`. The
+  kernel log puts the fault in `libhercu.so` at `vpbroadcastq %rax,%xmm0`, an AVX-512
+  instruction; this CPU has no AVX-512. The TSO sign-in was not tried. TK4- was not used: its
+  download host did not resolve.
+
+| Emulator | ok / not found / failed | Dialogs | Retried steps | Log mismatches | Valid PDFs | Mean / max s per row | Screen reads | Field / record read-backs | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| s3270 (pipes, screen buffer) | 99 / 9 / 0 | 316 | 0 | 0 | 99 | 2.6 / 3.4 | 5227 | 507 / 594 | **S-pass + X-pass**, < 3.0% |
+| wc3270 (console TextPattern, keyboard) | 99 / 9 / 0 | 316 | 0 | 0 | 99 | 6.9 / 11.1 | 11806 | 507 / 594 | **S-pass + X-pass**, < 3.0% |
+
+Both used `9 --direct --chaos 0.2 --seed 30`. Dialogs in each: 108 session warnings, 81
+"Record not filled", 27 "Unsigned report", 9 "No procedure found" and 91 "already exists".
+Sign-in took 5.5 s (s3270) and 7.4 s (wc3270), including the splash.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -2173,6 +2226,8 @@ Rscript stress/run_stress.R wpfhost-net48 9 --direct --fast --chaos 0.2 --seed 1
 Rscript stress/run_stress.R formshost 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R formshost-net48 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R flutter 9 --direct --fast --chaos 0.2 --seed 11
+Rscript stress/run_stress.R tn3270-s3270 9 --direct --chaos 0.2 --seed 30
+Rscript stress/run_stress.R tn3270-wc3270 9 --direct --chaos 0.2 --seed 30
 Rscript stress/run_stress.R flutter-noids 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wx 9 --direct --fast --chaos 0.2 --seed 11
 Rscript stress/run_stress.R wx-grid 9 --direct --fast --chaos 0.2 --seed 11
