@@ -71,6 +71,18 @@ image_matches_df <- function(res) {
 #' * are small (20--150 px a side): larger templates are slower and more
 #'   sensitive to nearby changes.
 #'
+#' @section A window that Windows scales:
+#' On a display scaled above 100%, Windows draws a DPI-unaware application
+#' (and a system-aware one on a monitor whose scale differs from the
+#' system's) at 96 DPI and stretches the bitmap on screen, so a template cut
+#' at 100% no longer matches it there. When `region` is a window element (it
+#' has a native window handle) and Windows scales that window, the template is
+#' matched against the window's own unscaled rendering (`PrintWindow`)
+#' instead of the screen, and each match is mapped back to screen pixels; the
+#' returned data.frame's `source` attribute is then `"window"` (else
+#' `"screen"`). `options(winrpa.window_capture = FALSE)` always searches the
+#' screen. [rpa_ocr()] does the same.
+#'
 #' @param template Path to the template image: BMP, PNG, JPEG, GIF or TIFF
 #'   (only BMP outside Windows).
 #' @param region Where to look: `NULL` (all monitors), a `winrpa_element` such
@@ -92,7 +104,8 @@ image_matches_df <- function(res) {
 #'   template that shows a label next to the control you want.
 #' @return `rpa_find_image()` returns a data.frame with one row per match
 #'   (`x`, `y`, `width`, `height`, `center_x`, `center_y`, `score`), with zero
-#'   rows when nothing scores above `threshold`. `rpa_wait_image()` returns
+#'   rows when nothing scores above `threshold`, and a `source` attribute
+#'   (`"screen"`, `"window"`, or none for a `haystack` file). `rpa_wait_image()` returns
 #'   the best match row and errors on timeout. `rpa_click_image()` invisibly
 #'   returns the match it clicked.
 #' @seealso [rpa_screenshot()] to cut a template, [rpa_record_start()] for
@@ -127,8 +140,35 @@ rpa_find_image <- function(template,
     rpa_session_check()
     try(rpa_try_enable_dpi_awareness(), silent = TRUE)
   }
-  res <- cpp_image_find(template, hay, image_region(region), threshold, if (isTRUE(all)) 50L else 1L)
-  image_matches_df(res)
+  if (nzchar(hay)) {
+    return(image_matches_df(cpp_image_find(template, hay, image_region(region), threshold,
+                                           if (isTRUE(all)) 50L else 1L)))
+  }
+  image_find_live(template, region, threshold, if (isTRUE(all)) 50L else 1L)
+}
+
+# Matches on the live screen, or in the window's own rendering when Windows scales the window
+# `region` belongs to (see scaled_window() in ocr.R); coordinates are screen pixels either way.
+image_find_live <- function(template, region, threshold, n) {
+  win <- scaled_window(region)
+  if (is.null(win)) {
+    out <- image_matches_df(cpp_image_find(template, "", image_region(region), threshold, n))
+    attr(out, "source") <- "screen"
+    return(out)
+  }
+  tmp <- tempfile("winrpa_image_", fileext = ".bmp")
+  on.exit(unlink(tmp), add = TRUE)
+  cpp_capture_window_bmp(win$root, tmp)
+  res <- cpp_image_find(template, normalizePath(tmp, winslash = "/", mustWork = TRUE),
+                        window_capture_region(image_region(region), win), threshold, n)
+  res <- window_boxes_to_screen(res, win)
+  res$x <- round(res$x)
+  res$y <- round(res$y)
+  res$width <- round(res$width)
+  res$height <- round(res$height)
+  out <- image_matches_df(res)
+  attr(out, "source") <- "window"
+  out
 }
 
 #' @rdname rpa_find_image
@@ -147,7 +187,7 @@ rpa_wait_image <- function(template,
   try(rpa_try_enable_dpi_awareness(), silent = TRUE)
   # Resolve an element region on every poll: the window may move.
   probe <- function() {
-    m <- image_matches_df(cpp_image_find(template, "", image_region(region), threshold, 1L))
+    m <- image_find_live(template, region, threshold, 1L)
     if (nrow(m) > 0L) m[1L, , drop = FALSE] else NULL
   }
   deadline <- proc.time()[["elapsed"]] + timeout

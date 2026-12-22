@@ -441,7 +441,7 @@ cpp11::writable::list cpp_get_display_metrics() {
 }
 
 [[cpp11::register]]
-cpp11::writable::list cpp_try_enable_per_monitor_dpi() {
+cpp11::writable::list cpp_try_enable_per_monitor_dpi(std::string mode) {
 #ifdef _WIN32
   using SetCtxFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
   HMODULE user32 = GetModuleHandleW(L"user32.dll");
@@ -457,11 +457,26 @@ cpp11::writable::list cpp_try_enable_per_monitor_dpi() {
   bool already_locked = false;
   std::string msg;
 
+  DPI_AWARENESS_CONTEXT want = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+  std::string label = "Per-Monitor V2";
+  if (mode == "per_monitor") {
+    want = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE;
+    label = "Per-Monitor (v1)";
+  } else if (mode == "system") {
+    want = DPI_AWARENESS_CONTEXT_SYSTEM_AWARE;
+    label = "System";
+  } else if (mode == "unaware") {
+    want = DPI_AWARENESS_CONTEXT_UNAWARE;
+    label = "Unaware";
+  } else if (mode != "per_monitor_v2") {
+    cpp11::stop("Unknown DPI awareness mode '%s'.", mode.c_str());
+  }
+
   if (set_ctx != nullptr) {
     SetLastError(0U);
-    if (set_ctx(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+    if (set_ctx(want)) {
       ok = true;
-      msg = "Enabled Per-Monitor V2 DPI awareness.";
+      msg = "Enabled " + label + " DPI awareness.";
     } else {
       const DWORD err = GetLastError();
       if (err == ERROR_ACCESS_DENIED ||
@@ -1017,6 +1032,57 @@ cpp11::writable::list cpp_window_at_point(int x, int y) {
   (void)x;
   (void)y;
   winrpa::require_windows_or_stop("cpp_window_at_point()");
+  return cpp11::writable::list();
+#endif
+}
+
+// How Windows scales a window's top-level root: the DPI the window renders at and the effective
+// DPI of the monitor it is on, with the root's rectangle in the calling thread's coordinates.
+// When the two DPIs differ (a DPI-unaware or system-aware app on a scaled monitor), Windows
+// stretches the window's bitmap on screen; rpa_ocr() then reads the window's own rendering.
+[[cpp11::register]]
+cpp11::writable::list cpp_window_scaling(std::string hwnd_hex) {
+  using namespace cpp11::literals;
+#ifdef _WIN32
+  std::uintptr_t addr = 0U;
+  try {
+    addr = static_cast<std::uintptr_t>(std::stoull(hwnd_hex, nullptr, 0));
+  } catch (...) {
+    cpp11::stop("Invalid hwnd hex string: '%s'.", hwnd_hex.c_str());
+  }
+  HWND hwnd = reinterpret_cast<HWND>(addr);
+  if (!IsWindow(hwnd)) {
+    cpp11::stop("Window handle is not a valid window: '%s'.", hwnd_hex.c_str());
+  }
+  HWND root = GetAncestor(hwnd, GA_ROOT);
+  if (root == nullptr) root = hwnd;
+  RECT rc{0, 0, 0, 0};
+  if (!GetWindowRect(root, &rc)) {
+    cpp11::stop("GetWindowRect failed (Win32 error %lu).", GetLastError());
+  }
+  UINT mdx = 96U;
+  UINT mdy = 96U;
+  HMONITOR mon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+  if (mon == nullptr || FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mdx, &mdy))) {
+    mdx = 96U;
+  }
+  const UINT wdpi = GetDpiForWindow(root);
+  char hex[32] = {0};
+  std::snprintf(hex, sizeof(hex), "0x%llX",
+                static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(root)));
+  return cpp11::writable::list({
+      "root"_nm = std::string(hex),
+      "window_dpi"_nm = static_cast<int>(wdpi),
+      "monitor_dpi"_nm = static_cast<int>(mdx),
+      "left"_nm = static_cast<int>(rc.left),
+      "top"_nm = static_cast<int>(rc.top),
+      "right"_nm = static_cast<int>(rc.right),
+      "bottom"_nm = static_cast<int>(rc.bottom),
+      "iconic"_nm = IsIconic(root) != FALSE
+  });
+#else
+  (void)hwnd_hex;
+  winrpa::require_windows_or_stop("cpp_window_scaling()");
   return cpp11::writable::list();
 #endif
 }

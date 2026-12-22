@@ -390,6 +390,38 @@ cis_evidence <- function(ctx, label, words = NULL) {
   c(screenshot = png, dump = txt)
 }
 
+# A run that aborts before the adapter has a window (no app started, sign-in never came up)
+# leaves a full-screen capture and the top-level windows, with their processes.
+cis_abort_evidence <- function(ctx, message) {
+  dir.create(ctx$log_dir, recursive = TRUE, showWarnings = FALSE)
+  stem <- file.path(ctx$log_dir, sprintf("%s_run_aborted_%s", ctx$app, format(Sys.time(), "%Y%m%d_%H%M%S")))
+  shot <- tryCatch(rpa_screenshot(path = paste0(stem, ".bmp")), error = function(e) NA_character_)
+  w <- tryCatch(rpa_windows(), error = function(e) NULL)
+  lines <- c(sprintf("%s run aborted: %s", ctx$app, message),
+             sprintf("pid %s", format(ctx$pid %||% NA)), "", "top-level windows:")
+  if (!is.null(w) && nrow(w))
+    lines <- c(lines, sprintf("  %6d  %-28s  %s", w$pid, substr(w$class_name, 1, 28), w$name))
+  writeLines(lines, paste0(stem, "_windows.txt"), useBytes = TRUE)
+  c(screenshot = shot, dump = paste0(stem, "_windows.txt"))
+}
+
+# A main window larger than the screen (1000 x 680 at 175% on a 1920 x 1080 display is about
+# 1750 x 1190 pixels) has parts no click can reach: winrpa refuses those clicks with
+# winrpa_click_offscreen. Maximized, the window fits. A window that already fits is left alone.
+cis_fit_to_screen <- function(m) {
+  vd <- rpa_display_metrics()$virtual_desktop
+  fits <- function(slack) {
+    i <- info(m)
+    i$left >= vd$virtual_x - slack && i$top >= vd$virtual_y - slack &&
+      i$right <= vd$virtual_x + vd$virtual_w + slack && i$bottom <= vd$virtual_y + vd$virtual_h + slack
+  }
+  if (fits(0)) return(invisible(FALSE))
+  rpa_window_maximize(m)
+  # A maximized window's frame overhangs each edge by its border width.
+  rpa_wait_for(function() fits(16), timeout = 5, label = "main window to fit the screen")
+  invisible(TRUE)
+}
+
 # ---- launch and login ----------------------------------------------------------------------
 
 cis_make_shortcuts <- function(root, chaos, seed, fast) {
@@ -398,6 +430,24 @@ cis_make_shortcuts <- function(root, chaos, seed, fast) {
             "-Chaos", format(chaos), if (!is.na(seed)) c("-Seed", seed), if (fast) "-Fast")
   out <- system2("powershell", args, stdout = TRUE, stderr = TRUE)
   cat(paste0("  ", out, "\n"), sep = "")
+}
+
+# The shortcut's item in the launch folder. Explorer's file list is virtualized: only the items
+# scrolled into view are in the UIA tree (about a dozen of the folder's shortcuts), so a plain
+# search misses the rest. ItemContainerPattern finds the item, realizes it and scrolls it into
+# view; the plain search stays as the fallback for a list without that pattern.
+launch_icon <- function(ex, name) {
+  list <- NULL
+  rpa_wait_for(function() {
+    list <<- try_find(ex, name = "Items View", control_type = "List")
+    !is.null(list)
+  }, timeout = 10, label = "launch folder file list")
+  for (v in c(name, paste0(name, ".lnk"))) {
+    icon <- tryCatch(rpa_find_item(list, v), error = function(e) NULL)
+    if (!is.null(icon) && on_screen(icon)) return(icon)
+  }
+  rpa_wait_find(ex, name = sprintf("^%s(\\.lnk)?$", name), control_type = "ListItem", regex = TRUE,
+                timeout = 10)
 }
 
 # Start the app as a user would: open the launch folder in Explorer, double-click the icon.
@@ -417,9 +467,8 @@ cis_launch_shortcut <- function(ctx, root) {
   close_launch_windows()
   rpa_launch("explorer.exe", dir)
   ex <- rpa_wait_window("^launch", class_name = "CabinetWClass", regex = TRUE, timeout = 15)
-  pattern <- sprintf("^%s(\\.lnk)?$", cis_shortcuts[[ctx$app]])
-  icon <- rpa_wait_find(ex, name = pattern, control_type = "ListItem", regex = TRUE, timeout = 10)
   rpa_window_focus(ex)
+  icon <- launch_icon(ex, cis_shortcuts[[ctx$app]])
   rpa_click(icon, clicks = 2L, method = "mouse")
   ctx$explorer <- ex
 }

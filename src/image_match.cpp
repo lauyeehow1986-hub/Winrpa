@@ -528,6 +528,46 @@ std::vector<Match> find_template(const Gray& img, const Gray& tpl, double thresh
 }
 
 #ifdef _WIN32
+bool blit_screen(void* dst_ptr, int x, int y, int w, int h) {
+  HDC dst = static_cast<HDC>(dst_ptr);
+  const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  // The same metrics in physical pixels, read under a per-monitor-aware thread context.
+  DPI_AWARENESS_CONTEXT old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  if (old == nullptr) {
+    old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
+  }
+  const int pvx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int pvy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int pvw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const int pvh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  bool ok = false;
+  HDC screen = GetDC(nullptr);
+  if (screen != nullptr) {
+    if (old == nullptr || vw <= 0 || vh <= 0 || (pvx == vx && pvy == vy && pvw == vw && pvh == vh)) {
+      ok = BitBlt(dst, 0, 0, w, h, screen, x, y, SRCCOPY | CAPTUREBLT) != 0;
+    } else {
+      // One scale factor for the whole virtual screen: checked on a single monitor only.
+      const double sx = static_cast<double>(pvw) / vw;
+      const double sy = static_cast<double>(pvh) / vh;
+      const int px = pvx + static_cast<int>(std::lround((x - vx) * sx));
+      const int py = pvy + static_cast<int>(std::lround((y - vy) * sy));
+      const int pw = std::max(1, static_cast<int>(std::lround(w * sx)));
+      const int ph = std::max(1, static_cast<int>(std::lround(h * sy)));
+      SetStretchBltMode(dst, HALFTONE);
+      SetBrushOrgEx(dst, 0, 0, nullptr);
+      ok = StretchBlt(dst, 0, 0, w, h, screen, px, py, pw, ph, SRCCOPY | CAPTUREBLT) != 0;
+    }
+    ReleaseDC(nullptr, screen);
+  }
+  if (old != nullptr) {
+    SetThreadDpiAwarenessContext(old);
+  }
+  return ok;
+}
+
 bool capture_screen_bgra(int& x, int& y, int& w, int& h, std::vector<std::uint8_t>& bgra,
                          std::string& err) {
   const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -571,10 +611,13 @@ bool capture_screen_bgra(int& x, int& y, int& w, int& h, std::vector<std::uint8_
   bool ok = false;
   if (hbm != nullptr && bits != nullptr) {
     HGDIOBJ old = SelectObject(mem, hbm);
-    ok = BitBlt(mem, 0, 0, w, h, screen, x, y, SRCCOPY | CAPTUREBLT) != 0;
+    ok = blit_screen(mem, x, y, w, h);
     if (ok) {
       const std::uint8_t* p = static_cast<const std::uint8_t*>(bits);
       bgra.assign(p, p + static_cast<std::size_t>(w) * h * 4U);
+      // Opaque alpha: the scaled copy (StretchBlt) need not leave it set, and OCR's upscale
+      // read no words at all from such a capture.
+      for (std::size_t i = 3U; i < bgra.size(); i += 4U) bgra[i] = 0xFFU;
     }
     SelectObject(mem, old);
   }

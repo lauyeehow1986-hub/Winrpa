@@ -120,8 +120,8 @@ cpp_get_display_metrics <- function() {
   .Call(`_winrpa_cpp_get_display_metrics`)
 }
 
-cpp_try_enable_per_monitor_dpi <- function() {
-  .Call(`_winrpa_cpp_try_enable_per_monitor_dpi`)
+cpp_try_enable_per_monitor_dpi <- function(mode) {
+  .Call(`_winrpa_cpp_try_enable_per_monitor_dpi`, mode)
 }
 
 cpp_mouse_move <- function(x, y) {
@@ -178,6 +178,10 @@ cpp_post_text <- function(hwnd_hex, text) {
 
 cpp_window_at_point <- function(x, y) {
   .Call(`_winrpa_cpp_window_at_point`, x, y)
+}
+
+cpp_window_scaling <- function(hwnd_hex) {
+  .Call(`_winrpa_cpp_window_scaling`, hwnd_hex)
 }
 
 cpp_jab_start <- function(dll, timeout) {
@@ -446,6 +450,10 @@ cpp_uia_grid_cell <- function(elem_xptr, row, col) {
 
 cpp_uia_element_at <- function(x, y, control_type) {
   .Call(`_winrpa_cpp_uia_element_at`, x, y, control_type)
+}
+
+cpp_uia_click_point <- function(elem_xptr, x, y, sl, st, sr, sb) {
+  .Call(`_winrpa_cpp_uia_click_point`, elem_xptr, x, y, sl, st, sr, sb)
 }
 
 cpp_uia_focused <- function() {

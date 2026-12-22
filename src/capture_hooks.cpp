@@ -3,6 +3,7 @@
 #endif
 #include <cpp11.hpp>
 #include "capture_hooks.h"
+#include "image_match.h"
 #include "mta_worker.h"
 #include "winrpa_core.h"
 
@@ -831,7 +832,7 @@ std::string cpp_capture_window_bmp(std::string hwnd_hex, std::string out_path) {
       }
     }
   } else {
-    if (BitBlt(mem_dc.hdc, 0, 0, width, height, screen_dc.hdc, cap_x, cap_y, SRCCOPY | CAPTUREBLT)) {
+    if (winrpa::img::blit_screen(mem_dc.hdc, cap_x, cap_y, width, height)) {
       captured = true;
     }
   }

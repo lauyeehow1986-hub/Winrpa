@@ -67,6 +67,19 @@ ocr_words_df <- function(res) {
 #' they work, keep the region small, and verify what you typed by reading it
 #' back.
 #'
+#' @section A window that Windows scales:
+#' On a display scaled above 100%, Windows draws a DPI-unaware application
+#' (and a system-aware one on a monitor whose scale differs from the
+#' system's) at 96 DPI and stretches the bitmap on screen, which blurs its
+#' text. When `region` is a window element (it has a native window handle) and
+#' Windows scales that window, `rpa_ocr()` reads the window's own unscaled
+#' rendering (`PrintWindow`) instead of the screen, and maps each word's
+#' rectangle back to screen pixels. The words then come from the window even
+#' where another window covers it. The returned data.frame's `source`
+#' attribute is `"window"` in that case, and `"screen"` (or `"image"`)
+#' otherwise. `options(winrpa.window_capture = FALSE)` always reads the
+#' screen. [rpa_find_image()] does the same.
+#'
 #' @param region Where to read: `NULL` (all monitors), a `winrpa_element`
 #'   such as a window (its current rectangle), or pixels
 #'   `c(x, y, width, height)`.
@@ -92,7 +105,7 @@ ocr_words_df <- function(res) {
 #'   `image`, `scale` and `language` are then ignored.
 #' @return `rpa_ocr()` returns a data.frame of words (`text`, `line`, `x`,
 #'   `y`, `width`, `height`, `center_x`, `center_y`) with attributes `lines`
-#'   (the recognised line texts), `language` and `region`.
+#'   (the recognised line texts), `language`, `region` and `source`.
 #'   `rpa_find_text()` returns a data.frame of matches (`text`, `line`,
 #'   rectangle and centre columns) with zero rows when nothing matches.
 #'   `rpa_wait_text()` returns the first match and errors on timeout.
@@ -118,9 +131,73 @@ rpa_ocr <- function(region = NULL, image = NULL, scale = 2, language = NULL) {
   } else {
     rpa_session_check()
     try(rpa_try_enable_dpi_awareness(), silent = TRUE)
+    win <- scaled_window(region)
+    if (!is.null(win)) {
+      return(ocr_from_window(win, image_region(region), scale, language))
+    }
   }
-  ocr_words_df(cpp_ocr(path, image_region(region), scale, language,
-                       as.integer(getOption("winrpa.ocr_interp", 4L))))
+  out <- ocr_words_df(cpp_ocr(path, image_region(region), scale, language,
+                              as.integer(getOption("winrpa.ocr_interp", 4L))))
+  attr(out, "source") <- if (nzchar(path)) "image" else "screen"
+  out
+}
+
+# The window `region` belongs to, when Windows stretches that window's bitmap on screen (its DPI
+# differs from its monitor's); else NULL. Needs a per-monitor-aware robot: only then are UIA
+# rectangles, the window rectangle and the capture all in physical pixels.
+scaled_window <- function(region) {
+  if (!inherits(region, "winrpa_element") || isFALSE(getOption("winrpa.window_capture", TRUE))) {
+    return(NULL)
+  }
+  info <- tryCatch(cpp_uia_element_info(region$ptr), error = function(e) NULL)
+  if (is.null(info) || !nzchar(info$hwnd)) return(NULL)
+  aw <- tryCatch(cpp_get_display_metrics()$dpi_awareness, error = function(e) "")
+  if (!identical(aw, "per_monitor")) return(NULL)
+  ws <- tryCatch(cpp_window_scaling(info$hwnd), error = function(e) NULL)
+  if (is.null(ws) || isTRUE(ws$iconic) || ws$window_dpi <= 0L || ws$window_dpi == ws$monitor_dpi) {
+    return(NULL)
+  }
+  ws$factor <- ws$monitor_dpi / ws$window_dpi
+  ws
+}
+
+# Screen rectangle c(x, y, width, height) -> the matching rectangle in a window capture whose
+# content is drawn at 1/factor size from the capture's top-left corner.
+window_capture_region <- function(rect, win) {
+  f <- win$factor
+  cw <- floor((win$right - win$left) / f)
+  ch <- floor((win$bottom - win$top) / f)
+  x0 <- max(0, floor((rect[[1L]] - win$left) / f))
+  y0 <- max(0, floor((rect[[2L]] - win$top) / f))
+  x1 <- min(cw, ceiling((rect[[1L]] + rect[[3L]] - win$left) / f))
+  y1 <- min(ch, ceiling((rect[[2L]] + rect[[4L]] - win$top) / f))
+  if (x1 <= x0 || y1 <= y0) {
+    rlang::abort("The 'region' element lies outside its window.")
+  }
+  as.integer(c(x0, y0, x1 - x0, y1 - y0))
+}
+
+# Word boxes from a window capture -> screen pixels.
+window_boxes_to_screen <- function(res, win) {
+  f <- win$factor
+  res$x <- win$left + as.numeric(res$x) * f
+  res$y <- win$top + as.numeric(res$y) * f
+  res$width <- as.numeric(res$width) * f
+  res$height <- as.numeric(res$height) * f
+  res
+}
+
+ocr_from_window <- function(win, rect, scale, language) {
+  tmp <- tempfile("winrpa_ocr_", fileext = ".bmp")
+  on.exit(unlink(tmp), add = TRUE)
+  cpp_capture_window_bmp(win$root, tmp)
+  res <- cpp_ocr(normalizePath(tmp, winslash = "/", mustWork = TRUE), window_capture_region(rect, win),
+                 scale, language, as.integer(getOption("winrpa.ocr_interp", 4L)))
+  res <- window_boxes_to_screen(res, win)
+  res$region <- as.integer(rect)
+  out <- ocr_words_df(res)
+  attr(out, "source") <- "window"
+  out
 }
 
 #' @rdname rpa_ocr

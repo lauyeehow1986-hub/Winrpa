@@ -28,16 +28,30 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
   # Kivy's popup wraps "<file> already exists. Replace it?" between the two words, so there it
   # is found by "already" alone.
   exists_word <- if (app == "kivy") "already" else "already exists"
+  # Windows OCR read "expire" as "expre" on this window at 175% display scale, so the session
+  # warning is found by its first two words.
   prompts <- c("No procedure found", "Record not filled", "Unsigned report",
-               "Session will expire", "Invalid user name", exists_word)
+               "Session will", "Invalid user name", exists_word)
   yes_no <- "Record not filled|Unsigned report|already exists"
 
   win <- function(ctx) if (!is.null(ctx$main)) ctx$main else ctx$signin
+  # OCR at scale 2. When Windows stretches this window (display scale above 100%), winrpa reads
+  # the window's own unscaled rendering instead of the screen (attr "source" is "window"). On 348
+  # such captures of Dear PyGui's Haemodynamics tab at 125/150/175%, all from checks that had
+  # failed, scale 2 read every field except the LVEF value, which it dropped; scale 1.25 with linear
+  # resizing read the LVEF value in all 348 but lost other fields. So ocr_verify asks for that
+  # second reading (ctx$ocr_second) only for a value the first one missed.
+  read_window <- function(ctx) {
+    if (!isTRUE(ctx$ocr_second)) return(rpa_ocr(win(ctx), scale = 2))
+    old <- options(winrpa.ocr_interp = 1L)
+    on.exit(options(old))
+    rpa_ocr(win(ctx), scale = 1.25)
+  }
   # One OCR read of the window, reused for max_age seconds.
   screen <- function(ctx, max_age = 0.3) {
     if (!is.null(ctx$ocr_t) && secs(ctx$ocr_t) < max_age) return(ctx$ocr)
     t0 <- Sys.time()
-    ctx$ocr <- rpa_ocr(win(ctx), scale = 2)
+    ctx$ocr <- read_window(ctx)
     ctx$ocr_t <- Sys.time()
     ctx$ocr_ms <- c(ctx$ocr_ms, 1000 * secs(t0))
     ctx$ocr
@@ -61,6 +75,8 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
     Sys.sleep(0.06)
     rpa_mouse_click(x, y)
   }
+  # Windows OCR read the button as "Export POF..." on this window at 175% display scale.
+  export_rx <- "Export P[DO0]F"
   click_word <- function(ctx, text, regex = FALSE, dx = 0, dy = 0, timeout = 5) {
     m <- wait_word(ctx, text, regex, timeout)[1L, ]
     click_at(m$center_x + dx, m$center_y + dy)
@@ -77,12 +93,22 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
     forget(ctx)
     if (secret) return(invisible(TRUE))
     got <- rpa_with_clipboard({
-      rpa_clipboard_set("")
-      key(c("ctrl", "a"))
-      key(c("ctrl", "c"))
-      tryCatch(rpa_wait_for(function() { v <- rpa_clipboard_get(); if (nzchar(v)) v else NULL },
-                            timeout = 2, interval = 0.05, label = "copied text"),
-               error = function(e) "")
+      # A few copies leave the clipboard empty (0 to 8 in 9 rounds of Dear PyGui, at 100%
+      # display scale as well as above it); the one with a screenshot shows the text in the
+      # field. The cause is not known. An empty copy is asked for again (and counted); a copy
+      # of the wrong text is not.
+      v <- ""
+      for (i in 1:3) {
+        rpa_clipboard_set("")
+        key(c("ctrl", "a"))
+        key(c("ctrl", "c"))
+        v <- tryCatch(rpa_wait_for(function() { v <- rpa_clipboard_get(); if (nzchar(v)) v else NULL },
+                                   timeout = 2, interval = 0.05, label = "copied text"),
+                      error = function(e) "")
+        if (nzchar(v)) break
+        ctx$empty_copies <- c(ctx$empty_copies, text)
+      }
+      v
     })
     key("end")
     if (!identical(got, text)) {
@@ -120,9 +146,7 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
     }
     # At most one wrapped line (about 22 px down); the buttons and the page below come later.
     lines <- w[w$y >= m$y - 2 & w$y < m$y + 30 & w$x >= from & w$x < to, , drop = FALSE]
-    # OCR numbers lines in its own reading order, not top to bottom.
-    top <- tapply(lines$y, lines$line, min)
-    text <- paste(vapply(split(lines$text, lines$line)[order(top)], paste, "", collapse = " "), collapse = " ")
+    text <- ocr_rows_text(lines)
     buttons <- if (grepl(yes_no, text, ignore.case = TRUE)) c("Yes", "No") else "OK"
     ans <- cis_choose(ctx, text, buttons)
     # OCR reads the drawn "OK" as "0K" as often as not.
@@ -188,6 +212,10 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
         if (!is.null(m)) ctx$main <- m
         !is.null(ctx$main) && seen(ctx, "Procedure search")
       }, timeout = 40, label = "main window after splash")
+      if (cis_fit_to_screen(ctx$main)) {
+        forget(ctx)
+        wait_word(ctx, "Procedure search", timeout = 10)
+      }
     },
 
     search = function(ctx, proc_no) {
@@ -209,15 +237,15 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
 
     tab = function(ctx, t) {
       proof <- c(Procedure = "Cardiologist", Haemodynamics = "Cardiac output",
-                 Medications = "Medication 1", Reports = "Export PDF")[[t]]
+                 Medications = "Medication 1", Reports = export_rx)[[t]]
       cis_step(ctx, paste("tab", t), function() {
         click_word(ctx, t)   # top-most match: the tab bar
-      }, function() seen(ctx, proof), timeout = 6)
+      }, function() seen(ctx, proof, regex = t == "Reports"), timeout = 6)
     },
 
     export = function(ctx) {
       cis_step(ctx, "export", function() {
-        click_word(ctx, "Export PDF")
+        click_word(ctx, export_rx, regex = TRUE)
       }, function() seen(ctx, "Save report as") && seen(ctx, "File name"), timeout = 8)
     },
 
@@ -236,6 +264,8 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
 
     home = function(ctx) {
       cis_step(ctx, "home", function() {
+        # A row that failed at the Save dialog leaves it open, and it blocks the Home button.
+        if (seen(ctx, "Save report as")) click_word(ctx, "Cancel")
         m <- rpa_wait_image(icon, region = win(ctx), timeout = 5)
         click_at(m$center_x, m$center_y)
         # Its "Home" tooltip would cover the page title: move off the button.
@@ -256,6 +286,17 @@ dpg_adapter <- function(root, app = c("dearpygui", "kivy")) {
       ocr_verify(ctx, step, record(ctx), labels, seen, screen, forget)
     }
   )
+}
+
+# The words' text in reading order: top to bottom by row, then left to right. OCR numbers its
+# lines in its own order and may split one row into two "lines" whose tops differ by a pixel
+# ("No procedure found for CP-" and "2026-9999."), so rows are found from the words' vertical
+# centres: a new row starts where the centre drops by more than half a word height.
+ocr_rows_text <- function(words) {
+  if (!nrow(words)) return("")
+  words <- words[order(words$center_y), , drop = FALSE]
+  row <- cumsum(c(TRUE, diff(words$center_y) > stats::median(words$height) / 2))
+  paste(words$text[order(row, words$x)], collapse = " ")
 }
 
 # F-pass read-back shared by the OCR adapters (Dear PyGui, bare Qt Quick). After a step, the
@@ -295,6 +336,14 @@ ocr_verify <- function(ctx, step, r, labels, seen, screen, forget) {
   if (length(miss)) {
     Sys.sleep(0.3); forget(ctx)   # a frame late? read once more
     miss <- miss[!vapply(miss, shown, logical(1))]
+  }
+  if (length(miss) && identical(attr(ctx$ocr, "source"), "window")) {
+    # A value the first OCR setting dropped may be read at the second (see read_window).
+    ctx$ocr_second <- TRUE; forget(ctx)
+    found <- vapply(miss, shown, logical(1))
+    ctx$ocr_second <- NULL; forget(ctx)
+    ctx$second_reads <- c(ctx$second_reads, miss[found])
+    miss <- miss[!found]
   }
   if (length(miss)) {
     ev <- cis_evidence(ctx, paste("verify", step), screen(ctx, max_age = 0))

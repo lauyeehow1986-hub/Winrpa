@@ -2142,6 +2142,90 @@ settings. Both were run again from the start after the last adapter change.
 - **Rows** take 8.7 and 9.4 s, about half Kivy's 19.3 s; this run did not measure where the
   difference goes.
 
+### E1: display scaling at 100, 125, 150 and 175%
+E1 asks whether winrpa still clicks the right place when Windows scales the display, with winrpa
+itself run as each kind of DPI client and the target manifested unaware, system aware or
+per-monitor v2. The tools, the probe matrix and its numbers are in
+[dpi/README.md](dpi/README.md). The display is one 1920×1080 monitor, and it offers 100–175%,
+so 175% stands in for 200%.
+
+**Probe matrix, 2,100 clicks.** Four robot modes × three probe builds × five click methods × five
+buttons at each scale, plus a phase where the scale changes while the probes are open.
+- No click landed on the wrong control.
+- The largest error was 2.5 physical px for UIA, coordinate and posted clicks, and 10.6 px for OCR clicks.
+- Image templates matched only at the scale they were captured at (95/420); the misses timed
+  out within 3 s.
+- Two winrpa bugs showed up only in an unaware robot (fixes 40 and 41 below).
+
+**CardioSys, 9 rounds × 12 procedures per build.** Six builds ran at each scale with winrpa in
+its default per-monitor v2 mode: win32, win32-50k-x86 (an unaware build), wpf, qt, electron and
+dearpygui (unaware; Windows stretches its bitmap). The first run, before any E1 fix:
+
+| | 100% | 125% | 150% | 175% |
+|---|---|---|---|---|
+| win32, win32-50k-x86, qt, electron | S-pass | S-pass | S-pass | S-pass |
+| wpf | S-pass | S-pass | S-pass | 0 ok, 99 failed |
+| dearpygui | S-pass | 27 ok, 72 failed | run aborted at sign-in | run aborted at launch |
+
+After the fixes, on one winrpa build. Every run is 9 rounds × 12 procedures: 99 rows ok, the 9
+searches for CP-2026-9999 not found as they should be, 0 failed, 0 log mismatches, 99 valid PDFs.
+The times are mean seconds per procedure.
+
+| | 100% | 125% | 150% | 175% |
+|---|---|---|---|---|
+| win32 | S-pass, 5.0 s | not re-run | not re-run | S-pass, 5.1 s |
+| win32-50k-x86 | S-pass, 5.1 s | not re-run | not re-run | S-pass, 5.3 s |
+| wpf | S-pass, 5.2 s | not re-run | not re-run | S-pass, 13.6 s |
+| qt | S-pass, 4.6 s | not re-run | not re-run | S-pass, 5.0 s |
+| electron | S-pass, 6.3 s | not re-run | not re-run | S-pass, 6.4 s |
+| dearpygui | S-pass, 17.7 s | S-pass, 18.3 s | S-pass, 41.9 s | S-pass, 36.9 s |
+
+What broke, and why:
+- **WPF at 175%: a window taller than the screen.** The main window is 1000×680 DIPs, about
+  1190 physical px tall at 175% on a 1080-px screen. Centred, its menu bar was above the top edge:
+  the UIA dump puts the Actions menu at y −26 to −8. winrpa's mouse input clamps a point to the
+  screen, so the click meant for Actions went to the screen's top edge, and "Export PDF..." never
+  appeared, in all 99 rows. winrpa now refuses a mouse click on an element wholly off the screen,
+  with `winrpa_click_offscreen` naming both rectangles (fix 43), and clicks the visible part of
+  one that is partly off. The WPF
+  adapter maximizes a main window that does not fit (`cis_fit_to_screen()` in
+  [R/common.R](R/common.R)).
+- **Launching from Explorer at 175%.** The launch folder's file list is virtualized: only the
+  shortcuts scrolled into view are in the UIA tree, so the Dear PyGui shortcut was not found
+  (the 175% abort). `rpa_find_item()` now realizes it. With the Details pane open, the realized
+  row was wider than the visible list, so the centre of its rectangle lay on the list's scroll
+  bar. `rpa_click()` now hit-tests its click point and moves it into the part of the target
+  that its containers show (fix 44).
+- **Dear PyGui, a window Windows stretches.** On screen, the app's 96-DPI drawing is stretched
+  to 125–175%, so the Home icon template captured at 100% did not match. OCR also read the
+  stretched pixels. When the region is an element of such a window, `rpa_find_image()`,
+  `rpa_wait_image()` and `rpa_ocr()` now read the window's own unscaled drawing (`PrintWindow`)
+  and map the boxes back to the screen (fix 45; `options(winrpa.window_capture = FALSE)` reads
+  the screen as before).
+  - After that, the Home icon was found at every scale.
+  - Windows OCR still misread that drawing above 100%. "Export PDF..." came back as
+    "Export POF..." at 175%, and never as "Export PDF" at 150%; the adapter accepts D, O or 0
+    there. The run summary counts label words exactly, so it lists all 99 of these labels as
+    missed at each of the two scales.
+  - At `scale = 2` it also left the short LVEF value ("56 %") out of its line. With only that
+    setting, 9 rounds gave 90, 36 and 36 ok rows of 99 at 125, 150 and 175%. On 348 captures
+    saved from failed checks, `scale = 2` read every field except LVEF, and `scale = 1.25` with
+    linear resizing (`options(winrpa.ocr_interp = 1)`) read LVEF in all of them but lost other
+    fields. The adapter now asks for the second reading only when a value is missing from the
+    first, still requires the exact value, and counts those reads (9, 63 and 63 values at 125,
+    150 and 175%, none at 100%).
+  - The "No procedure found" popup was sometimes put together in the wrong order, because OCR
+    split one row into two lines whose tops differ by a pixel. The adapter now orders words by row.
+  - The Ctrl+C read-back of a typed field sometimes left the clipboard empty: 5, 0, 8 and 2 times
+    at 100, 125, 150 and 175%, so it is not limited to scaled displays. Its cause is not known. An earlier
+    175% run (98 ok, 2 failed) lost its Save step to one, although the screenshot shows the
+    path in the field. The adapter now repeats an empty copy up to three times; wrong text still fails.
+
+**Result.** All six builds S-pass at 100% and 175% after the fixes. At 125% and 150% dearpygui
+S-passes after them; the other five passed there before the fixes and were not run again. The
+Kivy build shares the Dear PyGui adapter and has not been re-run since that adapter changed. 200%
+and a second monitor with its own scale were not tested.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -2186,8 +2270,16 @@ settings. Both were run again from the start after the last adapter change.
 | 37 | Remote Desktop | Under an mstsc window UIA sees the client's own chrome and nothing of the remote app, so `rpa_find()` said "no match" and `rpa_wait_find()` ran to its timeout, with nothing naming the cause. | `rpa_find()` and `rpa_wait_find()` under a remote-desktop client (mstsc, msrdc, Citrix, VM consoles, VNC) stop with class `winrpa_remote_session` (also `winrpa_not_found`), "remote session: pixels only", naming the client; `rpa_wait_find()` gives the client's own chrome 1 s first. New `rpa_remote_client()` names the client of any window. Tests in `test-remote.R` cover the client names, the class and that `rpa_wait_find()` stops within 5 s. |
 | 38 | TigerVNC viewer | The remote-client check of fix 37 missed the TigerVNC viewer. Run from its download it is `vncviewer64-1.16.2.exe`; `rpa_launch()` started it by its 8.3 path, so Toolhelp listed the process as `VNCVIE~1.EXE`, and neither name was in the list of client programs, so a selector search there was not stopped as a remote session. | `cpp_process_list()` gives a process whose listed name has a `~` its long file name (`QueryFullProcessImageNameW`, `GetLongPathNameW`). `rpa_remote_client()` also knows VNC and TightVNC viewers by versioned names (`vncviewer64-<version>.exe`). Tests cover the patterns, and a live test starts a copy of `PING.EXE` with a long name and checks the name listed. |
 | 39 | TigerVNC viewer | `rpa_wait_find(timeout = 0.2)` under a remote client could end with "Timed out" instead of `winrpa_remote_session`: the timeout ran out between two polls, before the client's 1 s grace was over. | A timeout under a known remote client ends with the classed error too. `test-remote.R` passed 5 runs in a row after the change. |
+| 40 | E1 probe, unaware robot | In an unaware process at 125–175%, the screen capture behind OCR, image matching and `rpa_screenshot()` held the top-left part of the screen in physical pixels, while the robot's coordinates are on a scaled-down grid. OCR clicks landed 110–700 physical px off or timed out. | Screen captures go through `blit_screen()`, which copies the physical rectangle and scales it to the caller's size when the two differ. A window capture (`PrintWindow`) is unchanged. Checked on one monitor only. |
+| 41 | E1 probe, unaware robot | With fix 40 alone, `rpa_ocr()` of the scaled capture read the labels at `scale = 1` but no words at all at 2 or 3. | Every captured pixel's alpha is set to 255. That the alpha caused it is inferred from the before and after. |
+| 42 | E1 | A process's DPI mode was fixed at per-monitor v2, so winrpa could not be tested as another kind of client. | `rpa_try_enable_dpi_awareness(mode =)` and `options(winrpa.dpi_awareness =)`, set before winrpa's first DPI call. |
+| 43 | WPF at 175% | A mouse click on an element above the screen's top edge was clamped to the edge and reported success; all 99 rows then timed out waiting for the menu item. | `rpa_click()` clicks the visible part of an element and stops with `winrpa_click_offscreen` when none of it is on the screen; `rpa_mouse_click()`, `rpa_mouse_move()` and `rpa_mouse_drag()` stop the same way for a point off the screen. |
+| 44 | Explorer at 175% | A realized list row wider than the visible list had its centre on the list's scroll bar, so the double-click did not open the shortcut. | The click point is hit-tested. If the element there is not the target, part of it or a container, the target is clipped to its containers in turn, then its UIA clickable point is tried; the first point a hit test shows reaches the target is used. |
+| 45 | Dear PyGui at 125–175% | In a window Windows stretches (an unaware app), the Home icon template from 100% did not match the stretched screen, and OCR read stretched pixels. | With an element as `region`, `rpa_find_image()`, `rpa_wait_image()` and `rpa_ocr()` read the window's own unscaled drawing (`PrintWindow`) and map the boxes back to the screen; the result's `source` attribute says which was read. `options(winrpa.window_capture = FALSE)` reads the screen. |
 
-Each fix has a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
+Fixes 1–39 each have a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
+Of the E1 fixes, the test suite covers the mode check of 42, the off-screen stop of 43 and the box
+mapping of 45. Fixes 40, 41 and 44 were checked only by the E1 runs above.
 
 ### Handled in the test scripts (limits worth knowing)
 - **Delphi/Lazarus controls UIA can't see.** TStringGrid rows have no children in the tree, and
@@ -2225,6 +2317,12 @@ Each fix has a test (headless, or live against `tests/testthat/fixtures/site/log
 - **SDL2 apps want scan codes.** Kivy (SDL2) ignores Ctrl+A/Ctrl+C sent as virtual keys; send them with `rpa_key_chord(use_scancode = TRUE)`. Windows OCR can also drop white-on-grey button text when brighter text is in the same read: read a thin strip holding only the buttons.
 - **A VNC web client is a sign-in form plus a canvas.** noVNC and Guacamole give CDP a DOM with the sign-in inputs but none of the app: sign in over CDP, then work by OCR of the page area, and expect no `winrpa_remote_session` there (only the TigerVNC viewer is known as a remote client). Check that a sign-in form was really sent (Guacamole's first Login click often sent nothing), keep Chrome's page visible when covered (`--disable-backgrounding-occluded-windows`), and match a prompt on its own text: OCR also reads the dialog behind it.
 - **GTK on Windows is pixels only, and a dead app looks like a missing element.** Neither MSYS2 GTK build exposes UIA content. Read GTK 4's window inside its shadow (14, 12, 14, 17 px), and check the app's process when its window cannot be read, so a crash stops the run instead of failing each later row. A GTK 4 app that shows many top-level windows can run out of GDI objects; `window.csd { transition: none; }` stopped that here.
+- **A window bigger than the screen at a high scale.** A WPF window sized in DIPs can be taller than the screen at 175%. Maximize a main window that does not fit before driving it (`cis_fit_to_screen()`); winrpa refuses clicks it cannot reach (`winrpa_click_offscreen`).
+- **An Explorer file list is virtualized.** Only the items scrolled into view are in the UIA tree; find a shortcut with `rpa_find_item()` on the "Items View" list.
+- **Windows OCR on an unaware app's drawing is less sure at 125–175%.** It read "Export PDF..." as "Export POF...", "expire" once as "expre", and dropped short values such as "56 %" from their line. Match such words loosely where a misread cannot be confused with anything else. For a value, ask for a second reading at another `scale` and `options(winrpa.ocr_interp =)`, and still compare it exactly.
+- **OCR line numbers are not reading order.** One row can come back as two "lines" a pixel apart. Order words by vertical centre, then by `x`, before matching a sentence.
+- **An empty clipboard after Ctrl+C is not proof of an empty field.** Dear PyGui's copy left it empty now and then at every scale but 125%. Clear the clipboard, copy again, and compare the text exactly.
+- **A run that aborts before the app is up leaves evidence too:** a full-screen capture and the list of top-level windows with their pids (`cis_abort_evidence()`).
 
 ### Environment traps (not winrpa bugs)
 - **AVG auto-sandbox.** AVG ran the freshly built, unsigned exes in its sandbox on first launch.
@@ -2354,5 +2452,8 @@ Rscript stress/run_stress.R novnc-electron 9 --chaos 0.2 --seed 28
 Rscript stress/run_stress.R guac-electron 9 --chaos 0.2 --seed 28
 Rscript stress/run_stress.R gtk3 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
 Rscript stress/run_stress.R gtk4 9 --direct --fast --chaos 0.3 --seed 21 --answer-no-once
+cmd /c stress\dpi\build_msvc.cmd
+bash stress/dpi/run_matrix.sh <out-dir> <templates-dir> 100 125 150 175
+bash stress/dpi/run_rounds.sh <out-dir> 100 125 150 175
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

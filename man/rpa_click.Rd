@@ -25,7 +25,15 @@ Before a mouse click, winrpa checks that the window under the click point belong
 the target's process. If another app's window covers it (a firewall or UAC-style
 prompt, a toast, a chat window), the target's window is brought forward once; if it is
 still covered, the click stops with an error of class \code{winrpa_click_covered} instead of
-clicking the wrong window. \code{options(winrpa.click_hit_test = FALSE)} turns the check off.}
+clicking the wrong window. \code{options(winrpa.click_hit_test = FALSE)} turns the check off.
+A mouse click goes to the centre of the part of the element that is on the screen. If
+none of it is (its window extends past the screen edge), the click stops with an error of
+class \code{winrpa_click_offscreen}: mouse input is clamped to the screen, so the click would land
+on the nearest screen edge instead. If the element under that point is not the target, part
+of it or one of its containers (a list row wider than the list's visible area has its centre
+under the list's scroll bar or a pane beside it), the click goes instead to the centre of the
+target clipped to its containers, or to its UI Automation clickable point, whichever a hit
+test first shows reaches the target.}
 
 \item{expect_name}{Optional character scalar. For a mouse click, the element's name is read
 again after it is scrolled into view, just before the click; if it is not \code{expect_name},
