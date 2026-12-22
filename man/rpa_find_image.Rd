@@ -65,7 +65,8 @@ template that shows a label next to the control you want.}
 \value{
 \code{rpa_find_image()} returns a data.frame with one row per match
 (\code{x}, \code{y}, \code{width}, \code{height}, \code{center_x}, \code{center_y}, \code{score}), with zero
-rows when nothing scores above \code{threshold}. \code{rpa_wait_image()} returns
+rows when nothing scores above \code{threshold}, and a \code{source} attribute
+(\code{"screen"}, \code{"window"}, or none for a \code{haystack} file). \code{rpa_wait_image()} returns
 the best match row and errors on timeout. \code{rpa_click_image()} invisibly
 returns the match it clicked.
 }
@@ -88,6 +89,20 @@ against, since matching is not scale-invariant;
 sensitive to nearby changes.
 }
 }
+\section{A window that Windows scales}{
+
+On a display scaled above 100\%, Windows draws a DPI-unaware application
+(and a system-aware one on a monitor whose scale differs from the
+system's) at 96 DPI and stretches the bitmap on screen, so a template cut
+at 100\% no longer matches it there. When \code{region} is a window element (it
+has a native window handle) and Windows scales that window, the template is
+matched against the window's own unscaled rendering (\code{PrintWindow})
+instead of the screen, and each match is mapped back to screen pixels; the
+returned data.frame's \code{source} attribute is then \code{"window"} (else
+\code{"screen"}). \code{options(winrpa.window_capture = FALSE)} always searches the
+screen. \code{\link[=rpa_ocr]{rpa_ocr()}} does the same.
+}
+
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 # Cut a template from the screen once ...

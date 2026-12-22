@@ -7,7 +7,14 @@
 \usage{
 rpa_display_metrics()
 
-rpa_try_enable_dpi_awareness()
+rpa_try_enable_dpi_awareness(
+  mode = getOption("winrpa.dpi_awareness", "per_monitor_v2")
+)
+}
+\arguments{
+\item{mode}{The process DPI awareness to ask for: \code{"per_monitor_v2"} (the
+default, and the only mode in which winrpa's screen coordinates are physical
+pixels on every monitor), \code{"per_monitor"}, \code{"system"} or \code{"unaware"}.}
 }
 \value{
 A named list with display geometry or DPI update status.
@@ -17,6 +24,12 @@ Queries virtual screen dimensions, monitor bounds, per-monitor effective DPI,
 and current thread DPI awareness. \code{rpa_try_enable_dpi_awareness()} attempts to
 opt into Per-Monitor V2 awareness while handling \code{E_ACCESSDENIED} gracefully
 when the host application manifest already locked process DPI mode.
+}
+\details{
+winrpa calls \code{rpa_try_enable_dpi_awareness()} itself before it reads the screen
+or records, so the first such call fixes the process's mode: Windows lets a
+process set it once. Set \code{options(winrpa.dpi_awareness = )} before that to test
+another mode.
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}

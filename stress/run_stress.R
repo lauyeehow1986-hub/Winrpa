@@ -209,8 +209,10 @@ for (app in apps) {
   }, error = function(e) {
     cls <- setdiff(class(e), c("simpleError", "rlang_error", "error", "condition"))
     cat("  RUN ABORTED:", conditionMessage(e), if (length(cls)) sprintf("[%s]", paste(cls, collapse = ", ")), "\n")
-    # A run that stops outside a step (at sign-in, say) leaves its evidence too.
+    # A run that stops outside a step (at sign-in, say) leaves its evidence too: the adapter's
+    # own, when it has set one up, and always the whole screen with the list of windows.
     if (!is.null(ctx$on_fail)) try(ctx$on_fail(ctx, "run aborted"), silent = TRUE)
+    try(cis_abort_evidence(ctx, conditionMessage(e)), silent = TRUE)
   }, finally = {
     if (!is.null(ctx$web)) try(rpa_web_close(ctx$web), silent = TRUE)
     cis_close_explorer(ctx)
@@ -252,6 +254,8 @@ for (app in apps) {
                   sum(ctx$label_hits), sum(ctx$label_words),
                   100 * sum(ctx$label_hits) / max(1, sum(ctx$label_words))))
       if (length(ctx$label_miss)) { cat("  labels missed:\n"); print(table(ctx$label_miss)) }
+      if (length(ctx$empty_copies)) cat(sprintf("  read-back copies that came back empty: %d\n", length(ctx$empty_copies)))
+      if (length(ctx$second_reads)) cat(sprintf("  values read only at the second OCR setting: %d\n", length(ctx$second_reads)))
     }
     if (nrow(dlg)) { cat("  dialogs answered:\n"); print(as.data.frame(table(kind = dlg$kind, answer = dlg$answer, text = substr(dlg$text, 1, 40))) |> subset(Freq > 0), row.names = FALSE) }
   }

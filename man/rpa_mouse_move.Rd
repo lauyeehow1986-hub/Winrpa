@@ -22,7 +22,9 @@ rpa_mouse_position()
 }
 \arguments{
 \item{x, y}{Integer screen pixel coordinates. For \code{rpa_mouse_click()}, omit
-both to click at the current cursor location.}
+both to click at the current cursor location. A point outside the screen
+stops with an error of class \code{winrpa_click_offscreen}: mouse input is
+clamped to the screen, so the pointer would stop at the nearest edge.}
 
 \item{button}{Mouse button (\code{"left"}, \code{"right"}, or \code{"middle"}).}
 

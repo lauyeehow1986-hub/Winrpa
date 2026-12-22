@@ -87,7 +87,7 @@ instead of capturing again (several lookups from one read). \code{region},
 \value{
 \code{rpa_ocr()} returns a data.frame of words (\code{text}, \code{line}, \code{x},
 \code{y}, \code{width}, \code{height}, \code{center_x}, \code{center_y}) with attributes \code{lines}
-(the recognised line texts), \code{language} and \code{region}.
+(the recognised line texts), \code{language}, \code{region} and \code{source}.
 \code{rpa_find_text()} returns a data.frame of matches (\code{text}, \code{line},
 rectangle and centre columns) with zero rows when nothing matches.
 \code{rpa_wait_text()} returns the first match and errors on timeout.
@@ -120,6 +120,21 @@ characters (\code{0}/\code{O}, \code{1}/\code{l}), so prefer UI Automation selec
 they work, keep the region small, and verify what you typed by reading it
 back.
 }
+\section{A window that Windows scales}{
+
+On a display scaled above 100\%, Windows draws a DPI-unaware application
+(and a system-aware one on a monitor whose scale differs from the
+system's) at 96 DPI and stretches the bitmap on screen, which blurs its
+text. When \code{region} is a window element (it has a native window handle) and
+Windows scales that window, \code{rpa_ocr()} reads the window's own unscaled
+rendering (\code{PrintWindow}) instead of the screen, and maps each word's
+rectangle back to screen pixels. The words then come from the window even
+where another window covers it. The returned data.frame's \code{source}
+attribute is \code{"window"} in that case, and \code{"screen"} (or \code{"image"})
+otherwise. \code{options(winrpa.window_capture = FALSE)} always reads the
+screen. \code{\link[=rpa_find_image]{rpa_find_image()}} does the same.
+}
+
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 w <- rpa_wait_window("CardioSys")

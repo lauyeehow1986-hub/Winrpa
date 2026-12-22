@@ -60,6 +60,7 @@ wpf_adapter <- function() {
     login = function(ctx) {
       ctx$answer_inpage <- answer_inpage
       cis_login_native(ctx)
+      cis_fit_to_screen(ctx$main)
     },
 
     search = function(ctx, proc_no) {

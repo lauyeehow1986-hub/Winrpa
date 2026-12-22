@@ -221,10 +221,10 @@ extern "C" SEXP _winrpa_cpp_get_display_metrics() {
   END_CPP11
 }
 // input_dpi.cpp
-cpp11::writable::list cpp_try_enable_per_monitor_dpi();
-extern "C" SEXP _winrpa_cpp_try_enable_per_monitor_dpi() {
+cpp11::writable::list cpp_try_enable_per_monitor_dpi(std::string mode);
+extern "C" SEXP _winrpa_cpp_try_enable_per_monitor_dpi(SEXP mode) {
   BEGIN_CPP11
-    return cpp11::as_sexp(cpp_try_enable_per_monitor_dpi());
+    return cpp11::as_sexp(cpp_try_enable_per_monitor_dpi(cpp11::as_cpp<cpp11::decay_t<std::string>>(mode)));
   END_CPP11
 }
 // input_dpi.cpp
@@ -332,6 +332,13 @@ cpp11::writable::list cpp_window_at_point(int x, int y);
 extern "C" SEXP _winrpa_cpp_window_at_point(SEXP x, SEXP y) {
   BEGIN_CPP11
     return cpp11::as_sexp(cpp_window_at_point(cpp11::as_cpp<cpp11::decay_t<int>>(x), cpp11::as_cpp<cpp11::decay_t<int>>(y)));
+  END_CPP11
+}
+// input_dpi.cpp
+cpp11::writable::list cpp_window_scaling(std::string hwnd_hex);
+extern "C" SEXP _winrpa_cpp_window_scaling(SEXP hwnd_hex) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_window_scaling(cpp11::as_cpp<cpp11::decay_t<std::string>>(hwnd_hex)));
   END_CPP11
 }
 // jab_bridge.cpp
@@ -810,6 +817,13 @@ extern "C" SEXP _winrpa_cpp_uia_element_at(SEXP x, SEXP y, SEXP control_type) {
   END_CPP11
 }
 // uia_engine.cpp
+cpp11::writable::list cpp_uia_click_point(SEXP elem_xptr, double x, double y, double sl, double st, double sr, double sb);
+extern "C" SEXP _winrpa_cpp_uia_click_point(SEXP elem_xptr, SEXP x, SEXP y, SEXP sl, SEXP st, SEXP sr, SEXP sb) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cpp_uia_click_point(cpp11::as_cpp<cpp11::decay_t<SEXP>>(elem_xptr), cpp11::as_cpp<cpp11::decay_t<double>>(x), cpp11::as_cpp<cpp11::decay_t<double>>(y), cpp11::as_cpp<cpp11::decay_t<double>>(sl), cpp11::as_cpp<cpp11::decay_t<double>>(st), cpp11::as_cpp<cpp11::decay_t<double>>(sr), cpp11::as_cpp<cpp11::decay_t<double>>(sb)));
+  END_CPP11
+}
+// uia_engine.cpp
 SEXP cpp_uia_focused();
 extern "C" SEXP _winrpa_cpp_uia_focused() {
   BEGIN_CPP11
@@ -911,8 +925,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_test_modifier_guard_lifecycle", (DL_FUNC) &_winrpa_cpp_test_modifier_guard_lifecycle, 2},
     {"_winrpa_cpp_tick_count",                    (DL_FUNC) &_winrpa_cpp_tick_count,                    0},
     {"_winrpa_cpp_trigger_abort",                 (DL_FUNC) &_winrpa_cpp_trigger_abort,                 0},
-    {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    0},
+    {"_winrpa_cpp_try_enable_per_monitor_dpi",    (DL_FUNC) &_winrpa_cpp_try_enable_per_monitor_dpi,    1},
     {"_winrpa_cpp_type_text",                     (DL_FUNC) &_winrpa_cpp_type_text,                     3},
+    {"_winrpa_cpp_uia_click_point",               (DL_FUNC) &_winrpa_cpp_uia_click_point,               7},
     {"_winrpa_cpp_uia_custom_property",           (DL_FUNC) &_winrpa_cpp_uia_custom_property,           4},
     {"_winrpa_cpp_uia_element_at",                (DL_FUNC) &_winrpa_cpp_uia_element_at,                3},
     {"_winrpa_cpp_uia_element_info",              (DL_FUNC) &_winrpa_cpp_uia_element_info,              1},
@@ -940,6 +955,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_winrpa_cpp_uia_window_focus",              (DL_FUNC) &_winrpa_cpp_uia_window_focus,              1},
     {"_winrpa_cpp_uia_window_state",              (DL_FUNC) &_winrpa_cpp_uia_window_state,              2},
     {"_winrpa_cpp_window_at_point",               (DL_FUNC) &_winrpa_cpp_window_at_point,               2},
+    {"_winrpa_cpp_window_scaling",                (DL_FUNC) &_winrpa_cpp_window_scaling,                1},
     {NULL, NULL, 0}
 };
 }

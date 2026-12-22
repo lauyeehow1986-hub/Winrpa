@@ -35,6 +35,11 @@ bool capture_screen_bgra(int& x, int& y, int& w, int& h, std::vector<std::uint8_
                          std::string& err);
 bool write_bmp(const std::string& path, int w, int h, const std::vector<std::uint8_t>& bgra,
                std::string& err);
+// Copies the screen rectangle (x, y, w, h), given in the calling thread's coordinates, into the
+// w x h bitmap selected in the memory DC `dst` (an HDC). When the thread's screen coordinates are
+// scaled (a DPI-unaware or system-aware thread at another display scale), the screen DC still
+// hands out physical pixels, so the matching physical rectangle is copied and scaled to w x h.
+bool blit_screen(void* dst, int x, int y, int w, int h);
 #endif
 
 }  // namespace img

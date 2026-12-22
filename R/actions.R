@@ -28,6 +28,14 @@
 #'   prompt, a toast, a chat window), the target's window is brought forward once; if it is
 #'   still covered, the click stops with an error of class `winrpa_click_covered` instead of
 #'   clicking the wrong window. `options(winrpa.click_hit_test = FALSE)` turns the check off.
+#'   A mouse click goes to the centre of the part of the element that is on the screen. If
+#'   none of it is (its window extends past the screen edge), the click stops with an error of
+#'   class `winrpa_click_offscreen`: mouse input is clamped to the screen, so the click would land
+#'   on the nearest screen edge instead. If the element under that point is not the target, part
+#'   of it or one of its containers (a list row wider than the list's visible area has its centre
+#'   under the list's scroll bar or a pane beside it), the click goes instead to the centre of the
+#'   target clipped to its containers, or to its UI Automation clickable point, whichever a hit
+#'   test first shows reaches the target.
 #' @param expect_name Optional character scalar. For a mouse click, the element's name is read
 #'   again after it is scrolled into view, just before the click; if it is not `expect_name`,
 #'   the click stops with an error of class `winrpa_stale_element`. Use it when clicking an
@@ -115,8 +123,25 @@ rpa_click <- function(target,
   if (info$right <= info$left || info$bottom <= info$top) {
     rlang::abort("Target element has an empty bounding rectangle and cannot be clicked.")
   }
-  cx <- as.integer((info$left + info$right) %/% 2L)
-  cy <- as.integer((info$top + info$bottom) %/% 2L)
+  rect <- c(info$left, info$top, info$right, info$bottom)
+  screen <- virtual_screen_rect()
+  vis <- if (is.null(screen)) rect else visible_rect(rect, screen)
+  if (is.null(vis)) {
+    rlang::abort(
+      sprintf(paste0(
+        "\"%s\" (%s) is off the screen: its rectangle (%d, %d)-(%d, %d) lies outside the screen ",
+        "area (%d, %d)-(%d, %d), and a mouse click there would land on the screen's edge. Its ",
+        "window extends past the screen; move or resize the window, or use method = \"invoke\"."),
+        info$name, info$control_type, rect[[1L]], rect[[2L]], rect[[3L]], rect[[4L]],
+        screen[[1L]], screen[[2L]], screen[[3L]], screen[[4L]]),
+      class = "winrpa_click_offscreen", rect = rect, screen = screen
+    )
+  }
+  cx <- as.integer((vis[[1L]] + vis[[3L]]) %/% 2L)
+  cy <- as.integer((vis[[2L]] + vis[[4L]]) %/% 2L)
+  pt <- click_point(target, cx, cy, screen)
+  cx <- pt[[1L]]
+  cy <- pt[[2L]]
   cover <- click_cover(info, cx, cy)
   if (!is.null(cover)) {
     # Another app's window (a system prompt, a toast, a chat window) is on top of the click
@@ -163,6 +188,55 @@ click_cover <- function(info, x, y) {
   if (pid %in% hit$chain_pids) return(NULL)
   if (hit$class_name %in% c("ApplicationFrameWindow", "Windows.UI.Core.CoreWindow")) return(NULL)
   hit
+}
+
+# The point a mouse click on `target` uses: the centre (cx, cy) of its visible part, unless the
+# element under that point is unrelated to the target. A list row wider than its list's visible
+# area has its centre under the list's scroll bar or a pane beside the list; the row is then
+# clipped to each of its containers in turn, then the target's UIA clickable point is tried, and
+# the first point that a hit test shows reaches the target (or a part of it) is used. When none
+# does, the centre is kept, as before.
+click_point <- function(target, cx, cy, screen) {
+  if (isFALSE(getOption("winrpa.click_hit_test", TRUE))) return(c(cx, cy))
+  if (is.null(screen)) screen <- c(-1e9, -1e9, 1e9, 1e9)
+  hp <- tryCatch(
+    cpp_uia_click_point(target$ptr, cx, cy, screen[[1L]], screen[[2L]], screen[[3L]], screen[[4L]]),
+    error = function(e) NULL
+  )
+  if (is.null(hp) || !isTRUE(hp$found)) return(c(cx, cy))
+  c(as.integer(round(hp$x)), as.integer(round(hp$y)))
+}
+
+# The virtual screen as c(left, top, right, bottom), right and bottom exclusive, in the same
+# coordinates as the mouse; NULL if it cannot be read.
+virtual_screen_rect <- function() {
+  v <- tryCatch(cpp_get_display_metrics()$virtual_desktop, error = function(e) NULL)
+  if (is.null(v) || v$virtual_w <= 0L || v$virtual_h <= 0L) return(NULL)
+  c(v$virtual_x, v$virtual_y, v$virtual_x + v$virtual_w, v$virtual_y + v$virtual_h)
+}
+
+# The part of rectangle `rect` (left, top, right, bottom) inside `screen`, or NULL if none.
+visible_rect <- function(rect, screen) {
+  out <- c(max(rect[[1L]], screen[[1L]]), max(rect[[2L]], screen[[2L]]),
+           min(rect[[3L]], screen[[3L]]), min(rect[[4L]], screen[[4L]]))
+  if (out[[3L]] <= out[[1L]] || out[[4L]] <= out[[2L]]) NULL else out
+}
+
+# Stop before a mouse action at a point off the screen: normalize_virtual_desktop() would clamp it
+# to the nearest edge.
+check_point_on_screen <- function(x, y, what = "Point") {
+  screen <- virtual_screen_rect()
+  if (is.null(screen)) return(invisible(TRUE))
+  if (x < screen[[1L]] || y < screen[[2L]] || x >= screen[[3L]] || y >= screen[[4L]]) {
+    rlang::abort(
+      sprintf(paste0(
+        "%s (%d, %d) is off the screen (%d, %d)-(%d, %d); the mouse would be clamped to the ",
+        "nearest screen edge and act there instead."),
+        what, as.integer(x), as.integer(y), screen[[1L]], screen[[2L]], screen[[3L]], screen[[4L]]),
+      class = "winrpa_click_offscreen", point = c(x, y), screen = screen
+    )
+  }
+  invisible(TRUE)
 }
 
 #' Type Text Into a UI Element
@@ -720,7 +794,9 @@ rpa_grid_info <- function(target) {
 #' setups, including monitors with negative coordinates.
 #'
 #' @param x,y Integer screen pixel coordinates. For `rpa_mouse_click()`, omit
-#'   both to click at the current cursor location.
+#'   both to click at the current cursor location. A point outside the screen
+#'   stops with an error of class `winrpa_click_offscreen`: mouse input is
+#'   clamped to the screen, so the pointer would stop at the nearest edge.
 #' @param button Mouse button (`"left"`, `"right"`, or `"middle"`).
 #' @param clicks Positive integer click count.
 #' @param delta Wheel scroll delta (typically multiples of `120` or `-120`).
@@ -738,6 +814,7 @@ rpa_mouse_move <- function(x, y) {
     rlang::abort("'x' and 'y' must be single numeric coordinates.")
   }
   rpa_session_check()
+  check_point_on_screen(as.integer(x), as.integer(y), "Mouse position")
   cpp_mouse_move(as.integer(x), as.integer(y))
   invisible(NULL)
 }
@@ -763,6 +840,7 @@ rpa_mouse_click <- function(x = NULL,
   }
 
   rpa_session_check()
+  if (has_x) check_point_on_screen(as.integer(x), as.integer(y), "Click point")
   cpp_mouse_click(
     if (has_x) as.integer(x) else 0L,
     if (has_y) as.integer(y) else 0L,
@@ -810,6 +888,8 @@ rpa_mouse_drag <- function(x1, y1, x2, y2,
     rlang::abort("'step_ms' must be a non-negative number.")
   }
   rpa_session_check()
+  check_point_on_screen(as.integer(x1), as.integer(y1), "Drag start")
+  check_point_on_screen(as.integer(x2), as.integer(y2), "Drag end")
   cpp_mouse_drag(
     as.integer(x1), as.integer(y1), as.integer(x2), as.integer(y2),
     button, as.integer(steps), as.integer(step_ms)
@@ -845,6 +925,14 @@ rpa_mouse_position <- function() {
 #' opt into Per-Monitor V2 awareness while handling `E_ACCESSDENIED` gracefully
 #' when the host application manifest already locked process DPI mode.
 #'
+#' winrpa calls `rpa_try_enable_dpi_awareness()` itself before it reads the screen
+#' or records, so the first such call fixes the process's mode: Windows lets a
+#' process set it once. Set `options(winrpa.dpi_awareness = )` before that to test
+#' another mode.
+#'
+#' @param mode The process DPI awareness to ask for: `"per_monitor_v2"` (the
+#'   default, and the only mode in which winrpa's screen coordinates are physical
+#'   pixels on every monitor), `"per_monitor"`, `"system"` or `"unaware"`.
 #' @return A named list with display geometry or DPI update status.
 #' @export
 #' @examplesIf interactive() && .Platform$OS.type == "windows"
@@ -857,9 +945,10 @@ rpa_display_metrics <- function() {
 
 #' @rdname rpa_display_metrics
 #' @export
-rpa_try_enable_dpi_awareness <- function() {
+rpa_try_enable_dpi_awareness <- function(mode = getOption("winrpa.dpi_awareness", "per_monitor_v2")) {
+  mode <- match.arg(mode, c("per_monitor_v2", "per_monitor", "system", "unaware"))
   rpa_session_check()
-  cpp_try_enable_per_monitor_dpi()
+  cpp_try_enable_per_monitor_dpi(mode)
 }
 
 #' Manage the Low-Level Keyboard Hook Ring Buffer

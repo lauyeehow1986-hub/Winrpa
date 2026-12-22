@@ -2601,6 +2601,206 @@ SEXP cpp_uia_element_at(double x, double y, std::string control_type) {
 #endif
 }
 
+#ifdef _WIN32
+namespace winrpa {
+// How the element under screen point `pt` relates to `target`: "self", "descendant" (a part of
+// the target, such as a list row's name cell), "ancestor" (a container that does its own hit
+// testing, such as a pane that owns a label), "other", or "none" when nothing answers.
+static std::string point_relation(IUIAutomation* uia, IUIAutomationElement* target, POINT pt,
+                                  std::string* hit_desc) {
+  ComPtr<IUIAutomationElement> hit;
+  if (FAILED(uia->ElementFromPoint(pt, hit.put())) || !hit) return "none";
+  ComPtr<IUIAutomationTreeWalker> walker;
+  ComPtr<IUIAutomationElement> root;
+  if (FAILED(uia->get_RawViewWalker(walker.put())) || !walker ||
+      FAILED(uia->GetRootElement(root.put())) || !root) {
+    return "none";
+  }
+  if (hit_desc) {
+    BSTR name = nullptr;
+    CONTROLTYPEID ct = 0;
+    hit->get_CurrentName(&name);
+    hit->get_CurrentControlType(&ct);
+    *hit_desc = control_type_to_string(ct) + " \"" + (name ? bstr_to_utf8(name) : std::string()) + "\"";
+    if (name) SysFreeString(name);
+  }
+  BOOL same = FALSE;
+  uia->CompareElements(hit.get(), target, &same);
+  if (same) return "self";
+  // Up from the hit: meeting the target makes the hit a descendant.
+  hit->AddRef();
+  ComPtr<IUIAutomationElement> cur(hit.get());
+  for (int guard = 0; cur && guard < 64; ++guard) {
+    ComPtr<IUIAutomationElement> up;
+    if (FAILED(walker->GetParentElement(cur.get(), up.put())) || !up) break;
+    BOOL is_root = FALSE;
+    uia->CompareElements(up.get(), root.get(), &is_root);
+    if (is_root) break;
+    uia->CompareElements(up.get(), target, &same);
+    if (same) return "descendant";
+    cur = std::move(up);
+  }
+  // Up from the target: meeting the hit makes the hit an ancestor.
+  target->AddRef();
+  ComPtr<IUIAutomationElement> t(target);
+  for (int guard = 0; t && guard < 64; ++guard) {
+    ComPtr<IUIAutomationElement> up;
+    if (FAILED(walker->GetParentElement(t.get(), up.put())) || !up) break;
+    BOOL is_root = FALSE;
+    uia->CompareElements(up.get(), root.get(), &is_root);
+    if (is_root) break;
+    uia->CompareElements(up.get(), hit.get(), &same);
+    if (same) return "ancestor";
+    t = std::move(up);
+  }
+  return "other";
+}
+}  // namespace winrpa
+#endif
+
+// Where a mouse click on `elem_xptr` should go, given the centre (x, y) of its visible part and the
+// screen rectangle (sl, st, sr, sb; right and bottom exclusive).
+//
+// relation: how the element at (x, y) relates to the target (see point_relation). When it is
+// "other", the target's rectangle runs under something else: a list row wider than the list's
+// visible area has its centre under the scroll bar or a pane beside the list. The rectangle is
+// then clipped to each container in turn (the control-view ancestors), and the centre of each
+// clipped rectangle is hit-tested; the first that reaches the target or a part of it is returned
+// with found = TRUE. Failing that: the target clipped to each ancestor of the element under the
+// centre (for list items that have no parent in the tree), the target's own clickable point
+// (GetClickablePoint), then points along the middle row and column of its visible part.
+// A point is only returned as found after the hit test confirms it; `via` names the step.
+[[cpp11::register]]
+cpp11::writable::list cpp_uia_click_point(SEXP elem_xptr, double x, double y,
+                                          double sl, double st, double sr, double sb) {
+  using namespace cpp11::literals;
+#ifdef _WIN32
+  IUIAutomationElement* el_raw = winrpa::unwrap_element_or_stop(elem_xptr);
+  struct Res {
+    std::string relation, hit, via;
+    bool found = false;
+    double px = 0, py = 0;
+  };
+  auto res = winrpa::MtaComWorker::instance().submit([el_raw, x, y, sl, st, sr, sb](IUIAutomation* uia) -> Res {
+    Res out;
+    POINT pt{static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))};
+    out.relation = winrpa::point_relation(uia, el_raw, pt, &out.hit);
+    if (out.relation != "other") return out;
+    auto reaches = [&](POINT q) {
+      const std::string r = winrpa::point_relation(uia, el_raw, q, nullptr);
+      return r == "self" || r == "descendant";
+    };
+    RECT run{};
+    if (FAILED(el_raw->get_CurrentBoundingRectangle(&run))) return out;
+    run.left = std::max<LONG>(run.left, static_cast<LONG>(sl));
+    run.top = std::max<LONG>(run.top, static_cast<LONG>(st));
+    run.right = std::min<LONG>(run.right, static_cast<LONG>(sr));
+    run.bottom = std::min<LONG>(run.bottom, static_cast<LONG>(sb));
+    const RECT vis = run;
+    winrpa::ComPtr<IUIAutomationTreeWalker> walker;
+    winrpa::ComPtr<IUIAutomationElement> root;
+    if (SUCCEEDED(uia->get_ControlViewWalker(walker.put())) && walker &&
+        SUCCEEDED(uia->GetRootElement(root.put())) && root) {
+      el_raw->AddRef();
+      winrpa::ComPtr<IUIAutomationElement> cur(el_raw);
+      POINT last = pt;
+      for (int guard = 0; guard < 64; ++guard) {
+        winrpa::ComPtr<IUIAutomationElement> up;
+        if (FAILED(walker->GetParentElement(cur.get(), up.put())) || !up) break;
+        BOOL is_root = FALSE;
+        uia->CompareElements(up.get(), root.get(), &is_root);
+        if (is_root) break;
+        RECT r{};
+        if (SUCCEEDED(up->get_CurrentBoundingRectangle(&r)) && r.right > r.left && r.bottom > r.top) {
+          RECT c{std::max(run.left, r.left), std::max(run.top, r.top),
+                 std::min(run.right, r.right), std::min(run.bottom, r.bottom)};
+          if (c.right <= c.left || c.bottom <= c.top) break;
+          run = c;
+          POINT q{(run.left + run.right) / 2, (run.top + run.bottom) / 2};
+          if ((q.x != last.x || q.y != last.y) && reaches(q)) {
+            out.found = true;
+            out.px = q.x;
+            out.py = q.y;
+            out.via = "container";
+            return out;
+          }
+          last = q;
+        }
+        cur = std::move(up);
+      }
+    }
+    // A realized item of a virtualized list (Explorer's file list) can have no parent in the tree.
+    // The element under the centre is then the only route to the container: clip the target to
+    // each of that element's ancestors in turn (a scroll bar, then the list that owns it).
+    if (walker && root) {
+      winrpa::ComPtr<IUIAutomationElement> hit;
+      if (SUCCEEDED(uia->ElementFromPoint(pt, hit.put())) && hit) {
+        winrpa::ComPtr<IUIAutomationElement> cur = std::move(hit);
+        for (int guard = 0; cur && guard < 64; ++guard) {
+          BOOL is_root = FALSE;
+          uia->CompareElements(cur.get(), root.get(), &is_root);
+          if (is_root) break;
+          RECT r{};
+          if (SUCCEEDED(cur->get_CurrentBoundingRectangle(&r))) {
+            RECT c{std::max(vis.left, r.left), std::max(vis.top, r.top),
+                   std::min(vis.right, r.right), std::min(vis.bottom, r.bottom)};
+            if (c.right > c.left && c.bottom > c.top) {
+              POINT q{(c.left + c.right) / 2, (c.top + c.bottom) / 2};
+              if ((q.x != pt.x || q.y != pt.y) && reaches(q)) {
+                out.found = true;
+                out.px = q.x;
+                out.py = q.y;
+                out.via = "hit_container";
+                return out;
+              }
+            }
+          }
+          winrpa::ComPtr<IUIAutomationElement> up;
+          if (FAILED(walker->GetParentElement(cur.get(), up.put())) || !up) break;
+          cur = std::move(up);
+        }
+      }
+    }
+    POINT cp{0, 0};
+    BOOL got = FALSE;
+    if (SUCCEEDED(el_raw->GetClickablePoint(&cp, &got)) && got &&
+        cp.x >= static_cast<LONG>(sl) && cp.y >= static_cast<LONG>(st) &&
+        cp.x < static_cast<LONG>(sr) && cp.y < static_cast<LONG>(sb) && reaches(cp)) {
+      out.found = true;
+      out.px = cp.x;
+      out.py = cp.y;
+      out.via = "clickable_point";
+      return out;
+    }
+    // Last, points along the middle row and column of the visible rectangle.
+    static const double fr[] = {0.25, 0.75, 0.125, 0.375, 0.625, 0.875};
+    const LONG midx = (vis.left + vis.right) / 2, midy = (vis.top + vis.bottom) / 2;
+    for (double f : fr) {
+      POINT qs[2] = {{vis.left + static_cast<LONG>((vis.right - vis.left) * f), midy},
+                     {midx, vis.top + static_cast<LONG>((vis.bottom - vis.top) * f)}};
+      for (const POINT& q : qs) {
+        if (q.x < vis.left || q.x >= vis.right || q.y < vis.top || q.y >= vis.bottom) continue;
+        if (reaches(q)) {
+          out.found = true;
+          out.px = q.x;
+          out.py = q.y;
+          out.via = "sample";
+          return out;
+        }
+      }
+    }
+    return out;
+  });
+  return cpp11::writable::list({
+      "relation"_nm = res.relation, "hit"_nm = res.hit, "found"_nm = res.found,
+      "x"_nm = res.px, "y"_nm = res.py, "via"_nm = res.via});
+#else
+  (void)elem_xptr; (void)x; (void)y; (void)sl; (void)st; (void)sr; (void)sb;
+  winrpa::require_windows_or_stop("cpp_uia_click_point()");
+  return cpp11::writable::list();
+#endif
+}
+
 // The element with the keyboard focus, normalised to the control view; NULL when no element has
 // it (the hit is the desktop, or the focus is moving between windows).
 [[cpp11::register]]
