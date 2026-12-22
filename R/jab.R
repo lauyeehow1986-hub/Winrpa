@@ -139,6 +139,11 @@ print.winrpa_jab <- function(x, ...) {
 #' @export
 rpa_jab_window <- function(window, timeout = 10) {
   rpa_session_check()
+  if (inherits(window, "winrpa_element")) {
+    check_uipi(window)
+  } else if (is.character(window) && length(window) == 1L && grepl("^0[xX]", window)) {
+    check_uipi_hwnd(window)
+  }
   hwnd_in <- if (inherits(window, "winrpa_element")) rpa_element_info(window)$hwnd else window
   hwnd <- jab_hwnd(hwnd_in)
   jab_ensure()

@@ -166,7 +166,8 @@ print.winrpa_element <- function(x, ...) {
 #' List Top-Level Desktop Windows
 #'
 #' Enumerates top-level windows visible to Microsoft UI Automation on the
-#' active desktop.
+#' active desktop. Windows of an app that runs as administrator can be missing when R does not
+#' (see [rpa_integrity_level()]).
 #'
 #' @return A `data.frame` with columns `name`, `class_name`, `automation_id`,
 #'   `control_type`, `pid`, `hwnd`, `left`, `top`, `right`, `bottom`, and
@@ -222,6 +223,9 @@ rpa_window <- function(title = NULL, class_name = NULL, pid = NULL, regex = FALS
     isTRUE(regex)
   )
   if (is.null(ptr)) {
+    b <- uipi_block_window(if (is.null(title)) "" else title, if (is.null(class_name)) "" else class_name,
+                           pid_int, isTRUE(regex))
+    if (!is.null(b)) abort_uipi(b, "UI Automation does not show it that app's window", "winrpa_not_found")
     rlang::abort("No matching top-level window was found.")
   }
   as_winrpa_element(ptr)
@@ -327,6 +331,11 @@ rpa_find_all <- function(parent = NULL,
     as.integer(max_results),
     depth_int
   )
+  if (!length(ptrs)) {
+    # An app with more rights than R shows UI Automation little or nothing: that is not "no match".
+    b <- uipi_block_of(parent)
+    if (!is.null(b)) abort_uipi_not_found(b, sel)
+  }
   lapply(ptrs, as_winrpa_element)
 }
 

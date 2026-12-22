@@ -9,4 +9,11 @@
     <RootNamespace>CardioSysWpf</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <!-- dotnet build -c Release -p:Admin=true: the same program demanding administrator rights. -->
+  <PropertyGroup Condition="'$(Admin)' == 'true'">
+    <AssemblyName>CardioSysWpfAdmin</AssemblyName>
+    <ApplicationManifest>app.admin.manifest</ApplicationManifest>
+    <IntermediateOutputPath>obj/admin/</IntermediateOutputPath>
+    <OutputPath>bin/Admin/</OutputPath>
+  </PropertyGroup>
 </Project>

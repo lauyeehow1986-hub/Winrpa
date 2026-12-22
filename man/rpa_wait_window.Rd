@@ -50,6 +50,8 @@ asynchronously.
 \code{rpa_wait_find()} under a remote-desktop client's window (see \code{\link[=rpa_remote_client]{rpa_remote_client()}}) does
 not wait out \code{timeout}: the app inside is one picture, so when nothing has matched after
 1 s (or \code{timeout}, if shorter) it stops with an error of class \code{winrpa_remote_session}.
+Both functions stop early in the same way, with class \code{winrpa_uipi}, when the app runs as
+administrator and R does not (see \code{\link[=rpa_integrity_level]{rpa_integrity_level()}}).
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}

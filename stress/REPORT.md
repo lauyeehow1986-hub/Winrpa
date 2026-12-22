@@ -2226,6 +2226,54 @@ S-passes after them; the other five passed there before the fixes and were not r
 Kivy build shares the Dear PyGui adapter and has not been re-run since that adapter changed. 200%
 and a second monitor with its own scale were not tested.
 
+### An app that runs as administrator (UIPI)
+Windows does not let an ordinary program send input to one that runs as administrator. This test
+runs the Win32 and WPF builds with a `requireAdministrator` manifest and drives them twice: from
+an ordinary R session, which must stop with a clear error, and from an R session that runs as
+administrator, which must complete the normal run. The scripts are in
+[uipi/README.md](uipi/README.md).
+
+**Ordinary R, administrator app: X-pass.** 24 of 24 winrpa actions on the two apps stopped with
+class `winrpa_uipi`, the slowest in 1.11 s (the limit is 5 s). They cover finding and waiting for
+the window, the stress runner's own login, keys, mouse click, drag and wheel, a posted click, and
+typing, clicking, closing and Enter in the Save As dialog.
+
+What Windows itself did with the same input, sent past winrpa's check:
+
+| Input | Error reported | What the app received |
+|---|---|---|
+| `SendInput`, keys | none | nothing |
+| `SendInput`, click on "Log in" | none | nothing |
+| `PostMessage`, text | Win32 error 5 | nothing |
+
+`SendInput` reports no error, so without the check a script would go on as if it had typed. As a
+control, the same script ran against ordinary builds: none of the 32 actions was stopped with
+`winrpa_uipi`, and the raw keys, text and click all arrived.
+
+**The app's main window is missing from UI Automation.** In an ordinary session `rpa_windows()`
+did not list the main window of either app, while Win32's `EnumWindows` did, with its title and
+class. The Save As dialog was visible. In the first run the action checks worked, but the runner's
+login waited 30 s for a window it could never see and then ended in a plain timeout. `rpa_window()`
+and `rpa_wait_window()` now look the title up through `EnumWindows` as well (fix 48); in the rerun
+the login stopped after 1.1 s and 1.0 s.
+
+**Administrator R, administrator app: S-pass.** 9 rounds × 12 procedures each, Save As included:
+
+| | ok | not found | failed | log mismatches | valid PDFs | mean s per procedure |
+|---|---|---|---|---|---|---|
+| win32-admin | 99 | 9 | 0 | 0 | 99 | 13.4 |
+| wpf-admin | 99 | 9 | 0 | 0 | 99 | 9.3 |
+
+The 9 not found are the searches for CP-2026-9999, as they should be. win32-admin ran with the
+app's ordinary delays and wpf-admin with `--fast`, so the two times do not compare with each
+other. win32-admin ran before fix 48 and was not run again after it. An earlier wpf-admin run was
+stopped in round 7 and is not counted: rounds 1–6 had no failure, then winrpa reported that the
+desktop was locked or disconnected and stopped acting, and the run was ended.
+
+**Not supported.** A program signed for `uiAccess` may send input to administrator windows. That
+needs a code-signing certificate and an install under Program Files, so winrpa does not offer it.
+To automate an administrator app, run R as administrator.
+
 ## What broke, and what changed in winrpa
 
 ### Fixed in winrpa
@@ -2276,10 +2324,14 @@ and a second monitor with its own scale were not tested.
 | 43 | WPF at 175% | A mouse click on an element above the screen's top edge was clamped to the edge and reported success; all 99 rows then timed out waiting for the menu item. | `rpa_click()` clicks the visible part of an element and stops with `winrpa_click_offscreen` when none of it is on the screen; `rpa_mouse_click()`, `rpa_mouse_move()` and `rpa_mouse_drag()` stop the same way for a point off the screen. |
 | 44 | Explorer at 175% | A realized list row wider than the visible list had its centre on the list's scroll bar, so the double-click did not open the shortcut. | The click point is hit-tested. If the element there is not the target, part of it or a container, the target is clipped to its containers in turn, then its UIA clickable point is tried; the first point a hit test shows reaches the target is used. |
 | 45 | Dear PyGui at 125–175% | In a window Windows stretches (an unaware app), the Home icon template from 100% did not match the stretched screen, and OCR read stretched pixels. | With an element as `region`, `rpa_find_image()`, `rpa_wait_image()` and `rpa_ocr()` read the window's own unscaled drawing (`PrintWindow`) and map the boxes back to the screen; the result's `source` attribute says which was read. `options(winrpa.window_capture = FALSE)` reads the screen. |
+| 46 | Administrator app | Input from an ordinary R session to an app that runs as administrator was dropped by Windows without an error, so an action reported success and nothing happened. | winrpa compares the integrity level of its own process and the target's before it acts, and stops with `winrpa_uipi`, naming the program and both levels. New `rpa_integrity_level()`. |
+| 47 | Administrator app | `rpa_launch()` of a program that asks for administrator rights gave a warning that `CreateProcess` failed to run it and status 127, without the reason. | It stops with `winrpa_elevation_required`. |
+| 48 | Administrator app | UI Automation did not list the main window of an administrator app, so `rpa_wait_window()` ran to its timeout (30 s in the runner's login) with a plain "Timed out". | `rpa_window()`, `rpa_wait_window()` and `rpa_find_all()` stop with `winrpa_uipi` (also `winrpa_not_found`) when the missing window belongs to a higher-integrity process. `rpa_wait_window()` does so after at most 1 s when given a title or pid; by class alone it waits to the timeout first. |
 
 Fixes 1–39 each have a test (headless, or live against `tests/testthat/fixtures/site/login.html`).
 Of the E1 fixes, the test suite covers the mode check of 42, the off-screen stop of 43 and the box
 mapping of 45. Fixes 40, 41 and 44 were checked only by the E1 runs above.
+Fixes 46–48 are covered by `test-integrity.R` and the runs above.
 
 ### Handled in the test scripts (limits worth knowing)
 - **Delphi/Lazarus controls UIA can't see.** TStringGrid rows have no children in the tree, and
@@ -2455,5 +2507,7 @@ Rscript stress/run_stress.R gtk4 9 --direct --fast --chaos 0.3 --seed 21 --answe
 cmd /c stress\dpi\build_msvc.cmd
 bash stress/dpi/run_matrix.sh <out-dir> <templates-dir> 100 125 150 175
 bash stress/dpi/run_rounds.sh <out-dir> 100 125 150 175
+powershell -File stress\uipi\run_uipi.ps1 -Control
+powershell -File stress\uipi\run_uipi.ps1
 ```
 Outputs go to `stress/out/` (ignored by git): per-app results, step logs, the PDFs and `summary.csv`.

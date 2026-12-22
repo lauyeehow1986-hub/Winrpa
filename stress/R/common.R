@@ -12,6 +12,7 @@ cis_titles <- c(
   pascal = paste("CardioSys", EM, "Pascal"),
   delphi = paste("CardioSys", EM, "Pascal"),
   wpf = paste("CardioSys", EM, "WPF"),
+  `win32-admin` = paste("CardioSys", EM, "Win32"), `wpf-admin` = paste("CardioSys", EM, "WPF"),
   webview2 = paste("CardioSys", EM, "WebView2"),
   `webview2-uia` = paste("CardioSys", EM, "WebView2"),
   qt = paste("CardioSys", EM, "Qt"),
@@ -144,7 +145,7 @@ by_top <- function(els) els[order(vapply(els, function(e) info(e)$top, numeric(1
 cis_ctx <- function(app, out_dir, log_dir, answer_no_once = FALSE) {
   ctx <- new.env()
   ctx$app <- app
-  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = "wpf",
+  ctx$kind <- switch(app, delphi = "pascal", `webview2-uia` = "webview2", `qt-qtdialog` = "qt", `winforms-legacy` = , `winforms-net10` = , `winforms-noscroll` = "winforms", `swing-jab` = , `swing-jab-off` = "swing", `wpf-20k` = , `wpf-20k-group` = , `wpf-20k-typenames` = , `wpf-20k-novirt` = , `wpf-admin` = "wpf", `win32-admin` = "win32",
                      `pyside-nonames` = , `pyside-qtdialog` = "pyside",
                      `pyside-qml` = , `pyside-qml-window` = , `pyside-qml-plain` = , `pyside-qml-bare-a11y` = , `pyside-qml-bare` = "pysideqml",
                      `pyside-web` = , `pyside-web-uia` = "pysideweb",
@@ -499,6 +500,7 @@ cis_login_native <- function(ctx, timeout = 40) {
   ctx$pid <- info(w)$pid
   cis_check_sandbox(ctx$pid)
   cis_close_explorer(ctx)
+  rpa_wait_find(w, control_type = "Edit", timeout = 10)   # stops with the reason when there is none
   eds <- by_top(rpa_find_all(w, control_type = "Edit"))
   rpa_type(eds[[1]], "cardio1")
   rpa_type(eds[[2]], cis_password(), secret = TRUE)

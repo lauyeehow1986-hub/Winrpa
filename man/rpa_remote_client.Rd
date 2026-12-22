@@ -31,7 +31,7 @@ The client is known by its window class (\code{TscShellContainerClass}, \code{RA
 \verb{Transparent Windows Client}) or by its process (\code{mstsc.exe}, \code{msrdc.exe}, \code{wfica32.exe},
 \code{CDViewer.exe}, \code{vmconnect.exe}, \code{vmware-remotemks.exe}, \code{vncviewer.exe}, \code{tvnviewer.exe}).
 A VNC viewer run from its download keeps its versioned name, such as TigerVNC's
-\code{vncviewer64-1.16.2.exe}, and is known by that too.
+\verb{vncviewer64-1.16.2.exe}, and is known by that too.
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
