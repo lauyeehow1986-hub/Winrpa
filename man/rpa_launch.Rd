@@ -40,6 +40,10 @@ Starts a desktop application without hiding its main window (unlike
 \code{base::system2()}, which defaults to \code{invisible = TRUE} on Windows and hides
 GUI windows such as Windows 11 Notepad).
 }
+\details{
+An ordinary R session cannot start a program that demands administrator rights. That stops
+with an error of class \code{winrpa_elevation_required}; see \code{\link[=rpa_integrity_level]{rpa_integrity_level()}}.
+}
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}
 rpa_launch("notepad.exe")

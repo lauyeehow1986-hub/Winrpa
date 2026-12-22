@@ -184,6 +184,26 @@ cpp_window_scaling <- function(hwnd_hex) {
   .Call(`_winrpa_cpp_window_scaling`, hwnd_hex)
 }
 
+cpp_process_integrity <- function(pid) {
+  .Call(`_winrpa_cpp_process_integrity`, pid)
+}
+
+cpp_message_blocked <- function(pid) {
+  .Call(`_winrpa_cpp_message_blocked`, pid)
+}
+
+cpp_hwnd_pid <- function(hwnd_hex) {
+  .Call(`_winrpa_cpp_hwnd_pid`, hwnd_hex)
+}
+
+cpp_foreground_pid <- function() {
+  .Call(`_winrpa_cpp_foreground_pid`)
+}
+
+cpp_needs_elevation <- function(path) {
+  .Call(`_winrpa_cpp_needs_elevation`, path)
+}
+
 cpp_jab_start <- function(dll, timeout) {
   .Call(`_winrpa_cpp_jab_start`, dll, timeout)
 }
@@ -364,6 +384,10 @@ cpp_uia_find_window <- function(title, class_name, pid, use_regex) {
   .Call(`_winrpa_cpp_uia_find_window`, title, class_name, pid, use_regex)
 }
 
+cpp_window_pids <- function(title, class_name, pid, use_regex) {
+  .Call(`_winrpa_cpp_window_pids`, title, class_name, pid, use_regex)
+}
+
 cpp_uia_find_elements <- function(parent_xptr, name, automation_id, control_type, class_name, use_regex, exact, max_results, max_depth) {
   .Call(`_winrpa_cpp_uia_find_elements`, parent_xptr, name, automation_id, control_type, class_name, use_regex, exact, max_results, max_depth)
 }
@@ -402,6 +426,10 @@ cpp_uia_get_value <- function(elem_xptr) {
 
 cpp_uia_is_password <- function(elem_xptr) {
   .Call(`_winrpa_cpp_uia_is_password`, elem_xptr)
+}
+
+cpp_uia_pid <- function(elem_xptr) {
+  .Call(`_winrpa_cpp_uia_pid`, elem_xptr)
 }
 
 cpp_uia_text_read <- function(elem_xptr, visible) {

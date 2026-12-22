@@ -25,7 +25,8 @@
 #' on the click itself; for those, click the middle of `rpa_listview_rect()` with
 #' [rpa_mouse_click()].
 #'
-#' An app that runs as administrator refuses these messages unless R does too. Grids that only
+#' An app that runs as administrator refuses these messages unless R does too; the error has class
+#' `winrpa_uipi`, see [rpa_integrity_level()]. Grids that only
 #' look like a ListView (for example `TStringGrid`, `SysTreeView32` or a WPF `ListView`) are
 #' refused with an error; use [rpa_read_table()] for those.
 #'

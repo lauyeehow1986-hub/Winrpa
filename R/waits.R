@@ -230,6 +230,8 @@ rpa_wait_until_enabled <- function(target,
 #' `rpa_wait_find()` under a remote-desktop client's window (see [rpa_remote_client()]) does
 #' not wait out `timeout`: the app inside is one picture, so when nothing has matched after
 #' 1 s (or `timeout`, if shorter) it stops with an error of class `winrpa_remote_session`.
+#' Both functions stop early in the same way, with class `winrpa_uipi`, when the app runs as
+#' administrator and R does not (see [rpa_integrity_level()]).
 #'
 #' @param title,class_name,pid,regex Window criteria passed to [rpa_window()].
 #' @param parent,selector,name,automation_id,control_type,exact,max_depth
@@ -269,22 +271,38 @@ rpa_wait_window <- function(title = NULL,
     "matching window"
   }
 
-  rpa_wait_for(
+  # The window may be there, but belong to an app with more rights than R. Asked for by title or
+  # pid it will not turn up later, so stop after a short grace. A class alone (such as a dialog's)
+  # can match someone else's window: go on waiting then, and give the reason at the timeout.
+  uipi <- NULL
+  named <- !is.null(pid) || (!is.null(title) && nzchar(title))
+  started <- proc.time()[["elapsed"]]
+  tryCatch(rpa_wait_for(
     function() {
-      tryCatch(
+      uipi <<- NULL
+      hit <- tryCatch(
         rpa_window(
           title = title,
           class_name = class_name,
           pid = pid,
           regex = regex
         ),
+        winrpa_uipi = function(e) {
+          uipi <<- e
+          NULL
+        },
         error = function(e) NULL
       )
+      if (named && !is.null(uipi) && proc.time()[["elapsed"]] - started >= min(timeout, 1)) stop(uipi)
+      hit
     },
     timeout = timeout,
     interval = interval,
     label = label
-  )
+  ), error = function(e) {
+    if (!is.null(uipi) && startsWith(conditionMessage(e), "Timed out")) stop(uipi)
+    stop(e)
+  })
 }
 
 #' @rdname rpa_wait_window
@@ -318,9 +336,11 @@ rpa_wait_find <- function(parent = NULL,
   )
   rpa_session_check()
 
-  # Under a remote-desktop client nothing of the app inside will ever match: after a short
-  # grace (its own chrome may still be building), stop with a classed error, not a timeout.
+  # Under a remote-desktop client nothing of the app inside will ever match, nor in an app with
+  # more rights than R: after a short grace (its own chrome may still be building), stop with a
+  # classed error, not a timeout.
   remote <- NULL
+  uipi <- NULL
   started <- proc.time()[["elapsed"]]
   # A timeout shorter than the grace can run out between two polls: under a remote client that
   # still ends with the classed error.
@@ -328,6 +348,7 @@ rpa_wait_find <- function(parent = NULL,
     if (!is.null(remote) && !is.na(remote) && startsWith(conditionMessage(e), "Timed out")) {
       abort_remote_session(remote, sel)
     }
+    if (!is.null(uipi) && startsWith(conditionMessage(e), "Timed out")) abort_uipi_not_found(uipi, sel)
     stop(e)
   }
   tryCatch(rpa_wait_for(
@@ -342,9 +363,13 @@ rpa_wait_find <- function(parent = NULL,
         error = function(e) list()
       )
       if (length(hit)) return(hit[[1L]])
-      if (is.null(remote)) remote <<- remote_client_of(parent)
-      if (!is.na(remote) && proc.time()[["elapsed"]] - started >= min(timeout, 1)) {
-        abort_remote_session(remote, sel)
+      if (is.null(remote)) {
+        remote <<- remote_client_of(parent)
+        uipi <<- uipi_block_of(parent)
+      }
+      if (proc.time()[["elapsed"]] - started >= min(timeout, 1)) {
+        if (!is.na(remote)) abort_remote_session(remote, sel)
+        if (!is.null(uipi)) abort_uipi_not_found(uipi, sel)
       }
       NULL
     },

@@ -83,7 +83,8 @@ and read it with \code{\link[=rpa_ocr]{rpa_ocr()}} instead.
 on the click itself; for those, click the middle of \code{rpa_listview_rect()} with
 \code{\link[=rpa_mouse_click]{rpa_mouse_click()}}.
 
-An app that runs as administrator refuses these messages unless R does too. Grids that only
+An app that runs as administrator refuses these messages unless R does too; the error has class
+\code{winrpa_uipi}, see \code{\link[=rpa_integrity_level]{rpa_integrity_level()}}. Grids that only
 look like a ListView (for example \code{TStringGrid}, \code{SysTreeView32} or a WPF \code{ListView}) are
 refused with an error; use \code{\link[=rpa_read_table]{rpa_read_table()}} for those.
 }

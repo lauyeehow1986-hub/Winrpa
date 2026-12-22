@@ -1,6 +1,6 @@
 # CardioSys stress runner for winrpa.
 #
-#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|uwp|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|avalonia|avalonia-noids|avalonia-20k|avalonia-ecg|uno-skia|uno-skia-noids|uno-skia-20k|uno-skia-ecg|uno-winappsdk|uno-winappsdk-20k|maui|maui-noids|maui-20k|maui-blazor|maui-blazor-uia|tauri|tauri-port0|tauri-busy|tauri-uia|wails|wails-uia|neutralino|neutralino-uia|javafx|twinbasic|mfc|access|kivy|gtk3|gtk4|rdp-electron|rdp-tk|vnc-tk|vnc-electron|novnc-tk|novnc-electron|guac-tk|guac-electron|tn3270-s3270|tn3270-wc3270|all> [rounds] [options]
+#   Rscript stress/run_stress.R <electron|canvas|win32|pascal|delphi|wpf|webview2|webview2-uia|qt|qt-qtdialog|dearpygui|winforms|winforms-legacy|winforms-net10|winforms-noscroll|swing|swing-jab|swing-jab-off|mshtml|hta|wpf-20k|wpf-20k-group|wpf-20k-typenames|wpf-20k-novirt|pyside|pyside-nonames|pyside-qtdialog|pyside-qml|pyside-qml-window|pyside-qml-plain|pyside-qml-bare-a11y|pyside-qml-bare|pyside-web|pyside-web-uia|win32-50k|win32-50k-x86|win32-50k-drawn|atl|axhost|wpfhost|wpfhost-net48|formshost|formshost-net48|flutter|flutter-noids|wx|wx-grid|tk86|tk90|ctk|tui-conhost|tui-wt|console-conhost|console-wt|excel-ui|excel-com|winui|winui-unpackaged|uwp|cefforms-cdp|cefforms-cdp-a11y|cefforms|cefforms-a11y|cefwpf-cdp|cefwpf-cdp-a11y|cefwpf|cefwpf-a11y|avalonia|avalonia-noids|avalonia-20k|avalonia-ecg|uno-skia|uno-skia-noids|uno-skia-20k|uno-skia-ecg|uno-winappsdk|uno-winappsdk-20k|maui|maui-noids|maui-20k|maui-blazor|maui-blazor-uia|tauri|tauri-port0|tauri-busy|tauri-uia|wails|wails-uia|neutralino|neutralino-uia|javafx|twinbasic|mfc|access|kivy|gtk3|gtk4|rdp-electron|rdp-tk|vnc-tk|vnc-electron|novnc-tk|novnc-electron|guac-tk|guac-electron|tn3270-s3270|tn3270-wc3270|win32-admin|wpf-admin|all> [rounds] [options]
 #
 # Options:
 #   --chaos <0..1>     chance of a "Session will expire" warning on each tab change/export (0.2)
@@ -55,6 +55,8 @@ pyside_args <- function(root, app) {
 exe_of <- function(app) switch(app,
   electron = , canvas = file.path(root, "electron/node_modules/electron/dist/electron.exe"),
   win32 = file.path(root, "win32/cardiosys-win32.exe"),
+  `win32-admin` = file.path(root, "win32/cardiosys-win32-admin.exe"),
+  `wpf-admin` = file.path(root, "wpf/bin/Admin/net10.0-windows/CardioSysWpfAdmin.exe"),
   `win32-50k` = , `win32-50k-drawn` = file.path(root, "win32/build/cardiosys-win32-x64.exe"),
   `win32-50k-x86` = file.path(root, "win32/build/cardiosys-win32-x86.exe"),
   pascal = file.path(root, "pascal/cardiosys-pascal.exe"),
@@ -91,6 +93,11 @@ exe_of <- function(app) switch(app,
   delphi = Filter(file.exists, file.path(root, "pascal", c("Win32/Release", "Win32/Debug", "Win64/Release", "Win64/Debug", "."), "CardioSysDelphi.exe"))[1]
 )
 
+if (!direct && any(endsWith(apps, "-admin"))) {
+  # Explorer would ask for administrator rights on Windows' secure desktop, which no script can
+  # answer. From an R session that runs as administrator the app starts without a question.
+  stop("win32-admin and wpf-admin need --direct and an R session that runs as administrator (see stress/uipi/README.md).")
+}
 if (!direct) {
   cat("Writing shortcuts\n")
   cis_make_shortcuts(root, chaos, seed, fast)
@@ -107,8 +114,8 @@ for (app in apps) {
   ctx <- cis_ctx(app, out_dir, log_dir, answer_no_once = flag("--answer-no-once"))
   ctx$run_first <- run_list[1]
   ctx$opts <- list(chaos = chaos, seed = seed, fast = fast)
-  ad <- switch(app, electron = electron_adapter(), canvas = canvas_adapter(root), win32 = win32_adapter(),
-               `win32-50k` = , `win32-50k-x86` = win32_50k_adapter(root), `win32-50k-drawn` = win32_50k_adapter(root, drawn = TRUE), pascal = , delphi = pascal_adapter(), wpf = wpf_adapter(),
+  ad <- switch(app, electron = electron_adapter(), canvas = canvas_adapter(root), win32 = , `win32-admin` = win32_adapter(),
+               `win32-50k` = , `win32-50k-x86` = win32_50k_adapter(root), `win32-50k-drawn` = win32_50k_adapter(root, drawn = TRUE), pascal = , delphi = pascal_adapter(), wpf = , `wpf-admin` = wpf_adapter(),
                `wpf-20k` = , `wpf-20k-group` = wpf20k_adapter(route = "item"), `wpf-20k-typenames` = wpf20k_adapter(route = "row"),
                `wpf-20k-novirt` = wpf20k_adapter(route = "row", held = "cell", read = FALSE, points = TRUE),
                webview2 = electron_adapter(port = 9234L), `webview2-uia` = webview2_uia_adapter(), qt = , `qt-qtdialog` = qt_adapter(), dearpygui = dpg_adapter(root), kivy = dpg_adapter(root, "kivy"),

@@ -13,7 +13,8 @@ A \code{data.frame} with columns \code{name}, \code{class_name}, \code{automatio
 }
 \description{
 Enumerates top-level windows visible to Microsoft UI Automation on the
-active desktop.
+active desktop. Windows of an app that runs as administrator can be missing when R does not
+(see \code{\link[=rpa_integrity_level]{rpa_integrity_level()}}).
 }
 \examples{
 \dontshow{if (interactive() && .Platform$OS.type == "windows") withAutoprint(\{ # examplesIf}

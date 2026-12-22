@@ -64,6 +64,7 @@ rpa_click <- function(target,
   }
   clicks_int <- as.integer(clicks)
   rpa_session_check()
+  check_uipi(target)
 
   if (method == "invoke") {
     if (!isTRUE(cpp_uia_invoke(target$ptr, action_timeout_ms()))) {
@@ -293,6 +294,7 @@ rpa_type <- function(target,
   }
 
   rpa_session_check()
+  check_uipi(target)
 
   run_type <- function() {
     if (mode == "value") {
@@ -321,7 +323,7 @@ rpa_type <- function(target,
         Sys.sleep(0.05)
         rpa_key_chord(c("ctrl", "a"))
         Sys.sleep(0.03)
-        cpp_type_text(text, "unicode", as.integer(delay_ms))
+        type_keys(text, "unicode", delay_ms)
         return(invisible(target))
       }
       if ("Value" %in% info$patterns) {
@@ -344,18 +346,18 @@ rpa_type <- function(target,
           Sys.sleep(0.05)
           rpa_key_chord(c("ctrl", "a"))
           Sys.sleep(0.03)
-          cpp_type_text(text, "unicode", as.integer(delay_ms))
+          type_keys(text, "unicode", delay_ms)
           return(invisible(target))
         }
       }
       cpp_uia_set_focus(target$ptr)
       Sys.sleep(0.05)
-      cpp_type_text(text, "unicode", as.integer(delay_ms))
+      type_keys(text, "unicode", delay_ms)
       return(invisible(target))
     }
     cpp_uia_set_focus(target$ptr)
     Sys.sleep(0.05)
-    cpp_type_text(text, mode, as.integer(delay_ms))
+    type_keys(text, mode, delay_ms)
     invisible(target)
   }
 
@@ -363,6 +365,7 @@ rpa_type <- function(target,
     tryCatch(
       run_type(),
       error = function(e) {
+        if (inherits(e, "winrpa_uipi")) stop(e)   # says nothing about the text
         rlang::abort("Failed to input secret text into target element.")
       }
     )
@@ -393,6 +396,7 @@ rpa_key_chord <- function(keys, use_scancode = FALSE) {
     rlang::abort("'use_scancode' must be a single non-NA logical value.")
   }
   rpa_session_check()
+  check_uipi_foreground()
   cpp_key_chord(keys, isTRUE(use_scancode))
   invisible(NULL)
 }
@@ -449,6 +453,7 @@ rpa_set_value <- function(target, value, secret = FALSE) {
     rlang::abort("'secret' must be a single non-NA logical value.")
   }
   rpa_session_check()
+  check_uipi(target)
   if (isTRUE(secret)) {
     res <- tryCatch(
       cpp_uia_set_value(target$ptr, value),
@@ -495,6 +500,7 @@ rpa_set_value <- function(target, value, secret = FALSE) {
 rpa_toggle <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   state <- cpp_uia_toggle(target$ptr, action_timeout_ms())
   if (identical(state, "pending")) {
     warn_action_pending("rpa_toggle()")
@@ -508,6 +514,7 @@ rpa_select <- function(target, method = c("auto", "pattern", "mouse")) {
   assert_element(target)
   method <- match.arg(method)
   rpa_session_check()
+  check_uipi(target)
   if (method == "auto") {
     # Changing tab often runs validation that opens a modal dialog, and the
     # UIA tab-select call only returns once that dialog closes. A mouse click
@@ -535,6 +542,7 @@ rpa_select <- function(target, method = c("auto", "pattern", "mouse")) {
 rpa_expand <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   if (!isTRUE(cpp_uia_expand_collapse(target$ptr, TRUE, action_timeout_ms()))) {
     warn_action_pending("rpa_expand()")
   }
@@ -546,6 +554,7 @@ rpa_expand <- function(target) {
 rpa_collapse <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   if (!isTRUE(cpp_uia_expand_collapse(target$ptr, FALSE, action_timeout_ms()))) {
     warn_action_pending("rpa_collapse()")
   }
@@ -560,6 +569,7 @@ rpa_scroll_into_view <- function(target, fallback = TRUE) {
     stop("'fallback' must be TRUE or FALSE.", call. = FALSE)
   }
   rpa_session_check()
+  check_uipi(target)
   attr(target, "scroll_method") <- cpp_uia_scroll_into_view(target$ptr, fallback)
   invisible(target)
 }
@@ -606,6 +616,7 @@ rpa_scroll_percent <- function(target, vertical = NULL, horizontal = NULL) {
   v <- pct(vertical, "vertical")
   h <- pct(horizontal, "horizontal")
   rpa_session_check()
+  check_uipi(target)
   r <- cpp_uia_scroll_percent(target$ptr, h, v, action_timeout_ms())
   if (all(is.na(r))) warn_action_pending("rpa_scroll_percent()")
   axis <- function(x) if (is.na(x) || x < 0) NA_real_ else x
@@ -841,6 +852,7 @@ rpa_mouse_click <- function(x = NULL,
 
   rpa_session_check()
   if (has_x) check_point_on_screen(as.integer(x), as.integer(y), "Click point")
+  check_uipi_point(x, y)
   cpp_mouse_click(
     if (has_x) as.integer(x) else 0L,
     if (has_y) as.integer(y) else 0L,
@@ -890,6 +902,8 @@ rpa_mouse_drag <- function(x1, y1, x2, y2,
   rpa_session_check()
   check_point_on_screen(as.integer(x1), as.integer(y1), "Drag start")
   check_point_on_screen(as.integer(x2), as.integer(y2), "Drag end")
+  check_uipi_point(x1, y1)
+  check_uipi_point(x2, y2)
   cpp_mouse_drag(
     as.integer(x1), as.integer(y1), as.integer(x2), as.integer(y2),
     button, as.integer(steps), as.integer(step_ms)
@@ -907,6 +921,7 @@ rpa_mouse_scroll <- function(delta = -120L, horizontal = FALSE) {
     rlang::abort("'horizontal' must be a single non-NA logical value.")
   }
   rpa_session_check()
+  check_uipi_point()
   cpp_mouse_scroll(as.integer(delta), isTRUE(horizontal))
   invisible(NULL)
 }
@@ -987,6 +1002,9 @@ rpa_hook_drain <- function() {
 #' `base::system2()`, which defaults to `invisible = TRUE` on Windows and hides
 #' GUI windows such as Windows 11 Notepad).
 #'
+#' An ordinary R session cannot start a program that demands administrator rights. That stops
+#' with an error of class `winrpa_elevation_required`; see [rpa_integrity_level()].
+#'
 #' @param command Character scalar executable name or path.
 #' @param args Character vector of command-line arguments.
 #' @param wait Logical scalar; whether to wait for the launched process to
@@ -1036,17 +1054,38 @@ rpa_launch <- function(command,
     # the variables for that moment and put the old values back afterwards.
     restore <- set_launch_env(env)
     on.exit(restore(), add = TRUE)
-    system2(
-      command = command,
-      args = args,
-      wait = wait,
-      minimized = minimized,
-      invisible = invisible
+    withCallingHandlers(
+      system2(
+        command = command,
+        args = args,
+        wait = wait,
+        minimized = minimized,
+        invisible = invisible
+      ),
+      warning = function(w) {
+        if (launch_needs_admin(command)) abort_needs_admin(command)
+      }
     )
   } else {
     system2(command = command, args = args, env = env, wait = wait)
   }
   invisible(status)
+}
+
+# Whether Windows refused to start `command` because its manifest demands administrator rights.
+launch_needs_admin <- function(command) {
+  path <- unname(Sys.which(command))
+  if (!nzchar(path)) path <- command
+  tryCatch(cpp_needs_elevation(enc2utf8(path)), error = function(e) FALSE)
+}
+
+abort_needs_admin <- function(command) {
+  rlang::abort(
+    c(sprintf("'%s' needs administrator rights and was not started.", command),
+      i = "Windows does not let an ordinary R session start it.",
+      i = "Start R with \"Run as administrator\", or start the program yourself and approve the Windows prompt (R then still cannot drive it, see `rpa_integrity_level()`)."),
+    class = "winrpa_elevation_required"
+  )
 }
 
 # Sets "NAME=VALUE" variables in R's environment and returns a function that puts back the
@@ -1089,6 +1128,7 @@ set_launch_env <- function(env) {
 rpa_window_focus <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   cpp_uia_window_focus(target$ptr)
   invisible(target)
 }
@@ -1098,6 +1138,7 @@ rpa_window_focus <- function(target) {
 rpa_window_maximize <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   cpp_uia_window_state(target$ptr, "maximize")
   invisible(target)
 }
@@ -1107,6 +1148,7 @@ rpa_window_maximize <- function(target) {
 rpa_window_minimize <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   cpp_uia_window_state(target$ptr, "minimize")
   invisible(target)
 }
@@ -1116,6 +1158,7 @@ rpa_window_minimize <- function(target) {
 rpa_window_restore <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   cpp_uia_window_state(target$ptr, "restore")
   invisible(target)
 }
@@ -1125,6 +1168,7 @@ rpa_window_restore <- function(target) {
 rpa_window_close <- function(target) {
   assert_element(target)
   rpa_session_check()
+  check_uipi(target)
   cpp_uia_window_state(target$ptr, "close")
   invisible(NULL)
 }
@@ -1147,8 +1191,10 @@ resolve_bg_hwnd <- function(target) {
     if (!nzchar(info$hwnd)) {
       rlang::abort("Target winrpa_element does not expose a native HWND.")
     }
+    check_uipi_hwnd(info$hwnd)
     return(list(hwnd = info$hwnd, info = info))
   }
+  check_uipi_hwnd(trimws(target))
   list(hwnd = trimws(target), info = NULL)
 }
 
@@ -1229,10 +1275,8 @@ rpa_post_text <- function(target, text, secret = FALSE) {
   }
   check_bg_target(target)
   rpa_session_check(require_interactive = FALSE)
-  run_post <- function() {
-    resolved <- resolve_bg_hwnd(target)
-    cpp_post_text(resolved$hwnd, text)
-  }
+  resolved <- resolve_bg_hwnd(target)
+  run_post <- function() cpp_post_text(resolved$hwnd, text)
   if (isTRUE(secret)) {
     tryCatch(
       run_post(),

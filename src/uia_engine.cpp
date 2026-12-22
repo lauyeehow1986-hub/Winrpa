@@ -750,6 +750,49 @@ SEXP cpp_uia_find_window(
 #endif
 }
 
+// The processes of the visible windows that match, from Windows' own list: UI Automation leaves
+// the main window of an app with more rights than R out of its list. GetWindowTextW reads
+// another process's title without sending it a message.
+[[cpp11::register]]
+std::vector<int> cpp_window_pids(std::string title, std::string class_name, int pid, bool use_regex) {
+  std::vector<int> out;
+#ifdef _WIN32
+  std::wregex title_re;
+  std::wregex cls_re;
+  if (use_regex) {
+    try {
+      title_re.assign(winrpa::utf8_to_wide(title));
+      cls_re.assign(winrpa::utf8_to_wide(class_name));
+    } catch (const std::regex_error& e) {
+      cpp11::stop("Invalid regular expression in window selector: %s", e.what());
+    }
+  }
+  for (HWND h : winrpa::top_level_windows(false)) {
+    DWORD owner = 0;
+    GetWindowThreadProcessId(h, &owner);
+    const int id = static_cast<int>(owner);
+    if (id == 0 || (pid > 0 && id != pid) || std::find(out.begin(), out.end(), id) != out.end()) {
+      continue;
+    }
+    wchar_t text[512] = L"";
+    wchar_t cls[256] = L"";
+    GetWindowTextW(h, text, 512);
+    GetClassNameW(h, cls, 256);
+    if (winrpa::match_field(winrpa::wide_to_utf8(text), title, use_regex, false, use_regex ? &title_re : nullptr) &&
+        winrpa::match_field(winrpa::wide_to_utf8(cls), class_name, use_regex, false, use_regex ? &cls_re : nullptr)) {
+      out.push_back(id);
+    }
+  }
+#else
+  (void)title;
+  (void)class_name;
+  (void)pid;
+  (void)use_regex;
+  winrpa::require_windows_or_stop("cpp_window_pids()");
+#endif
+  return out;
+}
+
 [[cpp11::register]]
 cpp11::writable::list cpp_uia_find_elements(
     SEXP parent_xptr,
@@ -1468,6 +1511,27 @@ int cpp_uia_is_password(SEXP elem_xptr) {
   (void)elem_xptr;
   winrpa::require_windows_or_stop("cpp_uia_is_password()");
   return NA_LOGICAL;
+#endif
+}
+
+// The process that owns an element, from UI Automation or, failing that, from its window. 0 when
+// neither says.
+[[cpp11::register]]
+int cpp_uia_pid(SEXP elem_xptr) {
+#ifdef _WIN32
+  IUIAutomationElement* el = winrpa::unwrap_element_or_stop(elem_xptr);
+  return winrpa::MtaComWorker::instance().submit([el](IUIAutomation*) -> int {
+    int pid = 0;
+    if (SUCCEEDED(el->get_CurrentProcessId(&pid)) && pid != 0) return pid;
+    DWORD owner = 0;
+    HWND hwnd = winrpa::get_element_hwnd(el);
+    if (hwnd != nullptr) GetWindowThreadProcessId(hwnd, &owner);
+    return static_cast<int>(owner);
+  });
+#else
+  (void)elem_xptr;
+  winrpa::require_windows_or_stop("cpp_uia_pid()");
+  return 0;
 #endif
 }
 
